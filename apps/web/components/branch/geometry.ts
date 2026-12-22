@@ -1,0 +1,336 @@
+// Lays out the payouts of one epoch as a branch with leaves. See docs/09 section 6.
+//
+// The area of a leaf is proportional to its payout. Leaves that are neighbours in the Merkle tree
+// grow next to each other: siblings as a pair, small subtrees as one twig. The root of the epoch
+// decides everything else, so an epoch always has the same branch.
+//
+// The server lays a branch out and hands the numbers to the browser. Two machines may round a
+// sine differently, so the browser never computes a layout that the server has already rendered.
+import type { Address, Hex } from "@azara/protocol";
+
+export type BranchPayout = { account: Address; amount: string; treeIndex: number };
+
+export type PlacedLeaf = {
+  account: Address;
+  /** Where the leaf is attached, in the view box. */
+  x: number;
+  y: number;
+  /** Degrees, clockwise from the x axis. */
+  angle: number;
+  /** From the attachment to the tip. */
+  length: number;
+};
+
+export type BranchLayout = {
+  /** From the base to the tip, in the order in which the stem passes them. */
+  leaves: PlacedLeaf[];
+  /** The outline of the stem, thicker where it carries more leaves. */
+  stem: string;
+  twigs: { path: string; width: number }[];
+  /** The middle of the stem from the tip to the base, for the line that grows during a recompute. */
+  spine: string;
+  base: { x: number; y: number };
+  /** Stands for all payouts that are too small to be drawn. Null when there are none. */
+  bud: { x: number; y: number; angle: number } | null;
+};
+
+export const VIEW = { width: 600, height: 560 };
+/** Outline of a leaf that is one unit long, attached at the origin and pointing along the x axis. */
+export const LEAF_PATH = "M0 0C.14-.3.56-.4 1 0 .6.33.2.29 0 0Z";
+export const VEINS_PATH = "M0 0C.3-.02.6-.02.9 0M.2-.01.36-.17M.4-.02.58-.2M.6-.02.74-.14M.3 0 .48.15M.5 0 .66.13";
+
+/** Room for the texts at the base and at the tip. */
+const MARGIN = { top: 34, side: 16, bottom: 46 };
+/** So that a single leaf doesn't fill the whole drawing. */
+const LONGEST_LEAF = 300;
+/** The only leaves that aren't to scale. Without a size they could be neither seen nor touched. */
+const SHORTEST_LEAF = 7;
+
+const BARE_STEM = 1;
+const GAP = 0.05;
+const STEP = 0.05;
+const TWIG_ANGLE = 52;
+const LEAF_ANGLE = 50;
+
+type Point = { x: number; y: number };
+type Circle = Point & { r: number };
+type Leaf = { account: Address; length: number };
+type Placed = Leaf & Point & { angle: number };
+type Tree = { size: number; leaf: Leaf } | { size: number; parts: Tree[] };
+type Twig = { leaves: Placed[]; length: number };
+type Random = () => number;
+
+/** Circles that cover a leaf of length one. They stand in for its outline when leaves are kept apart. */
+const COVER: readonly Circle[] = [
+  { x: 0.2, y: -0.01, r: 0.17 },
+  { x: 0.45, y: -0.03, r: 0.27 },
+  { x: 0.7, y: -0.02, r: 0.2 },
+  { x: 0.88, y: 0, r: 0.1 },
+];
+
+export function layoutBranch(root: Hex, payouts: readonly BranchPayout[], recipients: number): BranchLayout {
+  const random = randomFrom(root);
+  const tree = growTree(measure(payouts));
+  const count = tree === null ? 0 : tree.size;
+  const twigs = tree === null ? [] : cut(tree, Math.max(5, Math.ceil(1.7 * Math.sqrt(count))));
+  const hasBud = recipients > payouts.length;
+
+  const spine = bendSpine(random, 2 + 1.1 * Math.sqrt(count));
+  const placed: { leaves: Placed[]; from: number; to: Point | null; length: number }[] = [];
+  const taken: Circle[] = [];
+  let side = random() < 0.5 ? -1 : 1;
+  let from = BARE_STEM;
+  twigs.forEach((part, index) => {
+    // Without a bud the last twig is the tip of the branch itself.
+    const isTip = index === twigs.length - 1 && !hasBud;
+    const angle = isTip ? 0 : side * (TWIG_ANGLE + 10 * (random() - 0.5));
+    const twig = growTwig(part, isTip ? null : angle, random);
+    for (;;) {
+      const start = pointAt(spine, from);
+      const leaves = twig.leaves.map((leaf) => moveLeaf(leaf, start, start.angle + angle));
+      const circles = leaves.flatMap(cover);
+      if (!touches(circles, taken) && (isTip || !touches(circles, stemAround(spine, from)))) {
+        taken.push(...circles);
+        placed.push({ leaves, from, to: isTip ? null : endOf(start, start.angle + angle, twig.length), length: twig.length });
+        break;
+      }
+      from += STEP;
+    }
+    side = -side;
+    from += 2 * STEP;
+  });
+
+  const last = placed.at(-1);
+  const end = last === undefined ? BARE_STEM : last.to === null ? last.from + last.length : clearTip(spine, last.from, taken);
+  return fit({ spine, end, placed, hasBud });
+}
+
+// ------------------------------------------------------------- leaves
+
+/** The length of a leaf grows with the root of its amount, so that its area grows with the amount. */
+function measure(payouts: readonly BranchPayout[]): Map<number, Leaf> {
+  const largest = payouts.reduce((most, { amount }) => (BigInt(amount) > most ? BigInt(amount) : most), 1n);
+  const lengths = payouts.map(({ amount }) => Math.sqrt(Number((BigInt(amount) * 10n ** 12n) / largest) / 1e12));
+  const mean = Math.sqrt(lengths.reduce((sum, length) => sum + length ** 2, 0) / Math.max(1, lengths.length));
+  return new Map(
+    payouts.map(({ account, treeIndex }, index) => [treeIndex, { account, length: (lengths[index] ?? 0) / mean }]),
+  );
+}
+
+/** The Merkle tree with nothing but the given leaves and the forks that lead to them. */
+function growTree(leaves: ReadonlyMap<number, Leaf>): Tree | null {
+  const inner = new Set<number>();
+  for (const index of leaves.keys()) {
+    for (let at = index; at > 0; at = (at - 1) >> 1) inner.add((at - 1) >> 1);
+  }
+  const grow = (index: number): Tree | null => {
+    const leaf = leaves.get(index);
+    if (leaf !== undefined) return { size: 1, leaf };
+    if (!inner.has(index)) return null;
+    const parts = [grow(2 * index + 1), grow(2 * index + 2)].filter((part) => part !== null);
+    const [only] = parts;
+    if (parts.length === 1 && only !== undefined) return only;
+    return { size: parts.reduce((sum, { size }) => sum + size, 0), parts };
+  };
+  return grow(0);
+}
+
+function cut(tree: Tree, most: number): Tree[] {
+  if (tree.size <= most || "leaf" in tree) return [tree];
+  return tree.parts.flatMap((part) => cut(part, most));
+}
+
+/** What grows at one point of a twig: two siblings, or a single leaf. */
+function nodesOf(tree: Tree): Leaf[][] {
+  if ("leaf" in tree) return [[tree.leaf]];
+  if (tree.size === 2) return [tree.parts.flatMap((part) => ("leaf" in part ? [part.leaf] : []))];
+  return tree.parts.flatMap(nodesOf);
+}
+
+/** Lays out a twig along the x axis. `angle` is how it leaves the stem, or null when it continues it. */
+function growTwig(tree: Tree, angle: number | null, random: Random): Twig {
+  const nodes = nodesOf(tree);
+  const taken: Circle[] = angle === null ? [] : stemAcross(angle);
+  const leaves: Placed[] = [];
+  let side = random() < 0.5 ? -1 : 1;
+  let at = 0.1;
+  nodes.forEach((node, index) => {
+    const isEnd = index === nodes.length - 1 && node.length === 1;
+    const angles = node.map((_, position) =>
+      isEnd ? 8 * (random() - 0.5) : (position === 0 ? side : -side) * (LEAF_ANGLE + 14 * (random() - 0.5)),
+    );
+    for (;;) {
+      const here = node.map((leaf, position) => attach(leaf, at, angles[position] ?? 0));
+      const circles = here.flatMap(cover);
+      if (!touches(circles, taken)) {
+        taken.push(...circles);
+        leaves.push(...here);
+        break;
+      }
+      at += STEP;
+    }
+    side = -side;
+    if (!(index === nodes.length - 1)) at += 2 * STEP;
+  });
+  return { leaves, length: at };
+}
+
+/** A short stalk keeps the leaf off the twig. */
+function attach(leaf: Leaf, at: number, angle: number): Placed {
+  const stalk = 0.05 + 0.05 * leaf.length;
+  return { ...leaf, ...endOf({ x: at, y: 0 }, angle, stalk), angle };
+}
+
+function moveLeaf(leaf: Placed, to: Point, turn: number): Placed {
+  return { ...leaf, ...move(leaf, to, turn), angle: leaf.angle + turn };
+}
+
+// --------------------------------------------------------------- stem
+
+type Spine = readonly (Point & { angle: number })[];
+
+/** A line that leaves the base upwards and bends slowly to one side. One point per STEP. */
+function bendSpine(random: Random, typicalLength: number): Spine {
+  const bend = (random() < 0.5 ? -1 : 1) * (22 + 20 * random());
+  const points: (Point & { angle: number })[] = [];
+  let point: Point = { x: 0, y: 0 };
+  for (let index = 0; index < 1_200; index++) {
+    const angle = -90 + bend * (Math.min(1, (index * STEP) / typicalLength) - 0.5);
+    points.push({ ...point, angle });
+    point = endOf(point, angle, STEP);
+  }
+  return points;
+}
+
+function pointAt(spine: Spine, at: number): Point & { angle: number } {
+  return spine[Math.min(spine.length - 1, Math.round(at / STEP))] ?? { x: 0, y: 0, angle: -90 };
+}
+
+/** The part of the stem that a twig could run into. */
+function stemAround(spine: Spine, at: number): Circle[] {
+  const from = Math.round(at / STEP);
+  return spine.slice(Math.max(0, from - 60), from + 90).map(({ x, y }) => ({ x, y, r: 0.03 }));
+}
+
+/** The same in the frame of a twig that leaves the stem at an angle. */
+function stemAcross(angle: number): Circle[] {
+  return Array.from({ length: 80 }, (_, index) => ({ ...endOf({ x: 0, y: 0 }, -angle, (index - 30) * 0.1), r: 0.03 }));
+}
+
+/** How far the stem has to go so that the bud stands free. */
+function clearTip(spine: Spine, from: number, taken: readonly Circle[]): number {
+  let at = from + 0.6;
+  while (touches([{ ...pointAt(spine, at + 0.15), r: 0.3 }], taken)) at += STEP;
+  return at;
+}
+
+// ------------------------------------------------------------ fitting
+
+type Drawing = {
+  spine: Spine;
+  end: number;
+  placed: { leaves: Placed[]; from: number; to: Point | null }[];
+  hasBud: boolean;
+};
+
+/** Turns, scales and moves everything so that it fills the view box. */
+function fit({ spine, end, placed, hasBud }: Drawing): BranchLayout {
+  const stem = spine.slice(0, Math.round(end / STEP) + 1);
+  const leaves = placed.flatMap((twig) => twig.leaves);
+  const longest = leaves.reduce((most, { length }) => Math.max(most, length), 0.001);
+  const outline: Circle[] = [...leaves.flatMap(cover), ...stem.map(({ x, y }) => ({ x, y, r: hasBud ? 0.1 : 0 }))];
+  const room = { width: VIEW.width - 2 * MARGIN.side, height: VIEW.height - MARGIN.top - MARGIN.bottom };
+
+  const [best] = Array.from({ length: 25 }, (_, index) => index * 5 - 60)
+    .map((turn) => {
+      const circles = outline.map((circle) => ({ ...circle, ...move(circle, { x: 0, y: 0 }, turn) }));
+      const left = Math.min(...circles.map(({ x, r }) => x - r));
+      const right = Math.max(...circles.map(({ x, r }) => x + r));
+      const top = Math.min(...circles.map(({ y, r }) => y - r));
+      const bottom = Math.max(...circles.map(({ y, r }) => y + r));
+      const scale = Math.min(room.width / (right - left), room.height / (bottom - top), LONGEST_LEAF / longest);
+      const width = (right - left) * scale;
+      const height = (bottom - top) * scale;
+      return {
+        turn, scale,
+        dx: MARGIN.side + (room.width - width) / 2 - left * scale,
+        dy: MARGIN.top + (room.height - height) / 2 - top * scale,
+      };
+    })
+    // An upright branch wins unless leaning lets it grow by a good deal.
+    .sort((a, b) => b.scale - 0.004 * b.scale * Math.abs(b.turn) - (a.scale - 0.004 * a.scale * Math.abs(a.turn)));
+  const { turn, scale, dx, dy } = best ?? { turn: 0, scale: 1, dx: 0, dy: 0 };
+  const place = (point: Point): Point => {
+    const { x, y } = move(point, { x: 0, y: 0 }, turn);
+    return { x: x * scale + dx, y: y * scale + dy };
+  };
+
+  const middle = stem.map((point) => ({ ...place(point), angle: point.angle + turn }));
+  const tip = middle.at(-1) ?? { x: 0, y: 0, angle: -90 };
+  const base = middle[0] ?? tip;
+  return {
+    leaves: leaves.map((leaf) => ({
+      account: leaf.account, x: round(place(leaf).x), y: round(place(leaf).y), angle: round(leaf.angle + turn),
+      length: round(Math.max(SHORTEST_LEAF, leaf.length * scale)),
+    })),
+    stem: taper(middle, placed),
+    twigs: placed.flatMap(({ from, to, leaves: own }) =>
+      to === null ? [] : [{ path: line([place(pointAt(spine, from)), place(to)]), width: round(1 + 0.35 * Math.sqrt(own.length)) }],
+    ),
+    spine: line(middle.filter((_, index) => index % 4 === 0 || index === middle.length - 1).toReversed()),
+    base: { x: round(base.x), y: round(base.y) },
+    bud: hasBud ? { x: round(tip.x), y: round(tip.y), angle: round(tip.angle) } : null,
+  };
+}
+
+/** The outline of the stem. Like in a real tree, its cross-section follows what it carries. */
+function taper(middle: readonly (Point & { angle: number })[], placed: Drawing["placed"]): string {
+  const points = middle.filter((_, index) => index % 4 === 0 || index === middle.length - 1);
+  const halfWidth = (index: number) => {
+    const at = index * 4 * STEP;
+    const carried = placed.reduce((sum, { from, leaves }) => sum + (from >= at ? leaves.length : 0), 0);
+    return 0.6 + 0.32 * Math.sqrt(carried);
+  };
+  const edge = (sign: 1 | -1) => points.map((point, index) => endOf(point, point.angle + sign * 90, halfWidth(index)));
+  return `${line([...edge(1), ...edge(-1).toReversed()])}Z`;
+}
+
+function line(points: readonly Point[]): string {
+  return points.map(({ x, y }, index) => `${index === 0 ? "M" : "L"}${round(x)} ${round(y)}`).join("");
+}
+
+// ------------------------------------------------------------ helpers
+
+function cover({ x, y, angle, length }: Placed): Circle[] {
+  return COVER.map((circle) => ({ ...move({ x: circle.x * length, y: circle.y * length }, { x, y }, angle), r: circle.r * length }));
+}
+
+function touches(some: readonly Circle[], others: readonly Circle[]): boolean {
+  return some.some((a) => others.some((b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 < (a.r + b.r + GAP) ** 2));
+}
+
+/** Turns a point around the origin and then moves it. */
+function move({ x, y }: Point, to: Point, turn: number): Point {
+  const [sin, cos] = [Math.sin((turn * Math.PI) / 180), Math.cos((turn * Math.PI) / 180)];
+  return { x: to.x + x * cos - y * sin, y: to.y + x * sin + y * cos };
+}
+
+function endOf(start: Point, angle: number, distance: number): Point {
+  return move({ x: distance, y: 0 }, start, angle);
+}
+
+function round(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+/** The same numbers between 0 and 1 for the same root, on every machine. */
+function randomFrom(root: Hex): Random {
+  let state = Number.parseInt(root.slice(2, 10), 16) || 1;
+  return () => {
+    // xorshift32
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    return (state >>> 0) / 2 ** 32;
+  };
+}

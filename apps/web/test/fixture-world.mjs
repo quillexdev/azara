@@ -16,7 +16,7 @@ const MONTH = 30 * DAY;
 const BLOCKS_PER_SECOND = 10n;
 const BURN = "0x000000000000000000000000000000000000dead";
 
-export const hash = (label) => keccak256Hex(new TextEncoder().encode(label));
+export const hash = (label) => keccak256Hex(Buffer.from(label));
 export const address = (label) => `0x${hash(label).slice(-40)}`;
 /** Between 0 and 1, and always the same for the same label. */
 const chance = (label) => Number(BigInt(hash(label)) >> 204n) / 2 ** 52;
