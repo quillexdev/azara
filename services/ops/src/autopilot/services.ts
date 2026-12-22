@@ -51,9 +51,9 @@ export async function requireOperators({ db, commit, operators }: Ops, waiting: 
       const problem = whyNotAlive(beats, name, commit);
       if (problem !== null) return `Waiting, because ${problem}.`;
       const wallet = beats.get(name)?.detail.wallet;
-      if (wallet !== operators[name]) {
-        throw new NeedsAgent(`The ${name} signs with ${String(wallet)}, but the factory would get ${operators[name]}.`);
-      }
+      // The first heartbeat of a process comes before it has read its key.
+      if (typeof wallet !== "string") return `Waiting, because the ${name} has not said yet which wallet it uses.`;
+      if (wallet !== operators[name]) throw new NeedsAgent(`The ${name} signs with ${wallet}, but the factory would get ${operators[name]}.`);
     }
     return beats;
   }, waiting);
