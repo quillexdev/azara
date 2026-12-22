@@ -107,7 +107,10 @@ describe("a token that can be used", () => {
 
 describe("a token that can't be used", () => {
   it("is none at all", async () => {
-    for (const address of [ZERO_ADDRESS, chain.address(5), world.azara.factory]) {
+    // Asked for something it doesn't know, an old contract may stop with an invalid instruction, which takes all gas.
+    const greedy: Address = "0x00000000000000000000000000000000000000fe";
+    await chain.client.setCode({ address: greedy, bytecode: "0xfe" });
+    for (const address of [ZERO_ADDRESS, chain.address(5), world.azara.factory, greedy]) {
       expect(await inspect(fresh(), address)).toMatchObject({
         token: null, eligible: false, reasons: ["NOT_ERC20"], totalSupply: null, transfers24h: null, projections: [], contracts: [],
       });

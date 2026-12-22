@@ -42,6 +42,8 @@ export function addStatus(app: App, context: ApiContext): void {
         .select({ epochs: count() })
         .from(epochJobs)
         .innerJoin(distributors, and(eq(distributors.address, epochJobs.distributor), eq(distributors.nextPeriodStart, epochJobs.periodStart)))
+        // One that has changed to another publisher doesn't wait for Azara any more.
+        .innerJoin(factories, and(eq(factories.address, distributors.factory), eq(factories.publisher, distributors.publisher)))
         .where(and(listed, eq(epochJobs.state, "held"))),
       db
         .select({

@@ -148,6 +148,7 @@ describe("the metrics", () => {
     await world.db.insert(epochJobs).values([
       { ...next(punctual), state: "held", lastErrorCode: "CAPACITY_EXCEEDED" },
       { ...next(hidden), state: "held", lastErrorCode: "CAPACITY_EXCEEDED" },
+      { ...next(own), state: "held", lastErrorCode: "CAPACITY_EXCEEDED" }, // from the time before it changed its operators
       { ...next(late), state: "building" },
       { ...next(late), periodStart: late.startAt, state: "held", lastErrorCode: "ATTESTER_REJECTED" }, // an old one
     ]);
