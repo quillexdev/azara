@@ -3,7 +3,8 @@
 //   node services/ops/scripts/stack.mjs                    runs until it is stopped
 //   node services/ops/scripts/stack.mjs -- <command>       runs the command with the variables of ops, then stops
 //
-//   --staging          periods of ten minutes, and a safe block that is fifteen minutes old
+//   --staging          periods of ten minutes, and a safe block that is fifteen minutes old, so the first
+//                      fifteen minutes have none
 //   --empty            no contracts and no money yet, as after rehearsal-reset
 //   --web              the website as well, which takes a minute to build
 //   --logs <folder>    keeps what the programs write
