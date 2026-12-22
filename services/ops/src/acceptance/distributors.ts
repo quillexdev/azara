@@ -14,7 +14,7 @@ import type { TransactionReceipt } from "viem";
 import { lowercase } from "../context.ts";
 import { mustEqual, present } from "./check.ts";
 import type { Notes } from "./runner.ts";
-import { patiently } from "./wallets.ts";
+import { patiently, readNow } from "./wallets.ts";
 import type { Call, Wallet } from "./wallets.ts";
 import type { World } from "./world.ts";
 
@@ -147,6 +147,11 @@ export async function stayQuiet({ client, pace, watch }: World): Promise<void> {
   await watch.untilTime((await client.getBlock()).timestamp + pace.quiet);
 }
 
+/** How many epochs a distributor has had so far. */
+export function countEpochs({ client, link }: World, address: Address): Promise<bigint> {
+  return readNow(link, (blockNumber) => client.readContract({ abi: distributorAbi, address, functionName: "epochCount", blockNumber }));
+}
+
 /** Waits until everybody can claim from this epoch. */
 export function untilOpen({ watch }: World, distributor: Address, id = 1n): Promise<EpochOnChain> {
   return watch.until(distributor, `epoch ${id} opens`, ({ last }) => {
@@ -198,8 +203,8 @@ export async function gained({ client, signal }: World, account: Address, receip
 }
 
 /** Shows that a contract refuses a call for exactly this reason. Nothing is sent. */
-export async function mustRefuse({ client, link, signal }: World, from: Address, { to, data = "0x" }: Call, reason: string): Promise<void> {
-  const answer = await patiently(signal, () => client.call({ account: from, to, data, blockNumber: link.height, batch: false })).then(
+export async function mustRefuse({ client, link }: World, from: Address, { to, data = "0x" }: Call, reason: string): Promise<void> {
+  const answer = await readNow(link, (blockNumber) => client.call({ account: from, to, data, blockNumber, batch: false })).then(
     () => "no error", (error: unknown) => revertName(error) ?? String(error),
   );
   mustEqual("what the contract says", answer, reason);

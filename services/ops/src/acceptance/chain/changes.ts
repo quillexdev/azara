@@ -5,20 +5,20 @@ import type { Address } from "@azara/protocol";
 import { distributorAbi, splitterAbi } from "@azara/protocol/abi";
 import { acceptedResponse, distributorResponse, epochResponse, fundingsResponse, SIGNATURE_TYPES, signatureDomain } from "@azara/protocol/api";
 import { encodeFunctionData, parseEventLogs } from "viem";
+import { lowercase } from "../../context.ts";
 import { must, mustEqual, present } from "../check.ts";
 import {
-  fixedRules, gained, mustRefuse, payIn, POOL, prepareClaim, publishRules, readPayouts, startPaying, stayQuiet, untilOpen, untilProposed, untilSafe,
+  countEpochs, fixedRules, gained, mustRefuse, payIn, POOL, prepareClaim, publishRules, readPayouts, startPaying, stayQuiet, untilOpen, untilProposed, untilSafe,
 } from "../distributors.ts";
 import { TEST_NETWORKS } from "../runner.ts";
 import type { Notes } from "../runner.ts";
-import { patiently } from "../wallets.ts";
-import { SHARE_BPS } from "./shared.ts";
+import { patiently, readNow } from "../wallets.ts";
+import { recipientOf, SHARE_BPS } from "./shared.ts";
 import type { ChainScenario, ChainWorld } from "./shared.ts";
 
 /** Enough to stop an epoch in the middle of its review. */
 const REVIEW_SECONDS = 60n;
 
-const recipientOf = ({ recipients }: ChainWorld, index: number) => present(recipients[index], `there is no recipient ${index}`);
 const page = (address: Address) => `/v1/distributors/${address}`;
 
 /** Claims for somebody and checks what arrives. */
@@ -32,14 +32,15 @@ async function claimFor(world: ChainWorld, notes: Notes, distributor: Address, i
 
 /** C8 */
 async function stopAndProposeAgain(world: ChainWorld, notes: Notes): Promise<void> {
-  const { api, client, config, limits, period, watch } = world;
+  const { api, client, config, limits, link, period, watch } = world;
   const { hash } = await world.fiveShares();
   const reviewPeriod = limits.minReviewPeriod > REVIEW_SECONDS ? limits.minReviewPeriod : REVIEW_SECONDS;
   const { address, issuer, startAt } = await startPaying(world, notes, hash, { reviewPeriod });
   const first = await watch.until(address, "epoch 1 is in review", ({ last }) => last?.id === 1n && last.status === "Review" && last);
   const stopped = await issuer.send({ to: address, data: encodeFunctionData({ abi: distributorAbi, functionName: "cancel", args: [1n] }) });
   notes.transaction(stopped.transactionHash);
-  mustEqual("what the epochs still owe", await client.readContract({ abi: distributorAbi, address, functionName: "reserved" }), 0n);
+  const reserved = await readNow(link, (blockNumber) => client.readContract({ abi: distributorAbi, address, functionName: "reserved", blockNumber }));
+  mustEqual("what the epochs still owe", reserved, 0n);
 
   const hold = await api.until(page(address), distributorResponse, "the period waits for its issuer", (answer) => answer.hold);
   mustEqual("why it waits", hold, { code: "CANCELLED_BY_ISSUER", periodStart: Number(startAt), epochId: 1 });
@@ -62,13 +63,13 @@ async function stopAndProposeAgain(world: ChainWorld, notes: Notes): Promise<voi
 
 /** C9 */
 async function waitForEnoughMoney(world: ChainWorld, notes: Notes): Promise<void> {
-  const { api, client, period } = world;
-  const shares = recipientOf(world, 3).address;
-  const hash = await publishRules(world, fixedRules(world, [{ account: shares, share: 1n }], { minPool: POOL }));
+  const { api, period } = world;
+  const account = recipientOf(world, 3).address;
+  const hash = await publishRules(world, fixedRules(world, [{ account, share: 1n }], { minPool: POOL }));
   const { address, issuer, startAt } = await startPaying(world, notes, hash, { pool: POOL / 2n });
   await untilSafe(world, startAt + period);
   await stayQuiet(world);
-  mustEqual("the epochs of a period with too little", await client.readContract({ abi: distributorAbi, address, functionName: "epochCount" }), 0n);
+  mustEqual("the epochs of a period with too little", await countEpochs(world, address), 0n);
   const next = await api.until(page(address), distributorResponse, "the pool is too small", ({ nextEpoch }) => nextEpoch?.belowMinimum === true && nextEpoch);
   mustEqual("the pool so far", { pool: next.pool, minPool: next.minPool }, { pool: String(POOL / 2n), minPool: String(POOL) });
 
@@ -84,7 +85,7 @@ async function waitForEnoughMoney(world: ChainWorld, notes: Notes): Promise<void
 
 /** C10 */
 async function endUnclaimed(world: ChainWorld, notes: Notes): Promise<void> {
-  const { api, client, limits, stranger, watch } = world;
+  const { api, client, limits, signal, stranger, watch } = world;
   const { hash } = await world.fiveShares();
   const { address } = await startPaying(world, notes, hash, { claimWindow: limits.minClaimWindow });
   const { total } = await untilOpen(world, address);
@@ -97,7 +98,8 @@ async function endUnclaimed(world: ChainWorld, notes: Notes): Promise<void> {
   const [closed, next] = await Promise.all([1, 2].map((id) =>
     api.until(`${page(address)}/epochs/${id}`, epochResponse, `epoch ${id} is as on the chain`, (answer) => (id === 2 || answer.status === "closed") && answer),
   ));
-  const closing = await client.getTransactionReceipt({ hash: present(closed?.tx.close, "epoch 1 was closed without a transaction") });
+  const closeTx = present(closed?.tx.close, "epoch 1 was closed without a transaction");
+  const closing = await patiently(signal, () => client.getTransactionReceipt({ hash: closeTx }));
   notes.transaction(closing.transactionHash);
   const [event] = parseEventLogs({ abi: distributorAbi, eventName: "EpochClosed", logs: closing.logs });
   mustEqual("what came back", event?.args.returned, total - claimed);
@@ -140,7 +142,7 @@ async function changeRules(world: ChainWorld, notes: Notes): Promise<void> {
 
 /** C12 */
 async function changeOperators(world: ChainWorld, notes: Notes): Promise<void> {
-  const { api, client, period, signal, stranger, wallets, watch } = world;
+  const { api, client, link, period, stranger, wallets, watch } = world;
   const [publisher, attester] = [present(wallets[12], "there is no publisher").address, present(wallets[13], "there is no attester").address];
   const { hash } = await world.fiveShares();
   const { address, issuer } = await startPaying(world, notes, hash);
@@ -162,23 +164,25 @@ async function changeOperators(world: ChainWorld, notes: Notes): Promise<void> {
 
   // There is money, and a whole period ends. Azara must leave both alone.
   await payIn(notes, issuer, address, POOL);
-  const read = (functionName: "epochCount" | "nextPeriodStart") => patiently(signal, () => client.readContract({ abi: distributorAbi, address, functionName }));
-  const [before, nextStart, { timestamp }] = await Promise.all([read("epochCount"), read("nextPeriodStart"), client.getBlock()]);
+  const before = await countEpochs(world, address);
+  const nextStart = await readNow(link, (blockNumber) => client.readContract({ abi: distributorAbi, address, functionName: "nextPeriodStart", blockNumber }));
+  const { timestamp } = await client.getBlock();
   await untilSafe(world, nextStart + ((timestamp - nextStart) / period + 1n) * period);
   await stayQuiet(world);
-  mustEqual("the number of epochs", await read("epochCount"), before);
+  mustEqual("the number of epochs", await countEpochs(world, address), before);
   notes.evidence({ effectiveAt, epochs: before, publisher, attester });
 }
 
 /** C14 */
 async function shareRevenue(world: ChainWorld, notes: Notes): Promise<void> {
-  const { api, client, signal, stranger } = world;
+  const { api, client, link, signal, stranger } = world;
   const { address, splitter: made, receipt } = await world.splitting();
   const splitter = present(made, "there is no splitter");
   notes.transaction(receipt.transactionHash);
   const issuer = world.nextIssuer();
   const read = (functionName: "pending" | "owed" | "totalReceived" | "totalShared") =>
-    patiently(signal, () => client.readContract({ abi: splitterAbi, address: splitter, functionName }));
+    readNow(link, (blockNumber) => client.readContract({ abi: splitterAbi, address: splitter, functionName, blockNumber }));
+  const balanceOf = (account: Address) => readNow(link, (blockNumber) => client.getBalance({ address: account, blockNumber }));
   const release = { to: splitter, data: encodeFunctionData({ abi: splitterAbi, functionName: "release" }) };
 
   // Three tenths of 10,001 are 3,000.3, and the distributor gets the larger half of the last unit.
@@ -198,21 +202,20 @@ async function shareRevenue(world: ChainWorld, notes: Notes): Promise<void> {
   mustEqual("the shares", releases.map(({ args }) => args), paid.map((received) => ({ received, shared: (received * BigInt(SHARE_BPS) + 9_999n) / 10_000n })));
   const [received, shared, owed] = [await read("totalReceived"), await read("totalShared"), await read("owed")];
   mustEqual("the totals", { received, owed }, { received: 10_001n + POOL, owed: received - shared });
-  mustEqual("what the distributor holds", await client.getBalance({ address }), shared);
+  mustEqual("what the distributor holds", await balanceOf(address), shared);
 
-  const beneficiary = await client.readContract({ abi: splitterAbi, address: splitter, functionName: "beneficiary" });
+  const beneficiary = lowercase(await patiently(signal, () => client.readContract({ abi: splitterAbi, address: splitter, functionName: "beneficiary" })));
   const withdrawal = await stranger.send({ to: splitter, data: encodeFunctionData({ abi: splitterAbi, functionName: "withdraw" }) });
   notes.transaction(withdrawal.transactionHash);
-  const account = beneficiary.toLowerCase() as Address;
-  mustEqual("what the beneficiary got", await gained(world, account, withdrawal), owed);
-  mustEqual("what is left in the splitter", await client.getBalance({ address: splitter }), 0n);
+  mustEqual("what the beneficiary got", await gained(world, beneficiary, withdrawal), owed);
+  mustEqual("what is left in the splitter", await balanceOf(splitter), 0n);
 
   const { splitters, asset } = await api.until(page(address), distributorResponse, "the splitter has shared everything", (answer) =>
     answer.splitters[0]?.totalReceived === String(received) && answer,
   );
   mustEqual("the splitter in the API", { splitters, asset: asset.address }, {
     splitters: [{
-      address: splitter, beneficiary: account, shareBps: SHARE_BPS, totalReceived: String(received), totalShared: String(shared), createdTx: receipt.transactionHash,
+      address: splitter, beneficiary, shareBps: SHARE_BPS, totalReceived: String(received), totalShared: String(shared), createdTx: receipt.transactionHash,
     }],
     asset: ZERO_ADDRESS,
   });

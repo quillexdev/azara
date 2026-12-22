@@ -1,10 +1,12 @@
 // `acceptance <suite>` plays the scenarios of docs/12 against the real services of this environment.
 import { chainSuite } from "../acceptance/chain/index.ts";
+import { apiSuite } from "../acceptance/endpoints/index.ts";
 import { defineCommand } from "../command.ts";
 import type { Command } from "../command.ts";
 
 /** A suite has a command of its own, because each needs other variables. */
 const SUITES: Record<string, Command> = {
+  api: defineCommand({ name: "acceptance", ...apiSuite }),
   chain: defineCommand({ name: "acceptance", ...chainSuite }),
 };
 

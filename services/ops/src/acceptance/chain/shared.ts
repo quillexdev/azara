@@ -1,11 +1,13 @@
 // What several scenarios use. Each part is made once, by whoever needs it first, because the API
 // accepts only ten sets of rules per minute and every new contract costs gas.
-import type { FixedPolicy, Hex } from "@azara/protocol";
 import type { Asset } from "@azara/chain/config";
+import type { Address, FixedPolicy, Hex } from "@azara/protocol";
 import { present } from "../check.ts";
 import { createDistributor, fixedRules, HOUR, publishRules } from "../distributors.ts";
 import type { NewContracts } from "../distributors.ts";
+import { NOWHERE, once } from "../runner.ts";
 import type { Notes, Scenario } from "../runner.ts";
+import type { Wallet } from "../wallets.ts";
 import type { World } from "../world.ts";
 import { observeHolders } from "./holders.ts";
 import type { HoldersRun } from "./holders.ts";
@@ -30,18 +32,18 @@ export type ChainScenario = Scenario<ChainWorld>;
 
 export const SHARE_BPS = 3_000;
 
+export const recipientOf = ({ recipients }: World, index: number): Wallet => present(recipients[index], `there is no recipient ${index}`);
+
 export function shareWorld(world: World): ChainWorld {
   const { config, recipients, wallets } = world;
   const dollar = present(config.assets.find(({ decimals }) => decimals === 6), "there is no asset with six decimals");
   const publish = async (policy: FixedPolicy): Promise<Rules> => ({ policy, hash: await publishRules(world, policy) });
-  // What these do is written down here, and not in the scenario that happened to be first.
-  const notes: Notes = { transaction: () => undefined, evidence: () => undefined };
   const fiveShares = once(() =>
     publish(fixedRules(world, recipients.map(({ address }, i) => ({ account: address, share: [40n, 25n, 20n, 10n, 5n][i] ?? 1n })))),
   );
-  const rest = async (splitter?: { beneficiary: World["recipients"][number]["address"]; shareBps: number }) => {
+  const rest = async (splitter?: { beneficiary: Address; shareBps: number }) => {
     const [{ hash }, { timestamp }] = await Promise.all([fiveShares(), world.client.getBlock()]);
-    return await createDistributor(world, notes, {
+    return await createDistributor(world, NOWHERE, {
       issuer: world.nextIssuer(), policyHash: hash, startAt: timestamp + HOUR, reviewPeriod: world.limits.minReviewPeriod + 1n, claimWindow: 2n * HOUR,
       ...(splitter === undefined ? {} : { splitter }),
     });
@@ -55,9 +57,4 @@ export function shareWorld(world: World): ChainWorld {
     resting: once(() => rest()),
     splitting: once(() => rest({ beneficiary: present(wallets[14], "there is no beneficiary").address, shareBps: SHARE_BPS })),
   };
-}
-
-function once<T>(make: () => Promise<T>): () => Promise<T> {
-  let made: Promise<T> | undefined;
-  return () => (made ??= make());
 }

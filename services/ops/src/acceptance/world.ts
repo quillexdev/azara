@@ -112,7 +112,7 @@ export async function withWorld<T>(run: WorldRun, use: (world: World) => Promise
   const world: World = {
     ...site, pace, operators, link, wallets, created,
     builds: loadBuilds(),
-    watch: new Watch({ client, everyMs: pace.chainMs, patienceSeconds: pace.patienceSeconds, log, signal }),
+    watch: new Watch({ link, everyMs: pace.chainMs, patienceSeconds: pace.patienceSeconds, log }),
     minter: at(0),
     nextIssuer: () => present(issuers[turn++ % issuers.length], "there are no issuers"),
     recipients: wallets.slice(5, 10),

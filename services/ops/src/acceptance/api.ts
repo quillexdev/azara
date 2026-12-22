@@ -56,7 +56,7 @@ export function createApi({ url, pollMs, signal }: { url: string; pollMs: number
   const mayRead = createBudget(READS, WINDOW_MS, signal);
   const mayWrite = createBudget(WRITES, WINDOW_MS, signal);
 
-  /** Returns any answer of the API, whatever its status. Only a full minute and a broken connection are tried again. */
+  /** Returns any answer of the API, whatever its status. A read goes out again while the API is away, and anything after a full minute. */
   const request = async (path: string, init: RequestInit = {}): Promise<Response> => {
     const isWrite = init.method === "POST";
     for (let attempt = 1; ; attempt++) {
@@ -68,7 +68,7 @@ export function createApi({ url, pollMs, signal }: { url: string; pollMs: number
         return null;
       });
       const isBusy = response?.status === 429;
-      const isAway = !isWrite && (response === null || response.status === 502 || response.status === 504);
+      const isAway = !isWrite && (response === null || [502, 503, 504].includes(response.status));
       if (response !== null && (attempt === ATTEMPTS || (!isBusy && !isAway))) return response;
       await response?.body?.cancel();
       await pause(isBusy ? 1_000 * Number(response.headers.get("retry-after") ?? 60) : attempt * 1_000, signal);
@@ -95,6 +95,7 @@ export function createApi({ url, pollMs, signal }: { url: string; pollMs: number
   return {
     url,
     request,
+    readAnswer,
     get,
     /** Asks for something that must not work, and returns the code of the error. */
     refusal: async (path: string, init: RequestInit = {}): Promise<string> => {

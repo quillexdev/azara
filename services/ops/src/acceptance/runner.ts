@@ -17,6 +17,15 @@ export type Notes = {
   evidence: (found: Record<string, unknown>) => void;
 };
 
+/** For work that several scenarios share. Each of them notes what it uses of the result. */
+export const NOWHERE: Notes = { transaction: () => undefined, evidence: () => undefined };
+
+/** Does something the first time that anybody needs it, and gives everybody the same result. */
+export function once<T>(make: () => Promise<T>): () => Promise<T> {
+  let made: Promise<T> | undefined;
+  return () => (made ??= make());
+}
+
 export type Scenario<World> = {
   /** For example `C3`, as docs/12 calls it. */
   id: string;

@@ -188,7 +188,7 @@ async function compareShares({ holders, api, client, signal, stranger }: ChainWo
 }
 
 /** C6 */
-async function rewardTimeAndNotSize({ holders }: ChainWorld, { evidence }: Notes): Promise<void> {
+async function payForTimeHeld({ holders }: ChainWorld, { evidence }: Notes): Promise<void> {
   const { epoch: { startBlock, endBlock }, buyer, own, payouts, distributor } = await holders();
   const held = endBlock - buyer.block;
   const published = payouts.find(({ account }) => account === buyer.address);
@@ -218,6 +218,6 @@ async function leaveOutExcluded({ holders, api }: ChainWorld, { evidence }: Note
 
 export const HOLDERS: readonly Scenario<ChainWorld>[] = [
   { id: "C5", title: "Pay 25 holders of a token exactly what this suite computes on its own", environments: TEST_NETWORKS, run: compareShares },
-  { id: "C6", title: "Buy a lot right before the period ends and get next to nothing", environments: TEST_NETWORKS, run: rewardTimeAndNotSize },
+  { id: "C6", title: "Buy a lot right before the period ends and get paid for its last blocks only", environments: TEST_NETWORKS, run: payForTimeHeld },
   { id: "C7", title: "Leave out the exchange, burned tokens and the distributor itself", environments: TEST_NETWORKS, run: leaveOutExcluded },
 ];

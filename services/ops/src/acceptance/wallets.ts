@@ -4,7 +4,7 @@ import { revertName } from "@azara/chain/tx";
 import type { Address, Hex } from "@azara/protocol";
 import { pause } from "@azara/shared";
 import { keccak256 } from "viem";
-import type { LocalAccount, PublicClient, TransactionReceipt } from "viem";
+import type { Block, LocalAccount, PublicClient, TransactionReceipt } from "viem";
 import { lowercase } from "../context.ts";
 import { present } from "./check.ts";
 
@@ -16,14 +16,14 @@ const TIMES_SENT = 8;
 
 export type Call = { to: Address | null; data?: Hex; value?: bigint };
 
-/** What all wallets of a run share. */
+/** What everybody in a run shares who works with the chain. */
 export type Link = {
   chainId: number;
   client: PublicClient;
   signal: AbortSignal;
   /** The pause between two looks for a receipt. */
   pollMs: number;
-  /** The newest block with a transaction of ours. An RPC that doesn't know it yet is behind. */
+  /** The newest block that anybody here has seen. A server of the RPC that doesn't know it yet is behind. */
   height: bigint;
 };
 
@@ -38,6 +38,19 @@ export async function patiently<T>(signal: AbortSignal, read: () => Promise<T>):
       await pause(attempt * 500, signal);
     }
   }
+}
+
+/** The newest block. Throws when the server that answers is behind what is known already. */
+export async function newestBlock(link: Link): Promise<Block> {
+  const block = await link.client.getBlock();
+  if (block.number < link.height) throw new Error(`the RPC is at block ${block.number}, and block ${link.height} exists`);
+  link.height = block.number;
+  return block;
+}
+
+/** Reads something in the newest state that anybody here has seen. */
+export function readNow<T>(link: Link, read: (blockNumber: bigint) => Promise<T>): Promise<T> {
+  return patiently(link.signal, async () => await read((await newestBlock(link)).number));
 }
 
 export class Wallet {
@@ -77,13 +90,12 @@ export class Wallet {
     const { address } = this;
     const { gas, count, baseFee } = await patiently(signal, async () => {
       // Everything is read at one block, so that an RPC with several servers can't mix two states.
-      const block = await client.getBlock({ blockTag: "latest" });
-      if (block.number < link.height) throw new Error(`the RPC is at block ${block.number}, and block ${link.height} exists`);
+      const { number: blockNumber, baseFeePerGas } = await newestBlock(link);
       const [estimate, transactions] = await Promise.all([
-        client.estimateGas({ account: address, data, value, blockNumber: block.number, ...target }),
-        client.getTransactionCount({ address, blockNumber: block.number }),
+        client.estimateGas({ account: address, data, value, blockNumber, ...target }),
+        client.getTransactionCount({ address, blockNumber }),
       ]);
-      return { gas: (estimate * GAS_MARGIN_PERCENT) / 100n, count: transactions, baseFee: block.baseFeePerGas ?? 0n };
+      return { gas: (estimate * GAS_MARGIN_PERCENT) / 100n, count: transactions, baseFee: baseFeePerGas ?? 0n };
     }).catch((error: unknown) => {
       const reason = revertName(error);
       throw reason === null ? error : new Error(`a call to ${to ?? "a new contract"} would fail: ${reason}`);

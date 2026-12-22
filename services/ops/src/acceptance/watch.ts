@@ -5,7 +5,8 @@ import type { DistributorState } from "@azara/chain/distributor";
 import type { Address } from "@azara/protocol";
 import { pause } from "@azara/shared";
 import type { Logger } from "@azara/shared";
-import type { PublicClient } from "viem";
+import { newestBlock } from "./wallets.ts";
+import type { Link } from "./wallets.ts";
 
 type Waiter = {
   /** Null when only the time matters. */
@@ -20,13 +21,12 @@ type Waiter = {
 };
 
 export type WatchOptions = {
-  client: PublicClient;
+  link: Link;
   /** The pause between two rounds. */
   everyMs: number;
   /** How long to wait for anything that doesn't say so itself. */
   patienceSeconds: number;
   log: Logger;
-  signal: AbortSignal;
 };
 
 export class Watch {
@@ -47,7 +47,7 @@ export class Watch {
 
   /** Waits for a block of this time or later, and returns its time. */
   async untilTime(time: bigint): Promise<bigint> {
-    const { timestamp } = await this.#options.client.getBlock();
+    const { timestamp } = await this.#options.link.client.getBlock();
     if (timestamp >= time) return timestamp;
     return await this.#wait(null, `the time is ${time}`, Number(time - timestamp) + this.#options.patienceSeconds, (now) => now >= time && now);
   }
@@ -73,10 +73,11 @@ export class Watch {
 
   /** Goes on for as long as anybody waits. */
   async #work(): Promise<void> {
-    const { client, everyMs, log, signal } = this.#options;
+    const { link, everyMs, log } = this.#options;
+    const { signal } = link;
     this.#isWorking = true;
     while (this.#waiters.size > 0) {
-      await this.#round(client).catch((error: unknown) => {
+      await this.#round(link).catch((error: unknown) => {
         log.warn({ err: error }, "could not look at the chain");
       });
       for (const waiter of this.#waiters) {
@@ -94,11 +95,11 @@ export class Watch {
     waiter.fail(error);
   }
 
-  async #round(client: PublicClient): Promise<void> {
-    const { number, timestamp } = await client.getBlock();
+  async #round(link: Link): Promise<void> {
+    const { number, timestamp } = await newestBlock(link);
     const addresses = [...new Set([...this.#waiters].flatMap(({ distributor }) => distributor ?? []))];
     // One that this server of the RPC doesn't know yet must not stop the others.
-    const states = await Promise.allSettled(addresses.map((address) => readDistributor(client, address, number)));
+    const states = await Promise.allSettled(addresses.map((address) => readDistributor(link.client, address, number)));
     const known = new Map(states.flatMap((state) => (state.status === "fulfilled" ? [[state.value.address, state.value] as const] : [])));
     for (const waiter of this.#waiters) {
       try {

@@ -17,7 +17,8 @@ import {
 } from "../distributors.ts";
 import { Skipped, TEST_NETWORKS } from "../runner.ts";
 import type { Notes } from "../runner.ts";
-import { patiently } from "../wallets.ts";
+import { patiently, readNow } from "../wallets.ts";
+import { recipientOf } from "./shared.ts";
 import type { ChainScenario, ChainWorld } from "./shared.ts";
 
 const MOST_SECONDS_TO_PROPOSE = 180n;
@@ -28,11 +29,9 @@ const VERIFIED_WITHIN_MS = 80 * 60_000;
 const payAbi = parseAbi(["function pay(address to) payable"]);
 const executeAbi = parseAbi(["function execute(address target, bytes data) returns (bytes)"]);
 
-const recipientOf = ({ recipients }: ChainWorld, index: number) => present(recipients[index], `there is no recipient ${index}`);
-
 /** C1 */
 async function createAndCompare(world: ChainWorld, notes: Notes): Promise<void> {
-  const { api, client, config, limits, operators, period } = world;
+  const { api, client, config, limits, operators, period, signal } = world;
   const [{ policy }, { address, receipt, terms }] = await Promise.all([world.fiveShares(), world.resting()]);
   notes.transaction(receipt.transactionHash);
   notes.evidence({ distributor: address });
@@ -44,7 +43,7 @@ async function createAndCompare(world: ChainWorld, notes: Notes): Promise<void> 
 
   const { asOfBlock, asOfTime, sourceVerified, ...shown } =
     await api.until(`/v1/distributors/${address}`, distributorResponse, "the new distributor exists", (answer) => answer);
-  const { timestamp } = await client.getBlock({ blockNumber: receipt.blockNumber });
+  const { timestamp } = await patiently(signal, () => client.getBlock({ blockNumber: receipt.blockNumber }));
   const { maxPool, ...ether } = present(config.assets.find((known) => known.address === ZERO_ADDRESS), "ETH is not supported");
   mustEqual("the distributor in the API", shown, {
     address, factory: config.factory, owner: terms.owner, pendingOwner: null, asset: ether, profile: null, profileNonce: "1",
@@ -91,7 +90,7 @@ async function payInBothWays(world: ChainWorld, notes: Notes): Promise<void> {
 
 /** C3 */
 async function payOutOnItsOwn(world: ChainWorld, notes: Notes): Promise<void> {
-  const { api, client, limits, operators, period } = world;
+  const { api, client, limits, link, operators, period, signal } = world;
   const { policy, hash } = await world.fiveShares();
   const { address, startAt } = await startPaying(world, notes, hash);
   const safeAt = await untilSafe(world, startAt + period);
@@ -99,7 +98,7 @@ async function payOutOnItsOwn(world: ChainWorld, notes: Notes): Promise<void> {
   must(proposedAt <= safeAt + MOST_SECONDS_TO_PROPOSE, `the epoch was proposed ${proposedAt - safeAt} seconds after its period was safe`);
   const opened = await untilOpen(world, address);
 
-  const epoch = await client.readContract({ abi: distributorAbi, address, functionName: "epoch", args: [1n] });
+  const epoch = await readNow(link, (blockNumber) => client.readContract({ abi: distributorAbi, address, functionName: "epoch", args: [1n], blockNumber }));
   mustEqual("the period", [epoch.periodStart, epoch.periodEnd], [startAt, startAt + period]);
   mustEqual("the claim window", epoch.expiresAt - epoch.claimableAt, HOUR);
   const shown = await api.until(`/v1/distributors/${address}/epochs/1`, epochResponse, "epoch 1 is open", (answer) => answer.status === "open" && answer);
@@ -113,11 +112,13 @@ async function payOutOnItsOwn(world: ChainWorld, notes: Notes): Promise<void> {
   const failed = shown.review?.checks.filter(({ passed }) => !passed);
   mustEqual("the checks of the attester that failed", failed, []);
 
-  const [proposal, confirmation] = await Promise.all([shown.tx.propose, shown.tx.attest].map((hashOfTx) =>
-    client.getTransaction({ hash: present(hashOfTx, "a transaction is missing") }),
-  ));
+  const [proposal, confirmation] = await Promise.all([shown.tx.propose, shown.tx.attest].map((tx) => {
+    notes.transaction(present(tx, "a transaction is missing"));
+    return patiently(signal, () => client.getTransactionReceipt({ hash: present(tx, "a transaction is missing") }));
+  }));
   mustEqual("who proposed and who confirmed", { publisher: lowercase(proposal?.from ?? ""), attester: lowercase(confirmation?.from ?? "") }, operators);
-  const attested = await client.getBlock({ blockNumber: present(confirmation?.blockNumber, "the confirmation has no block") });
+  const attestedIn = present(confirmation, "nobody confirmed the epoch").blockNumber;
+  const attested = await patiently(signal, () => client.getBlock({ blockNumber: attestedIn }));
   mustEqual("the time for a review", epoch.claimableAt - attested.timestamp, limits.minReviewPeriod);
 
   // Anybody can do this with what is public.
@@ -128,9 +129,10 @@ async function payOutOnItsOwn(world: ChainWorld, notes: Notes): Promise<void> {
     root: opened.root, dataHash: opened.dataHash, total: opened.total,
   });
   mustEqual("the payouts", new Map(again.payouts.map(({ account, amount }) => [account, amount])), splitPool(POOL, policy));
-  notes.transaction(shown.tx.propose);
-  if (shown.tx.attest !== null) notes.transaction(shown.tx.attest);
-  notes.evidence({ proposedAfterSeconds: proposedAt - safeAt, attestedAfterSeconds: attested.timestamp - proposedAt, root: opened.root, checks: shown.review?.checks.map(({ id }) => id) });
+  notes.evidence({
+    proposedAfterSeconds: proposedAt - safeAt, attestedAfterSeconds: attested.timestamp - proposedAt, root: opened.root,
+    checks: shown.review?.checks.map(({ id }) => id),
+  });
 }
 
 /** C4 */
@@ -181,7 +183,7 @@ async function claimInEveryWay(world: ChainWorld, notes: Notes): Promise<void> {
 
 /** C13 */
 async function payOutDollars(world: ChainWorld, notes: Notes): Promise<void> {
-  const { api, client, dollar, stranger } = world;
+  const { api, client, dollar, link, stranger } = world;
   const { policy, hash } = await world.dollarShares();
   // 1,000.000001 dollars for three accounts leave two of the smallest units over.
   const pool = 1_000_000_001n;
@@ -193,7 +195,8 @@ async function payOutDollars(world: ChainWorld, notes: Notes): Promise<void> {
   mustEqual("the total", total, 999_999_999n);
   const { dust, asset } = await api.get(`/v1/distributors/${address}/epochs/1`, epochResponse);
   mustEqual("what is left over", { dust, decimals: asset.decimals }, { dust: "2", decimals: 6 });
-  mustEqual("what the next epoch can use", await client.readContract({ abi: distributorAbi, address, functionName: "available" }), 2n);
+  const available = await readNow(link, (blockNumber) => client.readContract({ abi: distributorAbi, address, functionName: "available", blockNumber }));
+  mustEqual("what the next epoch can use", available, 2n);
 
   const account = recipientOf(world, 0).address;
   const { amount, call } = await prepareClaim(world, address, 1n, account);
@@ -205,7 +208,7 @@ async function payOutDollars(world: ChainWorld, notes: Notes): Promise<void> {
 
 /** C15 */
 async function payContractThatRefuses(world: ChainWorld, notes: Notes): Promise<void> {
-  const { api, builds, client, stranger } = world;
+  const { api, builds, client, link, stranger } = world;
   const owner = world.nextIssuer();
   const contract = await owner.deploy(creationCode(builds.contracts.RejectingWallet, [owner.address]));
   const rules = fixedRules(world, [{ account: contract, share: 1n }, { account: recipientOf(world, 0).address, share: 1n }]);
@@ -214,7 +217,10 @@ async function payContractThatRefuses(world: ChainWorld, notes: Notes): Promise<
 
   const { amount, proof, call } = await prepareClaim(world, address, 1n, contract);
   await mustRefuse(world, stranger.address, call, "TransferFailed");
-  mustEqual("whether it counts as claimed", await client.readContract({ abi: distributorAbi, address, functionName: "hasClaimed", args: [1n, contract] }), false);
+  const hasClaimed = await readNow(link, (blockNumber) =>
+    client.readContract({ abi: distributorAbi, address, functionName: "hasClaimed", args: [1n, contract], blockNumber }),
+  );
+  mustEqual("whether it counts as claimed", hasClaimed, false);
   const target = recipientOf(world, 4).address;
   const claimTo = encodeFunctionData({ abi: distributorAbi, functionName: "claimTo", args: [1n, amount, proof, target] });
   const receipt = await owner.send({ to: contract, data: encodeFunctionData({ abi: executeAbi, functionName: "execute", args: [address, claimTo] }) });
