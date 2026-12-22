@@ -90,7 +90,6 @@ export async function startLaunch(options: { appEnv: "rehearsal" | "production";
     startChain(Math.floor(Date.now() / 1_000), isProduction ? 4_663 : 46_630), createTestDatabase(postgresPort),
   ]);
   const { db } = database.app;
-  for (const operator of [addresses.Publisher, addresses.Attester]) await chain.client.setBalance({ address: operator, value: 10n ** 17n });
 
   /** Everywhere the autopilot has been killed so far. */
   const deaths = new Set<string>();

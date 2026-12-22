@@ -1,8 +1,7 @@
 // Keeps the operators supplied with gas. See docs/06 section 7 and docs/14 section 4.
 import { formatAmount } from "@azara/protocol";
 import type { Ops } from "../autopilot/context.ts";
-import { hasFactory } from "../autopilot/funds.ts";
-import { isStopped } from "../autopilot/steps.ts";
+import { isStopped, readStep } from "../autopilot/steps.ts";
 import { distributeGas, LOW_GAS_DAYS } from "../funding.ts";
 import { operatorNeeds, readGasPrices } from "../gas.ts";
 
@@ -15,12 +14,14 @@ function roundUp(wei: bigint): bigint {
 }
 
 /**
- * Fills up an operator that has gas for less than a week. Before the contracts exist nobody needs
- * any, and while a step of the launch needs attention nothing is sent at all.
+ * Fills up an operator that has gas for less than a week. The launch hands out the first gas
+ * itself, right after the transactions that have to come before any other. While a step of it
+ * needs attention, nothing is sent at all.
  */
 export async function watchGas(ops: Ops, signal: AbortSignal): Promise<void> {
-  const { db, client, operators, treasury, alert, log } = ops;
-  if (!(await hasFactory(ops))) return;
+  const { db, client, operators, treasury, alert, log, config } = ops;
+  const supply = await readStep(db, config.appEnv === "production" ? "M4" : "T4");
+  if (supply?.state !== "done") return;
   const needs = operatorNeeds(await readGasPrices(client));
   const balances = await Promise.all((["publisher", "attester"] as const).map(async (operator) => ({
     operator, balance: await client.getBalance({ address: operators[operator] }),

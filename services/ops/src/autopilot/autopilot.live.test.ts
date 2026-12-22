@@ -4,7 +4,7 @@ import { readSetting } from "@azara/db";
 import { outboxTxs } from "@azara/db/schema";
 import type { Address } from "@azara/protocol";
 import { factoryAbi } from "@azara/protocol/abi";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { afterEach, expect, inject, it } from "vitest";
 import { planContracts } from "../contracts/plan.ts";
 import { startLaunch } from "../testing/launch.ts";
@@ -27,8 +27,10 @@ const hurry = (seconds: number) => {
 /** Every transaction of the Treasury is one that it wanted, and it wanted each only once. */
 async function expectNothingTwice() {
   const { db, chain, addresses } = launch;
-  const rows = await db.select().from(outboxTxs).where(eq(outboxTxs.sender, addresses.Treasury)).orderBy(asc(outboxTxs.nonce));
-  expect(rows.map(({ status }) => status)).toEqual(rows.map(() => "confirmed"));
+  // One that was never signed has no nonce, and nobody can send it any more.
+  const isSigned = and(eq(outboxTxs.sender, addresses.Treasury), isNotNull(outboxTxs.nonce));
+  const rows = await db.select().from(outboxTxs).where(isSigned).orderBy(asc(outboxTxs.nonce));
+  expect(rows.filter(({ status }) => status !== "confirmed").map(({ purpose, nonce, error }) => ({ purpose, nonce, error }))).toEqual([]);
   expect(rows.map(({ nonce }) => nonce)).toEqual(rows.map((_, nonce) => nonce));
   expect(await chain.client.getTransactionCount({ address: addresses.Treasury })).toBe(rows.length);
   const created = await chain.client.getContractEvents({ abi: factoryAbi, address: addresses.AzaraFactory as Address, eventName: "DistributorCreated", fromBlock: 0n });

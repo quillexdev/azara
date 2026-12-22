@@ -72,12 +72,12 @@ export async function payIn(treasury: Treasury, name: string, distributor: Addre
   return (await treasury.send({ purpose: `${name}:fund`, to: distributor, data: "0x", value })).hash;
 }
 
-/** Fills up a test or canary wallet, so that it can pay for this much gas. */
+/** Fills up a test or canary wallet that can't pay for half of this much gas any more. */
 export async function giveGas({ client }: Ops, treasury: Treasury, address: Address, gas: bigint): Promise<void> {
   // Named after the transaction it will be, so that a run after a crash finds it again. For the
   // same reason the nonce is read before the balance.
   const nonce = await client.getTransactionCount({ address: treasury.address });
   const [balance, { price }] = await Promise.all([client.getBalance({ address }), readGasPrices(client)]);
   const wanted = gas * price;
-  if (balance < wanted) await treasury.send({ purpose: `gas:${address}:${nonce}`, to: address, data: "0x", value: wanted - balance });
+  if (2n * balance < wanted) await treasury.send({ purpose: `gas:${address}:${nonce}`, to: address, data: "0x", value: wanted - balance });
 }
