@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Address} from "@openzeppelin/contracts/utils/Address.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 
 /// @dev A contract wallet that can't receive ETH but can act on its owner's behalf.
 contract RejectingWallet {
@@ -54,5 +55,18 @@ contract CallbackWallet {
         if (_target == address(0) || called) return;
         called = true;
         (succeeded, result) = _target.call(_data);
+    }
+}
+
+/// @dev A contract wallet whose owner signs messages for it, as ERC-1271 describes.
+contract SigningWallet {
+    address public immutable owner;
+
+    constructor(address owner_) {
+        owner = owner_;
+    }
+
+    function isValidSignature(bytes32 hash, bytes calldata signature) external view returns (bytes4) {
+        return ECDSA.recover(hash, signature) == owner ? this.isValidSignature.selector : bytes4(0xffffffff);
     }
 }
