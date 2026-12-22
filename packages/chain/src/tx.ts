@@ -52,6 +52,8 @@ export type OutboxStore = {
   markSent(id: bigint, sent: { nonce: number; hash: Hex; raw: Hex }): Promise<void>;
   markConfirmed(id: bigint, cost: { gasUsed: bigint; feePaid: bigint }): Promise<void>;
   markFailed(id: bigint, error: string): Promise<void>;
+  /** For one that was mined and went out again, because its block is gone. Its next receipt counts. */
+  markResent(id: bigint): Promise<void>;
 };
 
 export type OutboxEvent =
@@ -147,7 +149,8 @@ export class Outbox {
   /**
    * A reorganisation can undo what was mined. The chain then expects an earlier nonce than
    * the next one here, and nothing could go out. The same bytes are still valid, so they are
-   * sent again. An RPC that is only a little behind looks the same, so that has to last a while.
+   * sent again, and may end differently this time. An RPC that is only a little behind looks the
+   * same, so that has to last a while.
    */
   async #restore(): Promise<void> {
     const { store, client, account, onEvent } = this.#options;
@@ -162,8 +165,9 @@ export class Outbox {
     }
     this.#behindSince ??= Date.now();
     if (Date.now() - this.#behindSince < this.#patienceMs) return;
-    for (const { purpose, hash, raw } of await store.minedSince(this.sender, next)) {
+    for (const { id, purpose, hash, raw } of await store.minedSince(this.sender, next)) {
       if (hash === null || raw === null) continue;
+      await store.markResent(id);
       await this.#broadcast(raw);
       onEvent?.({ type: "restored", purpose, hash });
     }

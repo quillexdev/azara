@@ -4,7 +4,7 @@ import { blockTime } from "@azara/chain/blocks";
 import { checkLag } from "@azara/shared";
 import { publishRound } from "./submit.ts";
 import type { Publisher } from "./submit.ts";
-import { checkProposals, closeEnded, releaseSplitters } from "./upkeep.ts";
+import { checkProposals, closeEnded, releaseSplitters, removeReplaced } from "./upkeep.ts";
 import type { Strangers } from "./upkeep.ts";
 
 /**
@@ -22,6 +22,7 @@ export function createRound(
     const latest = await blockTime(client, "latest");
     await checkLag(context, latest.timestamp);
     await closeEnded(context, latest.timestamp);
+    await removeReplaced(context);
     await checkProposals(context, strangers, latest, signal);
     const slot = latest.timestamp / slotSeconds;
     if (slot !== lastSlot) {

@@ -77,5 +77,11 @@ export function createOutboxStore(db: Db | Tx): OutboxStore {
     },
     markConfirmed: (id, { gasUsed, feePaid }) => change(id, { status: "confirmed", gasUsed, feePaid }),
     markFailed: (id, error) => change(id, { status: "failed", error }),
+    async markResent(id) {
+      await db
+        .update(outboxTxs)
+        .set({ status: "sent", sentAt: sql`now()`, error: null, updatedAt: sql`now()` })
+        .where(and(eq(outboxTxs.id, id), wasMined));
+    },
   };
 }

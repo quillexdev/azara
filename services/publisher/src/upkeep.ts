@@ -5,15 +5,17 @@ import type { BlockTime } from "@azara/chain/blocks";
 import { maxPoolOf } from "@azara/chain/config";
 import { reconcileLedger } from "@azara/chain/reconcile";
 import { createTransferStore } from "@azara/db";
+import type { Db } from "@azara/db";
 import { distributors, epochs, payouts, splitters } from "@azara/db/schema";
 import { AzaraError, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { distributorAbi, splitterAbi } from "@azara/protocol/abi";
-import { and, asc, eq, lte, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, lte, ne, not, notExists, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { encodeFunctionData } from "viem";
 import { computeOrder } from "./build.ts";
 import type { BuiltEpoch } from "./build.ts";
-import { packLedger, readPolicy, saveJob, servedBy, storeLedger } from "./jobs.ts";
+import { packLedger, readPolicy, removeLedger, saveJob, servedBy, storeLedger } from "./jobs.ts";
 import type { EpochOrder } from "./plan.ts";
 import { cancelEpoch } from "./submit.ts";
 import type { Publisher } from "./submit.ts";
@@ -73,6 +75,37 @@ function inEther({ config }: Publisher, asset: Address, amount: bigint): bigint 
 
 type EpochRow = typeof epochs.$inferSelect;
 
+const payoutsOf = (db: Db) =>
+  db
+    .select({ one: sql`1` })
+    .from(payouts)
+    .where(and(eq(payouts.distributor, epochs.distributor), eq(payouts.epochId, epochs.id), eq(payouts.dataHash, epochs.dataHash)));
+
+/** Cancelled, while its period has a newer epoch. What the attester has rejected stays, because somebody has to look at it. */
+function isReplaced(db: Db) {
+  const newer = alias(epochs, "newer");
+  const next = db
+    .select({ one: sql`1` })
+    .from(newer)
+    .where(and(eq(newer.distributor, epochs.distributor), eq(newer.periodStart, epochs.periodStart), gt(newer.id, epochs.id)));
+  return sql`(${and(eq(epochs.status, "cancelled"), ne(epochs.cancelledAs, "attester"), exists(next))})`;
+}
+
+/**
+ * An issuer can cancel and ask again as often as they like, and every new epoch gets payouts and a
+ * ledger of its own. Those of the cancelled ones go, or one issuer could fill the disk of everybody.
+ */
+export async function removeReplaced({ db, log }: Pick<Publisher, "db" | "log">): Promise<void> {
+  const replaced = await db
+    .select({ distributor: epochs.distributor, epochId: epochs.id, dataHash: epochs.dataHash })
+    .from(epochs)
+    .where(and(isReplaced(db), exists(payoutsOf(db))));
+  for (const epoch of replaced) {
+    await db.transaction((tx) => removeLedger(tx, epoch));
+    log.info({ distributor: epoch.distributor, epochId: epoch.epochId }, "removed the ledger of a cancelled epoch that has a successor");
+  }
+}
+
 export type Strangers = {
   /** When to look again at epochs that Azara has no payouts for, by name. */
   later: Map<string, number>;
@@ -87,14 +120,10 @@ export type Strangers = {
  */
 export async function checkProposals(context: Publisher, strangers: Strangers, now: BlockTime, signal: AbortSignal): Promise<void> {
   const { db, log } = context;
-  const known = db
-    .select({ one: sql`1` })
-    .from(payouts)
-    .where(and(eq(payouts.distributor, epochs.distributor), eq(payouts.epochId, epochs.id), eq(payouts.dataHash, epochs.dataHash)));
   const unknown = await db
     .select()
     .from(epochs)
-    .where(and(eq(epochs.publisher, context.outbox.sender), notExists(known)))
+    .where(and(eq(epochs.publisher, context.outbox.sender), notExists(payoutsOf(db)), not(isReplaced(db))))
     .orderBy(asc(epochs.proposedBlock));
   for (const epoch of unknown) {
     signal.throwIfAborted();

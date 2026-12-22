@@ -33,6 +33,8 @@ export type NewDistributor = {
   claimWindow?: bigint;
   /** Also creates a splitter that sends this share, in hundredths of a percent, on. */
   splitter?: { beneficiary: Address; shareBps: number };
+  /** The same one leads to the same address. Without it, every distributor gets its own. */
+  salt?: bigint;
 };
 
 export type FixedEpoch = {
@@ -70,7 +72,7 @@ export async function deployAzara(chain: TestChain) {
     async createDistributor(options: NewDistributor): Promise<{ address: Address; splitter: Address | null; receipt: TransactionReceipt }> {
       const { policyHash, startAt, asset = ZERO_ADDRESS, owner = ISSUER, reviewPeriod = 15n, claimWindow = 600n, splitter } = options;
       const params = {
-        owner: chain.address(owner), asset, reviewPeriod, claimWindow, startAt, policyHash, salt: toHex(++salt, { size: 32 }),
+        owner: chain.address(owner), asset, reviewPeriod, claimWindow, startAt, policyHash, salt: toHex(options.salt ?? ++salt, { size: 32 }),
       };
       const receipt = splitter === undefined
         ? await call(owner, factory, factoryAbi, "createDistributor", [params])

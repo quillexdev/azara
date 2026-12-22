@@ -128,9 +128,10 @@ async function bringUpToDate(tx: Tx, distributor: Address, gone: readonly ChainE
     .from(chainEvents)
     .where(eq(chainEvents.distributor, distributor));
   for (const part of chunk(fresh, 2_000)) await tx.insert(chainEvents).values(part);
+  const [known] = await tx.select({ address: distributors.address }).from(distributors).where(eq(distributors.address, distributor));
   // An event that turns up late belongs before some that were already applied.
   const isLate = fresh[0] !== undefined && fresh[0].blockNumber <= (newest?.block ?? -1n);
-  if (gone.length > 0 || isLate) await rebuild(tx, distributor);
+  if (known === undefined || gone.length > 0 || isLate) await rebuild(tx, distributor);
   else await applyEvents(tx, fresh);
 }
 

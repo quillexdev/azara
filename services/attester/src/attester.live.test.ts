@@ -692,7 +692,16 @@ describe("a confirmation that it did not make", () => {
   it("is looked at again when the RPC could not tell whose it was", async () => {
     const azara = await deployAzara(chain);
     const getTransaction = vi.spyOn({ ...chain.reader }, "getTransaction").mockRejectedValueOnce(new Error("the connection broke"));
-    const services = await start(azara, { client: { ...chain.reader, getTransaction: getTransaction as unknown as PublicClient["getTransaction"] } });
+    // After that, it once doesn't find the event.
+    const [attested] = encodeEventTopics({ abi: distributorAbi, eventName: "EpochAttested" });
+    let isForgetful = true;
+    const request = async (args: { method: string; params?: [{ topics?: unknown[] }] }) => {
+      const asksWho = args.method === "eth_getLogs" && args.params?.[0].topics?.[0] === attested;
+      if (!asksWho || getTransaction.mock.calls.length === 0 || !isForgetful) return await chain.reader.request(args as never);
+      isForgetful = false;
+      return [];
+    };
+    const services = await start(azara, { client: { ...chain.reader, request, getTransaction } as unknown as PublicClient });
     const policy = fixed();
     const distributor = await open(azara, services, policy);
     await chain.wait(PERIOD);
@@ -700,9 +709,12 @@ describe("a confirmation that it did not make", () => {
     await azara.attest(distributor, 1n, await readEpoch(distributor));
     await services.attest();
     expect(services.alerts).toEqual([]);
-    expect([...services.context.later.values()].every(Number.isFinite)).toBe(true);
-    await services.hurry();
-    await services.attest();
+    for (const forgetful of [true, false]) {
+      expect(isForgetful).toBe(forgetful);
+      expect([...services.context.later.values()].every(Number.isFinite)).toBe(true);
+      await services.hurry();
+      await services.attest();
+    }
     expect(await statusOf(distributor)).toBe("Cancelled");
     expect(services.alerts).toEqual(["UNEXPECTED_ATTESTATION"]);
   });

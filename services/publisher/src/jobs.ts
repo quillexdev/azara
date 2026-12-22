@@ -103,7 +103,7 @@ export async function storeLedger(
   for (const part of chunk(rows)) await tx.insert(payouts).values(part);
 }
 
-/** Removes an epoch that never made it to the chain. */
+/** Removes an epoch that never made it to the chain, or that was cancelled there and replaced. */
 export async function removeLedger(tx: Tx, { distributor, epochId, dataHash }: { distributor: Address; epochId: number; dataHash: Hex }): Promise<void> {
   await tx.delete(payouts).where(and(eq(payouts.distributor, distributor), eq(payouts.epochId, epochId), eq(payouts.dataHash, dataHash)));
   await tx.delete(ledgers).where(eq(ledgers.dataHash, dataHash));

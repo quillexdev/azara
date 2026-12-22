@@ -200,6 +200,7 @@ async function vouch(context: Attester, subject: Subject, signal: AbortSignal): 
     return;
   }
   const attester = await attestedBy(context, state.address, epoch.id);
+  if (attester === null) return; // the RPC doesn't find the event, so look again in a minute
   later.set(name, Infinity);
   if (attester !== outbox.sender) return; // the attester before this one
   const failed = result.checks.filter(({ passed }) => !passed).map(({ id }) => id);

@@ -337,6 +337,28 @@ describe("a cancelled epoch", () => {
     expect(second).toMatchObject({ id: 2, status: "proposed", periodStart: first?.periodStart, periodEnd: first?.periodEnd });
   });
 
+  it("leaves one copy behind, however often its issuer cancels and asks again", async () => {
+    const azara = await deployAzara(chain);
+    const { db, round, epochs, alerts } = await start(azara);
+    const { address } = await open(azara, db, fixed());
+    await chain.wait(PERIOD);
+    await round();
+    for (const id of [1n, 2n, 3n]) {
+      await azara.call(ISSUER, address, distributorAbi, "cancel", [id]);
+      await round();
+      // The cancelled epoch can be recomputed until there is another one.
+      expect((await db.select().from(ledgers)).map(({ dataHash }) => dataHash)).toEqual([(await epochs(address)).at(-1)?.dataHash]);
+      await db.update(epochJobs).set({ state: "building", lastErrorCode: null, lastError: null, nextRunAt: sql`now()` });
+      await round();
+      await round();
+    }
+    const all = await epochs(address);
+    expect(all.map(({ status }) => status)).toEqual(["cancelled", "cancelled", "cancelled", "proposed"]);
+    expect((await db.select().from(ledgers)).map(({ dataHash }) => dataHash)).toEqual([all[3]?.dataHash]);
+    expect(new Set((await db.select().from(payouts)).map(({ epochId }) => epochId))).toEqual(new Set([4]));
+    expect(alerts).toEqual([]);
+  });
+
   it("is computed from fresh data after the attester's first rejection, and held after the second", async () => {
     const azara = await deployAzara(chain);
     const { db, round, jobs, epochs, alerts, store, publish, index } = await start(azara);

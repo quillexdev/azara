@@ -277,6 +277,63 @@ it("a step ends after a number of blocks with events, and the next one goes on f
   expect(await contents(db)).toEqual(await contents(whole));
 });
 
+describe("money that arrives before the contract exists", () => {
+  /** The same call gives the same address, so one can look it up and then go back in time. */
+  async function foretell(create: () => Promise<{ address: Address }>): Promise<Address> {
+    const id = await chain.client.snapshot();
+    const { address } = await create();
+    await chain.client.revert({ id });
+    return address;
+  }
+
+  it("counts for it later, however many steps lie between", async () => {
+    const [db, whole] = [await newDatabase(), await newDatabase()];
+    await start(db);
+    await start(whole);
+    const policyHash = hashPolicy(fixedPolicy(people(2), usd));
+    const params = { policyHash, startAt: await chain.now(), asset: usd, salt: 1_000n };
+    const address = await foretell(() => azara.createDistributor(params));
+    for (let i = 1n; i <= 7n; i++) await azara.mint(usd, address, i);
+    const other = await azara.createDistributor({ policyHash, startAt: await chain.now() });
+
+    // Nobody else has to wait for a contract that may never come.
+    await sync(db, chain.reader, 0n, { eventBlocksPerStep: 3 });
+    const before = await contents(db);
+    expect(before.distributors.map((row) => row.address)).toContain(other.address);
+    expect(before.fundings.filter(({ distributor }) => distributor === address)).toEqual([]);
+
+    expect((await azara.createDistributor(params)).address).toBe(address);
+    await azara.mint(usd, address, 8n);
+    await sync(db, chain.reader, 0n, { eventBlocksPerStep: 3 });
+    await sync(whole);
+    const after = await contents(db);
+    expect(after.fundings.filter(({ distributor }) => distributor === address).map(({ amount }) => amount)).toEqual([1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n]);
+    expect(after).toEqual(await contents(whole));
+    expect(alarms).toEqual([]);
+  });
+
+  it("waits again when a reorganisation takes the contract away", async () => {
+    const db = await newDatabase();
+    await start(db);
+    const params = { policyHash: hashPolicy(fixedPolicy(people(2), usd)), startAt: await chain.now(), asset: usd, salt: 1_001n };
+    const address = await foretell(() => azara.createDistributor(params));
+    await azara.mint(usd, address, 5n);
+    await azara.createDistributor(params);
+    await sync(db, chain.reader, HOUR);
+    expect((await contents(db)).fundings.filter(({ distributor }) => distributor === address)).toHaveLength(1);
+
+    await chain.client.request({ method: "anvil_reorg" as never, params: [1, []] as never });
+    await sync(db, chain.reader, HOUR);
+    const without = await contents(db);
+    expect(without.distributors.map((row) => row.address)).not.toContain(address);
+    expect(without.fundings.filter(({ distributor }) => distributor === address)).toEqual([]);
+
+    await azara.createDistributor(params);
+    await sync(db, chain.reader, HOUR);
+    expect((await contents(db)).fundings.filter(({ distributor }) => distributor === address)).toMatchObject([{ amount: 5n }]);
+  });
+});
+
 describe("an unreliable view of the chain", () => {
 
   it("a reorganisation removes what it undid", async () => {

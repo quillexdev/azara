@@ -284,6 +284,32 @@ describe("Outbox", () => {
     expect(events.filter(({ type }) => type === "restored").map(({ purpose }) => purpose)).toEqual(["reorg:0", "reorg:1", "reorg:2"]);
   });
 
+  it("notices when a transaction fails that worked before a reorganisation", async () => {
+    const [holder, to]: [number, Address] = [4, `0x${"1a".repeat(20)}`];
+    const allow = (amount: bigint) =>
+      chain.send(holder, token, encodeFunctionData({ abi: tokenAbi, functionName: "approve", args: [chain.address(SENDER), amount] }));
+    const take = encodeFunctionData({ abi: tokenAbi, functionName: "transferFrom", args: [chain.address(holder), to, 9n] });
+    await chain.send(SENDER, token, mint(chain.address(holder), 9n));
+    await allow(9n);
+    const snapshot = await chain.client.snapshot();
+    const { outbox } = open({ patienceMs: 400 });
+    await outbox.enqueue({ purpose: "reorg:take", to: token, data: take });
+    await outbox.pump();
+    expect(await outbox.find("reorg:take")).toMatchObject({ status: "confirmed" });
+
+    await chain.client.revert({ id: snapshot });
+    await allow(0n);
+    await expect.poll(async () => {
+      await outbox.pump();
+      return (await outbox.find("reorg:take"))?.status;
+    }, { timeout: 10_000 }).toBe("failed");
+    expect(await balance(to)).toBe(0n);
+    await allow(9n);
+    await outbox.enqueue({ purpose: "reorg:take", to: token, data: take });
+    await outbox.pump();
+    expect(await balance(to)).toBe(9n);
+  });
+
   it("says so when a transaction waits for very long", async () => {
     const to: Address = `0x${"0f".repeat(20)}`;
     const deaf = { ...chain.reader, sendRawTransaction: () => Promise.resolve("0x") } as unknown as PublicClient;
@@ -294,10 +320,10 @@ describe("Outbox", () => {
     await expect.poll(async () => {
       await outbox.pump();
       return events.map(({ type }) => type);
-    }).toContain("late");
+    }, { timeout: 10_000 }).toContain("late");
     const next = open({ receiptWaitMs: 10 });
     expect(await next.outbox.pump()).toBe(false); // sends the same bytes again
-    await expect.poll(() => next.outbox.pump()).toBe(true);
+    await expect.poll(() => next.outbox.pump(), { timeout: 10_000 }).toBe(true);
     expect(await balance(to)).toBe(1n);
   });
 
