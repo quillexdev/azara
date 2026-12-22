@@ -17,6 +17,7 @@ export const PRODUCTION: ConfigResponse = {
     roleDelay: 7 * DAY, staleAfter: 3 * DAY, minReviewPeriod: DAY / 2, maxReviewPeriod: 7 * DAY, minClaimWindow: 30 * DAY,
     maxClaimWindow: 365 * DAY, startRange: 31 * DAY, maxShares: 500, maxExcluded: 200, maxTransfers: 100_000, maxRecipients: 100_000,
   },
+  version: "1.0.0", commit: "c0".repeat(20),
 };
 
 export const ROSE: Address = `0x${"70".repeat(20)}`;
@@ -33,5 +34,5 @@ export const ROSE_CHECK: PreflightResponse = {
     { address: POOL, name: "Uniswap pool", balance: "400000", shareOfSupplyBps: 4_000, isBurn: false },
     { address: BURN, name: null, balance: "100000", shareOfSupplyBps: 1_000, isBurn: true },
   ],
-  contractsAmong: "largest-holders",
+  contractsAmong: "largest-holders", asOfBlock: "20000000", asOfTime: 1_800_000_000,
 };
