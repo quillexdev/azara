@@ -9,7 +9,7 @@ const STAGES = [
   { text: "The issuer reviews", y: 214, from: 156 },
   { text: "Recipients claim", y: 116, from: 254 },
 ];
-const LABELS_FROM = 300;
+const LABELS_FROM = 284;
 
 /** One leaf for each engine, unequal like the pairs of an azara. */
 const ENGINES = [
@@ -52,7 +52,7 @@ export function HowItWorks() {
         </svg>
         {STAGES.map(({ text, y }) => (
           <text
-            className="fill-ink text-13 font-medium sm:text-15"
+            className="fill-ink text-13 font-medium @min-[24rem]:text-15"
             dominantBaseline="central"
             key={text}
             x={`${(100 * LABELS_FROM) / VIEW.width}%`}

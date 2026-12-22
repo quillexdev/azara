@@ -3,7 +3,7 @@ import type {
   ComponentPropsWithRef, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes,
 } from "react";
 import { cx } from "@/lib/classes.ts";
-import { AlertIcon, ChevronIcon } from "./icons.tsx";
+import { AlertIcon, CheckIcon, ChevronIcon } from "./icons.tsx";
 
 /** What ties an input to its label, its help and its error. Spread it into the input. */
 export type FieldControl = {
@@ -113,6 +113,9 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
   );
 }
 
+/** The browser's own boxes have greys that aren't in the palette. */
+const BOX = "size-5 appearance-none border border-line-strong bg-surface aria-invalid:border-danger";
+
 type CheckboxProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & {
   children: ReactNode;
   error?: string | null | undefined;
@@ -123,13 +126,16 @@ export function Checkbox({ children, error = null, className, ...rest }: Checkbo
   return (
     <div className={cx("grid gap-2", className)}>
       <label className="flex min-h-11 cursor-pointer items-start gap-3 py-2">
-        <input
-          {...rest}
-          aria-describedby={error === null ? undefined : errorId}
-          aria-invalid={error === null ? undefined : true}
-          className="mt-1 size-5 shrink-0 accent-leaf"
-          type="checkbox"
-        />
+        <span className="relative mt-[3px] size-5 shrink-0">
+          <input
+            {...rest}
+            aria-describedby={error === null ? undefined : errorId}
+            aria-invalid={error === null ? undefined : true}
+            className={cx(BOX, "peer block rounded-control checked:border-leaf checked:bg-leaf")}
+            type="checkbox"
+          />
+          <CheckIcon className="pointer-events-none absolute inset-0 hidden text-on-leaf peer-checked:block" />
+        </span>
         <span>{children}</span>
       </label>
       <FieldError id={error === null ? null : errorId}>{error}</FieldError>
@@ -162,7 +168,7 @@ export function RadioGroup<Value extends string>({
             <input
               aria-invalid={error === null ? undefined : true}
               checked={choice.value === value}
-              className="mt-1 size-5 shrink-0 accent-leaf"
+              className={cx(BOX, "mt-[3px] shrink-0 rounded-full checked:border-[6px] checked:border-leaf")}
               name={name}
               onChange={() => {
                 onChange(choice.value);

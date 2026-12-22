@@ -86,6 +86,12 @@ async function shoot(browser, { path, width, theme }) {
     await context.addCookies(
       values.cookie.map((cookie) => ({ name: cookie.split("=", 1)[0], value: cookie.slice(cookie.indexOf("=") + 1), url: baseUrl })),
     );
+    // The message of the browser doesn't say which element broke the Content-Security-Policy.
+    await context.addInitScript(() => {
+      document.addEventListener("securitypolicyviolation", ({ target, effectiveDirective, blockedURI }) => {
+        console.error(`${effectiveDirective} blocks ${blockedURI} in ${target.outerHTML?.slice(0, 300) ?? "the page"}`);
+      });
+    });
     const page = await context.newPage();
     const consoleErrors = [];
     const failedRequests = [];

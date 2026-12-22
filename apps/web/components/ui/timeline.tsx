@@ -25,6 +25,11 @@ const COLOURS: Record<TimelineItem["state"], string> = {
   done: "text-leaf", current: "text-leaf", upcoming: "text-line-strong", stopped: "text-danger",
 };
 
+/** From the middle of one leaf to the middle of the next. */
+const LINE =
+  "before:absolute before:top-[11px] before:-bottom-[11px] before:left-[7px] before:border-l last:before:hidden md:before:top-[7px] md:before:right-0 md:before:bottom-auto md:before:left-0 md:before:border-t md:before:border-l-0";
+const lineTo = ({ state }: TimelineItem) => (state === "done" ? "before:border-leaf" : "before:border-dashed before:border-line-strong");
+
 /** The steps of an epoch, from top to bottom on a phone and from left to right on a wide screen. */
 export function Timeline({ label, items }: { label: string; items: readonly TimelineItem[] }) {
   return (
@@ -32,14 +37,11 @@ export function Timeline({ label, items }: { label: string; items: readonly Time
       {items.map((item, index) => (
         <li
           aria-current={item.state === "current" ? "step" : undefined}
-          className={cx(
-            "relative flex-1 border-l pb-6 pl-6 last:border-transparent last:pb-0 md:border-l-0 md:border-t md:pt-4 md:pr-4 md:pb-0 md:pl-0",
-            item.state === "done" ? "border-leaf" : "border-dashed border-line-strong",
-          )}
+          className={cx("relative flex-1 pb-6 pl-6 last:pb-0 md:pt-6 md:pr-4 md:pb-0 md:pl-0", LINE, lineTo(item))}
           key={`${index} ${item.label}`}
         >
           <LeafGlyph
-            className={cx("absolute top-1 -left-[7px] bg-bg md:-top-[7px] md:left-0", COLOURS[item.state])}
+            className={cx("absolute top-1 left-0 bg-bg md:top-0", COLOURS[item.state])}
             kind={GLYPHS[item.state]}
           />
           <p className={cx("text-15 font-medium", item.state === "upcoming" && "text-muted")}>{item.label}</p>

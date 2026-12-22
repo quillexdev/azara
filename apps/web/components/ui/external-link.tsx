@@ -7,7 +7,11 @@ export function ExternalLink({ href, className, children }: { href: string; clas
   return (
     <a className={cx("text-link", className)} href={href} rel="noopener noreferrer" target="_blank">
       {children}
-      <ExternalIcon className="ml-0.5 inline size-[1em] align-[-0.1em]" />
+      {/* The word joiner keeps the arrow on the line of the last word. */}
+      <span className="whitespace-nowrap">
+        {"\u2060"}
+        <ExternalIcon className="ml-0.5 inline size-[1em] align-[-0.1em]" />
+      </span>
       <span className="sr-only"> (opens in a new tab)</span>
     </a>
   );

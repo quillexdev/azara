@@ -65,8 +65,11 @@ type Leaf = { account: Address; length: number };
 /** `foot` is where the stalk of the leaf leaves the twig. */
 type Placed = Leaf & Point & { angle: number; foot: Point };
 type Tree = { size: number; leaf: Leaf } | { size: number; parts: Tree[] };
-type Twig = { leaves: Placed[]; length: number };
+/** Where a twig leaves the stem and where it ends. The end is null for a leaf that sits on the stem itself. */
+type Twig = { leaves: Placed[]; from: number; to: Point | null };
 type Random = () => number;
+/** The line that something grows along. */
+type Axis = (at: number) => Point & { angle: number };
 
 /** Circles that cover a leaf of length one. They stand in for its outline when leaves are kept apart. */
 const COVER: readonly Circle[] = [
@@ -84,29 +87,31 @@ export function layoutBranch(root: Hex, payouts: readonly BranchPayout[], recipi
   const hasBud = recipients > payouts.length;
 
   const spine = bendSpine(random, 2 + 1.1 * Math.sqrt(count));
-  const placed: { leaves: Placed[]; from: number; to: Point | null; length: number }[] = [];
+  const placed: Twig[] = [];
   const taken: Circle[] = [];
   let side = random() < 0.5 ? -1 : 1;
-  let from = BARE_STEM;
+  let end = BARE_STEM;
   twigs.forEach((part, index) => {
     // Without a bud the last twig is the tip of the branch itself.
-    const isTip = index === twigs.length - 1 && !hasBud;
-    const angle = isTip ? 0 : side * (TWIG_ANGLE + 10 * (random() - 0.5));
-    const twig = growTwig(part, isTip ? null : angle, random);
-    const { at, leaves } = findRoom(from, taken, (distance) => {
+    if (index === twigs.length - 1 && !hasBud) {
+      const nodes = grow(part, { axis: (at) => pointAt(spine, at), from: end, around: taken, random });
+      placed.push(...nodes.map(({ at, leaves }) => ({ leaves, from: at, to: null })));
+      end = nodes.at(-1)?.at ?? end;
+      return;
+    }
+    const angle = side * (TWIG_ANGLE + 10 * (random() - 0.5));
+    const nodes = grow(part, { axis: (at) => ({ x: at, y: 0, angle: 0 }), from: 0, around: stemAcross(angle), random });
+    const { at, leaves } = findRoom(end, taken, (distance) => {
       const start = pointAt(spine, distance);
-      return twig.leaves.map((leaf) => moveLeaf(leaf, start, start.angle + angle));
+      return nodes.flatMap((node) => node.leaves.map((leaf) => moveLeaf(leaf, start, start.angle + angle)));
     });
     const start = pointAt(spine, at);
     taken.push(...leaves.flatMap(cover));
-    placed.push({ leaves, from: at, to: isTip ? null : endOf(start, start.angle + angle, twig.length), length: twig.length });
+    placed.push({ leaves, from: at, to: endOf(start, start.angle + angle, nodes.at(-1)?.at ?? 0) });
     side = -side;
-    from = at + 2 * STEP;
+    end = at + 2 * STEP;
   });
-
-  const last = placed.at(-1);
-  const end = last === undefined ? BARE_STEM : last.to === null ? last.from + last.length : clearTip(spine, last.from, taken);
-  return fit({ spine, end, placed, hasBud });
+  return fit({ spine, end: hasBud ? clearTip(spine, end, taken) : end, placed, hasBud });
 }
 
 // ------------------------------------------------------------- leaves
@@ -127,16 +132,16 @@ function growTree(leaves: ReadonlyMap<number, Leaf>): Tree | null {
   for (const index of leaves.keys()) {
     for (let at = index; at > 0; at = (at - 1) >> 1) inner.add((at - 1) >> 1);
   }
-  const grow = (index: number): Tree | null => {
+  const treeAt = (index: number): Tree | null => {
     const leaf = leaves.get(index);
     if (leaf !== undefined) return { size: 1, leaf };
     if (!inner.has(index)) return null;
-    const parts = [grow(2 * index + 1), grow(2 * index + 2)].filter((part) => part !== null);
+    const parts = [treeAt(2 * index + 1), treeAt(2 * index + 2)].filter((part) => part !== null);
     const [only] = parts;
     if (parts.length === 1 && only !== undefined) return only;
     return { size: parts.reduce((sum, { size }) => sum + size, 0), parts };
   };
-  return grow(0);
+  return treeAt(0);
 }
 
 function cut(tree: Tree, most: number): Tree[] {
@@ -151,27 +156,27 @@ function nodesOf(tree: Tree): Leaf[][] {
   return tree.parts.flatMap(nodesOf);
 }
 
-/** Lays out a twig along the x axis. `angle` is how it leaves the stem, or null when it continues it. */
-function growTwig(tree: Tree, angle: number | null, random: Random): Twig {
+type Growth = { axis: Axis; from: number; around: readonly Circle[]; random: Random };
+
+/** Sets the leaves of a twig along its axis, each as close to the last one as they allow. */
+function grow(tree: Tree, { axis, from, around, random }: Growth): { at: number; leaves: Placed[] }[] {
   const nodes = nodesOf(tree);
-  const taken: Circle[] = angle === null ? [] : stemAcross(angle);
-  const leaves: Placed[] = [];
+  const taken = [...around];
   let side = random() < 0.5 ? -1 : 1;
-  let at = 0;
-  nodes.forEach((node, index) => {
+  let at = from;
+  return nodes.map((node, index) => {
     const isEnd = index === nodes.length - 1 && node.length === 1;
     const angles = node.map((_, position) =>
       isEnd ? 8 * (random() - 0.5) : (position === 0 ? side : -side) * (LEAF_ANGLE + 14 * (random() - 0.5)),
     );
     const found = findRoom(at + 2 * STEP, taken, (distance) =>
-      node.map((leaf, position) => attach(leaf, distance, angles[position] ?? 0)),
+      node.map((leaf, position) => attach(leaf, axis(distance), angles[position] ?? 0)),
     );
     at = found.at;
     taken.push(...found.leaves.flatMap(cover));
-    leaves.push(...found.leaves);
     side = -side;
+    return found;
   });
-  return { leaves, length: at };
 }
 
 /** Moves on in small steps until the leaves touch nothing that is already there. */
@@ -186,9 +191,9 @@ function findRoom(from: number, taken: readonly Circle[], place: (at: number) =>
 }
 
 /** A short stalk keeps the leaf off the twig. */
-function attach(leaf: Leaf, at: number, angle: number): Placed {
-  const foot = { x: at, y: 0 };
-  return { ...leaf, ...endOf(foot, angle, 0.05 + 0.05 * leaf.length), angle, foot };
+function attach(leaf: Leaf, { x, y, angle }: Point & { angle: number }, turn: number): Placed {
+  const foot = { x, y };
+  return { ...leaf, ...endOf(foot, angle + turn, 0.05 + 0.05 * leaf.length), angle: angle + turn, foot };
 }
 
 function moveLeaf(leaf: Placed, to: Point, turn: number): Placed {
@@ -233,7 +238,7 @@ function clearTip(spine: Spine, from: number, taken: readonly Circle[]): number 
 type Drawing = {
   spine: Spine;
   end: number;
-  placed: { leaves: Placed[]; from: number; to: Point | null }[];
+  placed: Twig[];
   hasBud: boolean;
 };
 
@@ -293,11 +298,12 @@ function thickness(leaves: readonly Leaf[], scale: number): number {
   return 0.7 + 0.007 * scale * Math.sqrt(leaves.reduce((sum, { length }) => sum + length ** 2, 0));
 }
 
-/** The outline of the stem. */
-function taper(middle: readonly (Point & { angle: number })[], placed: Drawing["placed"], scale: number): string {
+/** The outline of the stem. Each point has the mean of its neighbourhood, so that it gets thinner bit by bit. */
+function taper(middle: readonly (Point & { angle: number })[], placed: readonly Twig[], scale: number): string {
   const points = middle.filter((_, index) => index % 4 === 0 || index === middle.length - 1);
-  const halfWidth = (index: number) =>
+  const carried = (index: number) =>
     thickness(placed.flatMap(({ from, leaves }) => (from >= index * 4 * STEP ? leaves : [])), scale);
+  const halfWidth = (index: number) => [-2, -1, 0, 1, 2].reduce((sum, shift) => sum + carried(index + shift) / 5, 0);
   const edge = (sign: 1 | -1) => points.map((point, index) => endOf(point, point.angle + sign * 90, halfWidth(index)));
   return `${line([...edge(1), ...edge(-1).toReversed()])}Z`;
 }

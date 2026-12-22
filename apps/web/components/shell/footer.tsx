@@ -37,7 +37,7 @@ export function Footer({ isClosed, factory, theme }: Props) {
   return (
     <footer className="mt-28 border-t border-line">
       <div className="page-width flex flex-wrap justify-between gap-x-12 gap-y-6 py-12">
-        <nav aria-label="More" className="max-w-full">
+        <nav aria-label="More" className="-mt-2.5 max-w-full">
           <ul className="flex flex-wrap gap-x-6 text-15">
             <FooterLinks pages={isClosed ? CLOSED : OPEN} />
             <li>

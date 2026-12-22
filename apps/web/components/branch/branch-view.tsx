@@ -4,6 +4,7 @@ import type { Address } from "@azara/protocol";
 import { useEffect, useState } from "react";
 import { Amount } from "@/components/ui/amount.tsx";
 import { LeafGlyph } from "@/components/ui/leaf-glyph.tsx";
+import type { GlyphKind } from "@/components/ui/leaf-glyph.tsx";
 import { cx } from "@/lib/classes.ts";
 import { amountText, countOf, countText, shortHex } from "@/lib/format.ts";
 import type { Branch, BranchLeaf, Recompute } from "./branch.ts";
@@ -118,7 +119,7 @@ export function BranchView({ branch, visitor = null, recompute = null }: Props) 
       </div>
       <figcaption className="flex min-h-12 flex-wrap content-start items-center gap-x-4 text-15 text-muted">
         {detail === undefined ? (
-          <Legend hasOwn={leaves.some((leaf) => lookOf(leaf) === "yours")} isRecompute={recompute !== null} />
+          <Legend looks={new Set(leaves.map(lookOf))} />
         ) : (
           <>
             <span className="font-mono text-ink">{shortHex(detail.account)}</span>
@@ -211,26 +212,26 @@ function Label({ at, shift, isMono = false, children }: LabelProps) {
   );
 }
 
-function Legend({ hasOwn, isRecompute }: { hasOwn: boolean; isRecompute: boolean }) {
+/** What the looks of the leaves mean. An epoch without any claim still shows what a claim would change. */
+function Legend({ looks }: { looks: ReadonlySet<Look> }) {
+  const entries: { text: string; kind: GlyphKind; colour: string }[] = looks.has("wrong")
+    ? [{ text: "No match", kind: "outline", colour: "text-danger" }]
+    : looks.has("computed") || looks.has("pending")
+      ? [{ text: "Computed in this browser", kind: "full", colour: "text-leaf" }]
+      : [
+          { text: "Claimed", kind: "full", colour: "text-leaf" },
+          { text: "Not claimed", kind: "outline", colour: "text-leaf" },
+          ...(looks.has("yours") ? [{ text: "Yours to claim", kind: "full", colour: "[&_path]:fill-blossom [&_path]:stroke-ink" } as const] : []),
+        ];
   return (
     <>
       <span className="w-full">Each leaf is a payout. Its area is the amount.</span>
-      <span className="flex items-center gap-1.5">
-        <LeafGlyph className="text-leaf" kind="full" />
-        {isRecompute ? "Computed in this browser" : "Claimed"}
-      </span>
-      {!isRecompute && (
-        <span className="flex items-center gap-1.5">
-          <LeafGlyph className="text-leaf" kind="outline" />
-          Not claimed
+      {entries.map(({ text, kind, colour }) => (
+        <span className="flex items-center gap-1.5" key={text}>
+          <LeafGlyph className={colour} kind={kind} />
+          {text}
         </span>
-      )}
-      {hasOwn && (
-        <span className="flex items-center gap-1.5">
-          <LeafGlyph className="[&_path]:fill-blossom [&_path]:stroke-ink" kind="full" />
-          Yours to claim
-        </span>
-      )}
+      ))}
     </>
   );
 }

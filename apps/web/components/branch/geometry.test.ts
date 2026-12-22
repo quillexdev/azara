@@ -44,6 +44,18 @@ function outlineOf({ x, y, angle, length }: PlacedLeaf): { x: number; y: number 
   }));
 }
 
+/** From a point to the nearest place of a line with several corners. */
+function distanceTo(point: { x: number; y: number }, corners: readonly { x: number; y: number }[]): number {
+  return Math.min(
+    ...corners.slice(1).map((b, index) => {
+      const a = corners[index] ?? b;
+      const along = ((point.x - a.x) * (b.x - a.x) + (point.y - a.y) * (b.y - a.y)) / Math.max(1e-9, (b.x - a.x) ** 2 + (b.y - a.y) ** 2);
+      const at = Math.min(1, Math.max(0, along));
+      return Math.hypot(point.x - a.x - at * (b.x - a.x), point.y - a.y - at * (b.y - a.y));
+    }),
+  );
+}
+
 function isInside(point: { x: number; y: number }, polygon: readonly { x: number; y: number }[]): boolean {
   let inside = false;
   polygon.forEach((a, index) => {
@@ -92,6 +104,17 @@ describe.each(SHAPES)("%s", (name, amounts, recipients) => {
   test("no leaf covers another", () => {
     expect(countOverlaps(branch.leaves.filter(({ length }) => length > 7))).toBe(0);
   });
+});
+
+test("every leaf hangs on the wood, also where the stem bends", () => {
+  for (const [name, amounts, recipients] of SHAPES) {
+    const { stalks, spine, twigs } = layoutBranch(hash(name), payoutsOf(name, amounts, recipients), recipients);
+    const pointsOf = (path: string) => [...path.matchAll(/[ML](\S+?) (\S+?)(?=[ML]|$)/g)].map(([, x, y]) => ({ x: Number(x), y: Number(y) }));
+    const lines = [spine, ...twigs.map(({ path }) => path)].map(pointsOf);
+    const feet = pointsOf(stalks).filter((_, index) => index % 2 === 0);
+    expect(feet).toHaveLength(amounts.length);
+    for (const foot of feet) expect(Math.min(...lines.map((points) => distanceTo(foot, points)))).toBeLessThan(1);
+  }
 });
 
 test("the same epoch always has the same branch, and another root another one", () => {

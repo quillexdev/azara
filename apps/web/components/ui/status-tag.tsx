@@ -24,8 +24,8 @@ type Props = {
 
 export function StatusTag({ tone, glyph, children }: Props) {
   return (
-    <span className={cx("inline-flex items-center gap-1.5 whitespace-nowrap text-15 font-medium", TONES[tone])}>
-      <LeafGlyph kind={glyph} />
+    <span className={cx("inline-flex items-baseline gap-1.5 whitespace-nowrap text-15 font-medium", TONES[tone])}>
+      <LeafGlyph className="self-center" kind={glyph} />
       {children}
     </span>
   );

@@ -24,8 +24,12 @@ export function TransactionStatus({ state, children, className }: Props) {
   return (
     <div aria-live="polite" className={cx("grid justify-items-start gap-3", className)}>
       <StatusLine state={state} />
-      {state.step === "failed" && state.explanation.action === "switch-network" && <SwitchNetworkButton />}
-      {state.step === "failed" && children}
+      {state.step === "failed" && (
+        <div className="grid justify-items-start gap-3 pl-7 empty:hidden">
+          {state.explanation.action === "switch-network" && <SwitchNetworkButton />}
+          {children}
+        </div>
+      )}
     </div>
   );
 }
