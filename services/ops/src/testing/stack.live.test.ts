@@ -127,12 +127,14 @@ it("starts from nothing after a reset, even when the one before was killed", asy
   const poor = await run("contracts-deploy");
   expect(poor.code).toBe(1);
   expect(poor.summary?.error).toContain("holds only 0");
-  const [wallet] = status.summary?.wallets as { address: Address }[];
-  await chain.client.setBalance({ address: wallet?.address ?? "0x", value: 10n ** 20n });
+  // What /launch asks for has to be enough for the contracts and for the operators.
+  const [treasury] = status.summary?.wallets as { address: Address }[];
+  expect((await run("rehearsal-fund")).summary).toMatchObject({ address: treasury?.address, before: "0" });
   expect((await run("contracts-deploy")).code).toBe(0);
   expect(await factory()).toBeDefined();
-  const rows = await database.db.select().from(outboxTxs).where(eq(outboxTxs.status, "confirmed"));
-  expect(rows.map(({ nonce }) => nonce)).toEqual([0, 1, 2, 3]);
+  expect((await run("distribute-gas")).code).toBe(0);
+  const rows = await database.db.select().from(outboxTxs).where(eq(outboxTxs.status, "confirmed")).orderBy(outboxTxs.id);
+  expect(rows.map(({ nonce }) => nonce)).toEqual([0, 1, 2, 3, 4, 5]);
 }, LONG);
 
 it("leaves nothing behind", async () => {

@@ -12,6 +12,7 @@ const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   "distribute-gas": () => import("./commands/distribute-gas.ts"),
   "estimate-funding": () => import("./commands/estimate-funding.ts"),
   "preflight-rpc": () => import("./commands/preflight-rpc.ts"),
+  "rehearsal-fund": () => import("./commands/rehearsal-fund.ts"),
   "rehearsal-reset": () => import("./commands/rehearsal-reset.ts"),
   status: () => import("./commands/status.ts"),
 };
