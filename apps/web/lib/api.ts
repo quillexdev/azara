@@ -18,7 +18,7 @@ import { ApiError } from "./errors.ts";
 export type CallOptions = {
   /** Cancels the request. The call then fails with the reason of the signal, not with an ApiError. */
   signal?: AbortSignal | undefined;
-  /** Only on the server: how many seconds Next may reuse the answer. Without it, every render asks again. */
+  /** Only on the server: for how many seconds Next may reuse an answer. Without it, every render asks again. */
   revalidate?: number;
 };
 
@@ -46,7 +46,7 @@ export function createApi(baseUrl: string) {
     const timeout = AbortSignal.timeout(timeoutMs);
     const init: RequestInit = {
       signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
-      ...(revalidate === undefined ? {} : { next: { revalidate } }),
+      ...(revalidate === undefined || typeof window !== "undefined" ? {} : reuseFor(revalidate)),
       ...(body === undefined
         ? {}
         : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
@@ -139,6 +139,16 @@ function withQuery(path: string, query: Record<string, string | number | undefin
   const given = Object.entries(query).filter(([, value]) => value !== undefined && value !== "");
   if (given.length === 0) return path;
   return `${path}?${new URLSearchParams(given.map(([name, value]) => [name, String(value)])).toString()}`;
+}
+
+/**
+ * When an answer has become too old, Next hands it out once more and asks again afterwards. On a
+ * quiet site it could be days old by then. So the time window becomes part of the key under which
+ * Next keeps the answer, and nobody finds one from an earlier window.
+ */
+function reuseFor(seconds: number): RequestInit {
+  const slot = Math.floor(Date.now() / 1_000 / seconds);
+  return { next: { revalidate: seconds }, headers: { "x-time-window": String(slot) } };
 }
 
 function readJson(text: string): unknown {

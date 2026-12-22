@@ -51,6 +51,18 @@ describe("a call", () => {
     expect(fetch.mock.calls.map(([, init]) => init.next)).toEqual([{ revalidate: 10 }, undefined]);
   });
 
+  test("never reuses an answer from an earlier time window", async () => {
+    const fetch = answer(() => json(page));
+    for (const now of [100_000, 109_999, 110_000]) {
+      vi.spyOn(Date, "now").mockReturnValue(now);
+      await api.epochs(ACCOUNT, {}, { revalidate: 10 });
+    }
+    // Next keeps every answer under its address and its headers.
+    const [first, second, third] = fetch.mock.calls.map(([, init]) => init.headers);
+    expect(second).toEqual(first);
+    expect(third).not.toEqual(first);
+  });
+
   test("sends requests that change something as JSON", async () => {
     const fetch = answer(() => json({ ok: true }));
     await api.retryEpoch(ACCOUNT, { periodStart: 1, nonce: "2", deadline: 3, signature: "0x04" });

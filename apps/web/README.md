@@ -74,8 +74,8 @@ checks one after the other.
 - The outer element is usually `<div className="page-width …">`, 1,120 px wide with a margin on both sides. Texts to
   read use `max-w-reading`.
 - **Every page renders on request**, because its scripts carry a nonce that changes every time. What gets cached is
-  data: `api.distributors(query, { revalidate: 10 })`. Never set `dynamic = "force-dynamic"`, it also switches off that
-  cache.
+  data: `api.distributors(query, { revalidate: 10 })` never shows anything older than ten seconds. Don't set
+  `dynamic = "force-dynamic"`, it also switches off that cache.
 - **A missing thing answers 404**: call `notFound()` when `api` fails with `DISTRIBUTOR_NOT_FOUND` or
   `EPOCH_NOT_FOUND`. This only works before anything has been sent. A `loading.tsx` sends at once, so there is none for
   the whole site. A route that wants one checks in its `layout.tsx` that the thing exists, or wraps slow parts of the
