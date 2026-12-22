@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { readChainTime } from "./chain-time.ts";
 
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -20,12 +21,9 @@ function subscribe(listener: () => void): () => void {
 
 /**
  * The current time in seconds, one clock for the whole page. It is null on the server and in the
- * first render of the browser, because the two would never agree.
+ * first render of the browser, because the two would never agree. On a page with a `ChainClock` it
+ * is the time on the chain.
  */
 export function useNow(): number | null {
-  return useSyncExternalStore(
-    subscribe,
-    () => Math.floor(Date.now() / 1_000),
-    () => null,
-  );
+  return useSyncExternalStore(subscribe, readChainTime, () => null);
 }
