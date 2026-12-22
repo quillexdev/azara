@@ -72,7 +72,8 @@ with it.
 ## When a step needs attention
 
 The alarm `LAUNCH_STOPPED` names the step and the reason. No transaction is sent in this state, so
-there is no hurry.
+there is no hurry. The same alarm comes again only after six hours, so after a new try look at the
+state of the step and don't wait for an alarm.
 
 1. Read the message of the step in `GET /v1/launch` of staging, which shows both environments, or run
    `status`. The log of `ops` has the whole error in the line with `"a step has given up"` and the
