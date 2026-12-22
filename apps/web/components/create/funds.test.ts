@@ -29,7 +29,8 @@ describe("the payout asset", () => {
     expect(transferOf(ZERO_ADDRESS, TARGET, 5n)).toEqual({ to: TARGET, value: 5n });
     const call = transferOf(USDG, TARGET, 5n);
     expect(call.to).toBe(USDG);
-    if (!("abi" in call)) throw new Error("a token needs a call");
-    expect(decodeFunctionData({ abi: erc20Abi, data: encodeFunctionData(call) })).toEqual({ functionName: "transfer", args: [TARGET, 5n] });
+    if (call.abi === undefined) throw new Error("a token needs a call");
+    const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: encodeFunctionData(call) });
+    expect([functionName, ...(args ?? [])].map((value) => String(value).toLowerCase())).toEqual(["transfer", TARGET, "5"]);
   });
 });

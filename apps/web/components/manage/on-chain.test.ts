@@ -1,0 +1,121 @@
+import "@/test/settings.ts";
+import { ZERO_ADDRESS } from "@azara/protocol";
+import type { Address, Hex } from "@azara/protocol";
+import { distributorAbi, EPOCH_STATUSES } from "@azara/protocol/abi";
+import {
+  createPublicClient, custom, decodeFunctionData, encodeFunctionData, encodeFunctionResult, erc20Abi, HttpRequestError, multicall3Abi, toHex,
+} from "viem";
+import { describe, expect, test } from "vitest";
+import { chain } from "@/lib/chain.ts";
+import * as onChain from "./on-chain.ts";
+
+const DISTRIBUTOR = "0x0a11ce0000000000000000000000000000000001";
+const TOKEN: Address = `0x${"70".repeat(20)}`;
+const [OWNER, NEXT, PUBLISHER, ATTESTER] = [`0x${"aa".repeat(20)}`, `0x${"bb".repeat(20)}`, `0x${"cc".repeat(20)}`, `0x${"dd".repeat(20)}`] as const;
+const [HASH, NEXT_HASH, ZERO_HASH] = [`0x${"ab".repeat(32)}`, `0x${"cd".repeat(32)}`, `0x${"00".repeat(32)}`] as const;
+
+const QUIET: Record<string, unknown> = {
+  owner: OWNER, pendingOwner: ZERO_ADDRESS, publisher: PUBLISHER, attester: ATTESTER, pendingRoles: [ZERO_ADDRESS, ZERO_ADDRESS, 0n],
+  policyHash: HASH, pendingPolicy: [ZERO_HASH, 0n], nextPeriodStart: 700n, epochCount: 0n,
+};
+const epoch = {
+  root: HASH, dataHash: HASH, policyHash: HASH, total: 12n, claimed: 0n, periodStart: 100n, periodEnd: 700n, proposedAt: 710n, claimableAt: 0n,
+  expiresAt: 0n, stored: 1,
+};
+
+type Network = { state?: Record<string, unknown>; token?: { decimals?: number; balance?: bigint; symbol?: Hex }; code?: Hex | undefined; isSilent?: boolean };
+
+function network({ state = {}, token = {}, code, isSilent = false }: Network) {
+  const answers = { ...QUIET, ...state };
+  const call = ({ to, data }: { to: Address; data: Hex }): Hex => {
+    if (to === chain.contracts?.multicall3?.address) {
+      if (isSilent) throw new HttpRequestError({ url: "http://node.example" });
+      const { args } = decodeFunctionData({ abi: multicall3Abi, data });
+      const calls = args?.[0] as readonly { callData: Hex }[];
+      return encodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", result: calls.map(({ callData }) => askToken(callData)) });
+    }
+    const { functionName } = decodeFunctionData({ abi: distributorAbi, data });
+    return encodeFunctionResult({ abi: distributorAbi, functionName, result: answers[functionName] } as never);
+  };
+  const askToken = (data: Hex) => {
+    const { functionName } = decodeFunctionData({ abi: erc20Abi, data });
+    if (functionName === "symbol" && token.symbol !== undefined) return { success: true, returnData: token.symbol };
+    const result = { symbol: "ROSE", decimals: token.decimals, balanceOf: token.balance }[functionName as "symbol" | "decimals" | "balanceOf"];
+    if (result === undefined) return { success: false, returnData: "0x" as const };
+    return { success: true, returnData: encodeFunctionResult({ abi: erc20Abi, functionName, result } as never) };
+  };
+  return createPublicClient({
+    chain,
+    transport: custom({
+      request: ({ method, params }: { method: string; params: readonly never[] }) => Promise.resolve().then(() => {
+        if (method === "eth_getCode") return code ?? "0x";
+        if (method === "eth_getBalance") return toHex(9n);
+        if (method === "eth_call") return call(params[0] as never);
+        throw new Error(`unexpected ${method}`);
+      }),
+    }, { retryCount: 0 }),
+  });
+}
+
+describe("a distributor", () => {
+  test("without changes has an owner and nothing that is waiting", async () => {
+    expect(await onChain.readOnChain(network({}), DISTRIBUTOR)).toEqual({
+      owner: OWNER, pendingOwner: null, publisher: PUBLISHER, attester: ATTESTER, pendingOperators: null, policyHash: HASH, pendingPolicy: null,
+      nextPeriodStart: 700, latest: null,
+    });
+  });
+
+  test("with every kind of change names all of them, in lower case", async () => {
+    const state = {
+      pendingOwner: NEXT, pendingRoles: [NEXT, OWNER, 900n], pendingPolicy: [NEXT_HASH, 950n], epochCount: 3n, statusOf: EPOCH_STATUSES.indexOf("Review"),
+      epoch: { ...epoch, claimableAt: 800n },
+    };
+    expect(await onChain.readOnChain(network({ state }), DISTRIBUTOR)).toMatchObject({
+      pendingOwner: NEXT, pendingOperators: { publisher: NEXT, attester: OWNER, effectiveAt: 900 }, pendingPolicy: { policyHash: NEXT_HASH, effectiveAt: 950 },
+      latest: { id: 3, status: "Review", total: 12n, periodStart: 100, periodEnd: 700, claimableAt: 800 },
+    });
+  });
+
+  test("with a proposal that nobody has confirmed doesn't say when claims open", async () => {
+    const state = { epochCount: 1n, statusOf: EPOCH_STATUSES.indexOf("Proposed"), epoch };
+    expect((await onChain.readOnChain(network({ state }), DISTRIBUTOR)).latest).toMatchObject({ status: "Proposed", claimableAt: null });
+  });
+});
+
+describe("a token that was sent by mistake", () => {
+  const code = "0x6080";
+
+  test("is counted in its own units", async () => {
+    expect(await onChain.readForeign(network({ code, token: { decimals: 6, balance: 7n } }), DISTRIBUTOR, TOKEN)).toEqual({ symbol: "ROSE", decimals: 6, balance: 7n });
+    expect(await onChain.readForeign(network({}), DISTRIBUTOR, ZERO_ADDRESS)).toEqual({ symbol: "ETH", decimals: 18, balance: 9n });
+  });
+
+  test("can have a symbol that isn't a text", async () => {
+    const symbol = `0x${"4d4b52".padEnd(64, "0")}` as const;
+    expect(await onChain.readForeign(network({ code, token: { decimals: 18, balance: 7n, symbol } }), DISTRIBUTOR, TOKEN)).toMatchObject({ symbol: "tokens", balance: 7n });
+  });
+
+  test("isn't one when there is no contract, or another kind of contract", async () => {
+    expect(await onChain.readForeign(network({}), DISTRIBUTOR, TOKEN)).toBeNull();
+    expect(await onChain.readForeign(network({ code }), DISTRIBUTOR, TOKEN)).toBeNull();
+  });
+
+  test("is unknown, and not refused, while the node is silent", async () => {
+    await expect(onChain.readForeign(network({ code, isSilent: true }), DISTRIBUTOR, TOKEN)).rejects.toThrow();
+  });
+});
+
+test.each([
+  [onChain.cancelEpoch(DISTRIBUTOR, 7), "cancel", [7n]], [onChain.schedulePolicy(DISTRIBUTOR, HASH), "schedulePolicy", [HASH]],
+  [onChain.cancelPolicy(DISTRIBUTOR), "cancelScheduledPolicy", undefined],
+  [onChain.scheduleOperators(DISTRIBUTOR, PUBLISHER, ATTESTER), "scheduleRoles", [PUBLISHER, ATTESTER]],
+  [onChain.cancelOperators(DISTRIBUTOR), "cancelScheduledRoles", undefined], [onChain.applyOperators(DISTRIBUTOR), "applyRoles", undefined],
+  [onChain.offerOwnership(DISTRIBUTOR, NEXT), "transferOwnership", [NEXT]], [onChain.offerOwnership(DISTRIBUTOR, null), "transferOwnership", [ZERO_ADDRESS]],
+  [onChain.acceptOwnership(DISTRIBUTOR), "acceptOwnership", undefined],
+  [onChain.returnToken(DISTRIBUTOR, TOKEN, OWNER, 5n), "rescue", [TOKEN, OWNER, 5n]],
+])("transaction %# goes to the distributor and says what it should", (call, functionName, args) => {
+  expect(call.to).toBe(DISTRIBUTOR);
+  const sent = decodeFunctionData({ abi: distributorAbi, data: encodeFunctionData(call as never) });
+  expect(sent.functionName).toBe(functionName);
+  expect(sent.args?.map((value) => (typeof value === "string" ? value.toLowerCase() : value))).toEqual(args);
+});

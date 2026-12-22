@@ -2,7 +2,7 @@ import { BURN, ETH, POOL, PRODUCTION, ROSE, ROSE_CHECK, USDG } from "@/test/samp
 import { canonicalizePolicy } from "@azara/protocol";
 import { describe, expect, test } from "vitest";
 import { PREFLIGHT_TEXT } from "@/lib/errors.ts";
-import { NO_POLICY, readPolicy, readRecipients, suggestPolicy } from "./policy.ts";
+import { entriesOf, NO_POLICY, readPolicy, readRecipients, recipientsOf, suggestPolicy } from "./policy.ts";
 import type { PolicyContext, PolicyEntries } from "./policy.ts";
 
 const [A, B] = ["0x1111111111111111111111111111111111111111", "0x2222222222222222222222222222222222222222"];
@@ -48,6 +48,34 @@ test("the same rules have the same canonical form, however they were typed", () 
   const forms = [typed, picked].map((entries) => readPolicy(entries, context).value).map((policy) => policy && canonicalizePolicy(policy));
   expect(forms[0]).toBeTypeOf("string");
   expect(forms[0]).toBe(forms[1]);
+});
+
+describe("rules that exist", () => {
+  const stranger = "0x3333333333333333333333333333333333333333";
+
+  test.each([
+    ["of token holders", { ...holders, picked: [POOL], excluded: stranger, minPool: "0.25" }], ["of a list", { ...list, periodSeconds: 86_400 }],
+  ])("%s survive the way into the form and back", (_name, entries) => {
+    const { value } = readPolicy(entries, context);
+    if (value === null) throw new Error("these rules are valid");
+    expect(readPolicy(entriesOf(value, ETH, ROSE_CHECK), context)).toEqual({ value, problems: {} });
+  });
+
+  test("show an excluded address where the form has a place for it", () => {
+    const { value } = readPolicy({ ...holders, picked: [POOL], excluded: stranger }, context);
+    if (value === null) throw new Error("these rules are valid");
+    expect(entriesOf(value, ETH, ROSE_CHECK)).toMatchObject({ picked: [POOL], excluded: stranger });
+    // Without the list of contracts, everything goes to the field that anybody can fill in.
+    expect(entriesOf(value, ETH, null)).toMatchObject({ picked: [], excluded: `${stranger}\n${POOL}` });
+  });
+
+  test("name the token of the holders once it has been checked", () => {
+    const [rules, shares] = [holders, list].map((entries) => readPolicy(entries, context).value);
+    if (rules == null || shares == null) throw new Error("these rules are valid");
+    expect(recipientsOf(rules, ROSE_CHECK)).toEqual({ kind: "holders", token: ROSE_CHECK.token });
+    expect(recipientsOf(rules, null)).toEqual({ kind: "unknown" });
+    expect(recipientsOf(shares, null)).toEqual({ kind: "fixed", count: 2 });
+  });
 });
 
 describe("problems", () => {

@@ -63,7 +63,7 @@ export function Created({ config, sent }: { config: ConfigResponse; sent: Sent }
         ) : distributor.owner === wallet ? (
           <ProfileForm distributor={distributor} onSettled={() => void refetch()} />
         ) : (
-          <p className="max-w-measure">Only the owner can name the distributor. Connect {shortHex(distributor.owner)} on its Manage page to do that.</p>
+          <p className="max-w-measure">Only its issuer can do that. Connect {shortHex(distributor.owner)} and open Manage.</p>
         )}
       </Section>
       <Section title="What comes next">

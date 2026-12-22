@@ -2,7 +2,7 @@
 // share this, so both refuse the same things with the same words.
 import { lowestMinAmount, MAX_EXCLUDED, MAX_SHARES, MAX_UINT256, parsePolicy, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Policy } from "@azara/protocol";
-import type { Asset, ConfigResponse, PreflightResponse } from "@azara/protocol/api";
+import type { Asset, ConfigResponse, PreflightResponse, Recipients } from "@azara/protocol/api";
 import { z } from "zod";
 import { readAddress } from "@/lib/address.ts";
 import { readAmount } from "@/lib/amount.ts";
@@ -140,6 +140,31 @@ function linesProblem(problems: readonly LineProblem[]): string {
   const [first, ...others] = problems;
   if (first === undefined) return "";
   return others.length === 0 ? lineText(first) : `${countOf(problems.length, "line needs", "lines need")} attention.`;
+}
+
+/**
+ * The entries behind rules that already exist, to start from when somebody changes them. What is
+ * excluded goes to its place in the form: the list of contracts, or the field below it.
+ */
+export function entriesOf(policy: Policy, asset: Asset, check: PreflightResponse | null): PolicyEntries {
+  const common = {
+    ...NO_POLICY, periodSeconds: Number(policy.periodSeconds),
+    minPool: plain(BigInt(policy.minPool), asset), minAmount: plain(BigInt(policy.minAmount), asset),
+  };
+  if (policy.mode === "fixed-split") {
+    return { ...common, mode: policy.mode, shares: policy.shares.map(({ account, share }) => `${account}, ${share}`).join("\n") };
+  }
+  const listed = new Set(check?.contracts.map((contract) => contract.address));
+  return {
+    ...common, mode: policy.mode, token: policy.token, picked: policy.exclude.filter((account) => listed.has(account)),
+    excluded: policy.exclude.filter((account) => !listed.has(account)).join("\n"),
+  };
+}
+
+/** Whom rules pay that the API hasn't seen yet, for the components that put them into words. */
+export function recipientsOf(policy: Policy, check: PreflightResponse | null): Recipients {
+  if (policy.mode === "fixed-split") return { kind: "fixed", count: policy.shares.length };
+  return check?.token == null ? { kind: "unknown" } : { kind: "holders", token: check.token };
 }
 
 /** How many transfers a period of this length would have. Undefined while nobody knows. */

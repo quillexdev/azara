@@ -80,7 +80,8 @@ function CheckStatus({ tokenCheck: { address, check, isChecking, isSlow, problem
         <p className="flex gap-2">
           <CheckIcon className="text-leaf" />
           <span className="wrap-anywhere">
-            {check.token.name} ({check.token.symbol}), {countOf(check.transfers24h, "transfer")} in the last 24 hours.
+            {check.token.name} ({check.token.symbol})
+            {check.transfers24h !== null && `, ${countOf(check.transfers24h, "transfer")} in the last 24 hours`}
           </span>
         </p>
       )}

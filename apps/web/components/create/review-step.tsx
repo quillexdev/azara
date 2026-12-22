@@ -17,7 +17,7 @@ import { durationText } from "@/lib/format.ts";
 import { STEPS } from "@/lib/policy-form/create.ts";
 import type { CreateContext, CreateField } from "@/lib/policy-form/create.ts";
 import type { Fact } from "@/lib/policy-form/describe.ts";
-import { readPolicy } from "@/lib/policy-form/policy.ts";
+import { readPolicy, recipientsOf } from "@/lib/policy-form/policy.ts";
 import type { Problems } from "@/lib/policy-form/policy.ts";
 import type { useCreation } from "./use-creation.ts";
 import type { StepProps } from "./wizard.tsx";
@@ -59,9 +59,7 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
           <PolicySentence
             asset={asset}
             policy={policy}
-            recipients={policy.mode === "holders-twab"
-              ? (check?.token == null ? { kind: "unknown" } : { kind: "holders", token: check.token })
-              : { kind: "fixed", count: policy.shares.length }}
+            recipients={recipientsOf(policy, check)}
           />
         )}
         {policy?.mode === "holders-twab" && <FullAddress address={policy.token} label="Token" />}
@@ -95,7 +93,7 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
         <section className="grid gap-3 border-t border-line py-5">
           <Field
             error={problems.owner}
-            help="Only this address can change the distributor later."
+            help="The owner is the issuer of the distributor. Only this address can change it later."
             label="Owner"
           >
             {(control) => (
@@ -128,14 +126,14 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
           )}
         </section>
         <section className="grid gap-3 border-y border-line py-5">
-          <h3 className="text-17">What the owner can do</h3>
+          <h3 className="text-17">What the issuer can do</h3>
           <ul className="grid max-w-measure list-disc gap-1 pl-5 marker:text-muted">
             <li>Stop an epoch until claims open. Its funds return to the pool.</li>
             <li>Schedule new rules or new operators. They take effect after {durationText(limits.roleDelay)}, and everyone can see them until then.</li>
             <li>Return other tokens than {asset.symbol} that somebody sent by mistake.</li>
             <li>Hand the distributor over to a new owner, who has to accept it.</li>
           </ul>
-          <p className="max-w-measure">The owner can&apos;t withdraw {asset.symbol}, pause claims or change an epoch that exists.</p>
+          <p className="max-w-measure">The issuer can&apos;t withdraw {asset.symbol}, pause claims or change the amounts of an epoch.</p>
         </section>
       </div>
       <div className="grid gap-2">

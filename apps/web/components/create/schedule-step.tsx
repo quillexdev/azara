@@ -43,7 +43,7 @@ export function ScheduleStep({ entries, onChange, onChangePolicy, problems, cont
         <MinimumFields {...policyProps} />
         <DurationField
           error={problems.review}
-          help={`The owner can stop an epoch during this time, before anybody can claim it. ${rangeText(limits.minReviewPeriod, limits.maxReviewPeriod)}`}
+          help={`The issuer can stop an epoch during this time, before anybody can claim it. ${rangeText(limits.minReviewPeriod, limits.maxReviewPeriod)}`}
           label="Review period"
           onChange={(review) => { onChange({ review }); }}
           shortest={limits.minReviewPeriod}
@@ -59,7 +59,7 @@ export function ScheduleStep({ entries, onChange, onChangePolicy, problems, cont
         />
       </div>
       <p className="max-w-measure text-15 text-muted">
-        The payout asset, the review period and the claim window can never change. The owner can change the other rules, with a delay
+        The payout asset, the review period and the claim window can never change. The issuer can change the other rules, with a delay
         of {durationText(limits.roleDelay)}.
       </p>
     </>

@@ -1,3 +1,4 @@
+import "@/test/settings.ts";
 import { hashPolicy } from "@azara/protocol";
 import type { Policy } from "@azara/protocol";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
