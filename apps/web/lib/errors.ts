@@ -55,6 +55,9 @@ export const PREFLIGHT_TEXT: Record<PreflightReason, string> = {
   BALANCES_DONT_RECONCILE: "This token changes balances without transfer events, so shares can't be computed.",
 };
 
+/** The API answers 503 for a token while it goes on reading. */
+export const STILL_READING = "Azara is still reading this token's history. Try again in a few minutes.";
+
 export const HOLD_TEXT: Record<HoldCode, string> = {
   POLICY_UNKNOWN: "The rules for this period haven't been published. The issuer needs to upload the policy file.",
   POLICY_MISMATCH:

@@ -47,9 +47,12 @@ describe("the settings of a build", () => {
   });
 });
 
-test("explorer links lead to addresses and transactions", () => {
+test("explorer links lead to addresses, transactions and holders", () => {
   expect(explorer.address("0xfac70000000000000000000000000000000000a1")).toBe(
     "https://explorer.example/address/0xfac70000000000000000000000000000000000a1",
   );
   expect(explorer.transaction("0x12")).toBe("https://explorer.example/tx/0x12");
+  expect(explorer.holders("0xfac70000000000000000000000000000000000a1")).toBe(
+    "https://explorer.example/token/0xfac70000000000000000000000000000000000a1?tab=holders",
+  );
 });

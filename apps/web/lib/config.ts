@@ -82,8 +82,10 @@ export const settings = readSettings({
 export const explorer = {
   address: (address: Address) => linkTo("address", address),
   transaction: (hash: string) => linkTo("tx", hash),
+  /** Who holds a token, the largest holder first. */
+  holders: (token: Address) => linkTo("token", `${token}?tab=holders`),
 };
 
-function linkTo(kind: "address" | "tx", id: string): string | null {
+function linkTo(kind: "address" | "tx" | "token", id: string): string | null {
   return settings.explorerUrl === null ? null : `${settings.explorerUrl}/${kind}/${id}`;
 }
