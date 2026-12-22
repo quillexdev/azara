@@ -3,9 +3,11 @@ import type { OutboxEvent, OutboxOptions } from "@azara/chain/tx";
 import { artifact, startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
 import { distributorAbi } from "@azara/protocol/abi";
-import type { Address } from "@azara/protocol";
+import type { Address, Hex } from "@azara/protocol";
 import { eq } from "drizzle-orm";
-import { concatHex, encodeAbiParameters, encodeFunctionData, erc20Abi, getContractAddress } from "viem";
+import {
+  concatHex, encodeAbiParameters, encodeFunctionData, erc20Abi, getContractAddress, TransactionReceiptNotFoundError,
+} from "viem";
 import type { PublicClient } from "viem";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createOutboxStore } from "./outbox.ts";
@@ -120,6 +122,33 @@ describe("Outbox", () => {
     await restarted.outbox.pump();
     expect(await restarted.outbox.find("mint:4")).toMatchObject({ status: "confirmed" });
     expect(await balance(to)).toBe(3n);
+  });
+
+  it("doesn't take its own transaction for another one that used the nonce", async () => {
+    const to: Address = `0x${"0a".repeat(20)}`;
+    // The receipt appears only after the nonce was asked for, as if it was mined in between.
+    let isHidden = true;
+    const slow = {
+      ...chain.reader,
+      getTransactionReceipt: ({ hash }: { hash: Hex }) =>
+        isHidden ? Promise.reject(new TransactionReceiptNotFoundError({ hash })) : chain.reader.getTransactionReceipt({ hash }),
+    } as unknown as PublicClient;
+    const { outbox } = open({ client: slow, receiptWaitMs: 50 });
+    await outbox.enqueue({ purpose: "mint:11", to: token, data: mint(to, 6n) });
+    expect(await outbox.pump()).toBe(false);
+    await database.app.db.update(outboxTxs).set({ sentAt: new Date(Date.now() - 120_000) }).where(eq(outboxTxs.purpose, "mint:11"));
+
+    const late = {
+      ...slow,
+      getTransactionCount: async (args: Parameters<PublicClient["getTransactionCount"]>[0]) => {
+        const count = await chain.reader.getTransactionCount(args);
+        isHidden = false;
+        return count;
+      },
+    } as unknown as PublicClient;
+    expect(await open({ client: late, receiptWaitMs: 50 }).outbox.pump()).toBe(true);
+    expect(await outbox.find("mint:11")).toMatchObject({ status: "confirmed" });
+    expect(await balance(to)).toBe(6n);
   });
 
   it("names the contract error, sends nothing and goes on with the next one", async () => {

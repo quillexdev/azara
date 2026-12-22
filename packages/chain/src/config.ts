@@ -43,7 +43,7 @@ const KNOWN_ASSETS: Record<number, Record<string, Omit<Asset, "maxPool">>> = {
   },
 };
 
-const lowercaseAddress = z.string().transform((value, context) => {
+export const lowercaseAddress = z.string().transform((value, context) => {
   const address = value.toLowerCase();
   if (isAddress(address)) return address;
   context.addIssue({ code: "custom", message: "must be an address" });

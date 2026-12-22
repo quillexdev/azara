@@ -173,35 +173,43 @@ export class Outbox {
 
   /** Waits for the receipt. Returns false when it isn't there yet. */
   async #settle(tx: OutboxTx, signal?: AbortSignal): Promise<boolean> {
-    const { store, client, onEvent } = this.#options;
-    if (tx.hash === null || tx.raw === null || tx.nonce === null) throw new Error(`transaction ${tx.id} was sent without a hash`);
+    const { store, client } = this.#options;
+    const { hash, raw, nonce } = tx;
+    if (hash === null || raw === null || nonce === null) throw new Error(`transaction ${tx.id} was sent without a hash`);
     const deadline = Date.now() + (this.#options.receiptWaitMs ?? RECEIPT_WAIT_MS);
     do {
-      const receipt = await client.getTransactionReceipt({ hash: tx.hash }).catch((error: unknown) => {
-        if (error instanceof TransactionReceiptNotFoundError || error instanceof TransactionNotFoundError) return null;
-        throw error;
-      });
-      if (receipt?.status === "success") {
-        await store.markConfirmed(tx.id, { gasUsed: receipt.gasUsed, feePaid: receipt.gasUsed * receipt.effectiveGasPrice });
-        onEvent?.({ type: "confirmed", purpose: tx.purpose, hash: tx.hash });
-        return true;
-      }
-      if (receipt !== null) {
-        await this.#fail(tx, "reverted on chain");
-        return true;
-      }
+      if (await this.#noteReceipt(tx, hash)) return true;
       await sleep(RECEIPT_POLL_MS, undefined, signal === undefined ? {} : { signal });
     } while (Date.now() < deadline);
 
     if (Date.now() - (tx.sentAt?.getTime() ?? 0) > SEND_AGAIN_AFTER_MS) {
       const used = await client.getTransactionCount({ address: this.#options.account.address, blockTag: "latest" });
+      // It may be this very transaction that used the nonce, a moment after the last look.
+      if (used > nonce && (await this.#noteReceipt(tx, hash))) return true;
       // Another transaction took the nonce, or the fee is too low by now. Starting over is
       // safe, because the simulation fails if the contract already has what we want.
-      if (used > tx.nonce || (await this.#isUnderpriced(tx.raw))) await store.markQueued(tx.id);
+      if (used > nonce || (await this.#isUnderpriced(raw))) await store.markQueued(tx.id);
     } else {
-      await this.#broadcast(tx.raw);
+      await this.#broadcast(raw);
     }
     return false;
+  }
+
+  /** Stores what the receipt says. Returns false when there is none. */
+  async #noteReceipt(tx: OutboxTx, hash: Hex): Promise<boolean> {
+    const { store, client, onEvent } = this.#options;
+    const receipt = await client.getTransactionReceipt({ hash }).catch((error: unknown) => {
+      if (error instanceof TransactionReceiptNotFoundError || error instanceof TransactionNotFoundError) return null;
+      throw error;
+    });
+    if (receipt === null) return false;
+    if (receipt.status === "success") {
+      await store.markConfirmed(tx.id, { gasUsed: receipt.gasUsed, feePaid: receipt.gasUsed * receipt.effectiveGasPrice });
+      onEvent?.({ type: "confirmed", purpose: tx.purpose, hash });
+    } else {
+      await this.#fail(tx, "reverted on chain");
+    }
+    return true;
   }
 
   async #isUnderpriced(raw: Hex): Promise<boolean> {
