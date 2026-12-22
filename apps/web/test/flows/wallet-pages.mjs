@@ -1,0 +1,977 @@
+// Only for checks on the workbench: uses /claim, /create and /manage in a real browser, with a test
+// wallet that also declines, waits and has no money, against the made-up API and chain.
+//
+//   pnpm --filter @azara/web run pictures --scenarios live,waiting,mismatch,down --then "node --input-type=module - < ../../apps/web/test/flows/wallet-pages.mjs"
+//
+// ONLY="stops an epoch,claims" runs the flows whose names contain one of these words. PATIENCE=90 waits up
+// to 90 seconds for everything, which helps while others keep the workbench busy.
+import { readFile } from "node:fs/promises";
+import { canonicalizePolicy, formatAmount } from "@azara/protocol";
+import { distributorAbi } from "@azara/protocol/abi";
+import { chromium, expect as base } from "@playwright/test";
+import { encodeFunctionData } from "viem";
+import { address, MULTISIG, PENNILESS, REJECTING, TOKENS, UNUSABLE_TOKENS, VISITOR } from "../../apps/web/test/fixture-world.mjs";
+
+const { SITE_URL, SCENARIO, WALLET_SCRIPT, ONLY } = process.env;
+const wallet = await readFile(WALLET_SCRIPT, "utf8");
+const API = `http://localhost:${/FIXTURE_PORT = (\d+)/.exec(wallet)?.[1]}`;
+const browser = await chromium.launch();
+const patience = Number(process.env.PATIENCE ?? 20) * 1_000;
+const expect = base.configure({ timeout: patience });
+
+const [WETH, USDG, ROSE, FERN] = TOKENS;
+const ROSE_GARDEN = address("distributor Rose Garden");
+const FERN_EXCHANGE = address("distributor The Fern and Bracken Exchange Fee Return");
+const JUNIPER = address("distributor Juniper");
+const MEADOW_3 = address("distributor Meadow 3");
+const DECLINED = "You declined the request. Nothing was sent.";
+/** Long enough to see that the page waits, and to load it again in the meantime. */
+const SLOW_MS = "6000";
+
+const get = async (path) => await (await fetch(`${API}/v1${path}`)).json();
+const payoutsOf = async (account, status) => (await get(`/accounts/${account}/payouts?limit=100&status=${status}`)).items;
+
+/** Somebody else sends a transaction to a distributor, from outside of the browser. */
+async function sendAs(from, distributor, functionName, args = []) {
+  const transaction = { from, to: distributor, data: encodeFunctionData({ abi: distributorAbi, functionName, args }) };
+  const response = await fetch(`${API}/rpc`, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_sendTransaction", params: [transaction] }) });
+  const { error } = await response.json();
+  if (error !== undefined) throw new Error(`${functionName} failed: ${error.message}`);
+}
+
+/** Opens a page in a fresh browser. `storage` is what the test wallet reads its behaviour from. */
+async function open(path, { storage = {}, hasWallet = true, prepare, ...options } = {}) {
+  const context = await browser.newContext({ baseURL: SITE_URL, viewport: { width: 1280, height: 900 }, ...options });
+  context.setDefaultTimeout(patience);
+  context.setDefaultNavigationTimeout(3 * patience);
+  await context.addInitScript((entries) => {
+    for (const [name, value] of Object.entries(entries)) if (sessionStorage.getItem(`set ${name}`) === null) {
+      localStorage.setItem(name, value);
+      sessionStorage.setItem(`set ${name}`, "1"); // a reload keeps what the flow has changed since then
+    }
+  }, storage);
+  // The browser is silent about some of them.
+  await context.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", ({ effectiveDirective, blockedURI }) => {
+      console.error(`${effectiveDirective} blocks ${blockedURI}`);
+    });
+  });
+  if (hasWallet) await context.addInitScript({ content: wallet });
+  const page = await context.newPage();
+  page.problems = [];
+  page.on("pageerror", (error) => page.problems.push(String(error)));
+  page.on("console", (message) => {
+    if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) page.problems.push(message.text());
+  });
+  await prepare?.(page);
+  await page.goto(path);
+  return page;
+}
+
+async function connect(page) {
+  await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
+  await page.getByRole("dialog", { name: "Connect a wallet" }).getByRole("button", { name: "Fixture Wallet" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+}
+
+const set = (page, name, value) => page.evaluate(([key, entry]) => localStorage.setItem(key, entry), [name, value]);
+const unset = (page, name) => page.evaluate((key) => localStorage.removeItem(key), name);
+const main = (page) => page.getByRole("main");
+const button = (page, name) => main(page).getByRole("button", { name, exact: typeof name === "string" });
+const field = (page, name) => page.getByRole("textbox", { name, exact: true });
+const says = (page, text) => expect(page.getByText(text, { exact: typeof text === "string" }).first()).toBeVisible();
+const toast = (page, text) => expect(page.getByRole("status").filter({ hasText: text })).toBeVisible();
+const section = (page, title) => page.locator("section").filter({ has: page.getByRole("heading", { name: title, exact: true }) }).last();
+const rows = (page, caption) => page.getByRole("table", { name: caption, exact: true }).getByRole("row").filter({ has: page.getByRole("cell") });
+
+/** Answers for some requests what `change` returns, until that is null. */
+const changeAnswers = (pattern, change) => (page) => page.route(pattern, async (route) => {
+  const answer = await change(route);
+  if (answer === null) await route.continue();
+  else await route.fulfill({ status: answer.status ?? 200, json: answer.json, headers: { "access-control-allow-origin": "*", ...answer.headers } });
+});
+const refusal = (status, code) => ({ status, json: { error: { code, message: "made up", requestId: "req_flow" } } });
+
+// ------------------------------------------------------- /claim
+
+const claimAll = (page) => button(page, /^Claim all/);
+
+const claims = {
+  async "claims everything with one click, and still knows it after a reload"() {
+    const due = await payoutsOf(VISITOR, "claimable");
+    const page = await open("/claim");
+    await connect(page);
+    await expect(claimAll(page)).toHaveText(`Claim all ${due.length} payouts`);
+    await expect(section(page, "Ready to claim").getByRole("definition").filter({ hasText: /^Your wallet$/ })).toBeVisible();
+    await expect(section(page, "Ready to claim").getByRole("definition").filter({ hasText: /^About [\d.<]+ ETH$/ })).toBeVisible();
+    await claimAll(page).click();
+    await toast(page, `Claimed ${due.length} payouts`);
+    await says(page, /^Nothing to claim right now\./);
+    await expect(main(page).getByText("Confirmed")).toBeVisible();
+    await page.reload();
+    await says(page, /^Nothing to claim right now\./);
+    expect(await payoutsOf(VISITOR, "claimable")).toEqual([]);
+    return page;
+  },
+  async "claims for somebody else, who gets the money"() {
+    const account = address("nameless a");
+    const page = await open("/claim");
+    await field(page, "Address").fill("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD");
+    await button(page, "Show payouts").click();
+    await says(page, "This address has a typo. Copy it again.");
+    await expect(field(page, "Address")).toBeFocused();
+    await field(page, "Address").fill(account);
+    await button(page, "Show payouts").click();
+    await expect(page).toHaveURL(`/claim?address=${account}`);
+    await expect(section(page, "Ready to claim").getByRole("button", { name: "Connect wallet" })).toBeVisible();
+    await connect(page);
+    await says(page, `You pay the gas. The funds go to ${account}.`);
+    await claimAll(page).click();
+    await toast(page, "Claimed 1 payout");
+    const [{ claim }] = await payoutsOf(account, "claimed");
+    expect(claim.sentTo).toBe(account);
+    await button(page, "Show my payouts").click();
+    await expect(page).toHaveURL("/claim");
+    await expect(field(page, "Address")).toHaveValue(VISITOR);
+    return page;
+  },
+  async "takes two transactions for more than 40 claims"() {
+    const account = address("bramble a");
+    const due = await payoutsOf(account, "claimable");
+    expect(due.length).toBeGreaterThan(40);
+    const page = await open(`/claim?address=${account}`);
+    await connect(page);
+    await says(page, "This takes 2 transactions.");
+    await button(page, `Show all ${due.length} payouts`).click();
+    await expect(rows(page, "Ready to claim")).toHaveCount(due.length);
+    await claimAll(page).click();
+    await toast(page, "Claimed 40 payouts");
+    await toast(page, `Claimed ${due.length - 40} payouts`);
+    await says(page, /^Nothing to claim right now\./);
+    expect(await payoutsOf(account, "claimable")).toEqual([]);
+    return page;
+  },
+  async "claims nothing when the person declines, and works right after that"() {
+    const page = await open("/claim");
+    await connect(page);
+    await set(page, "fixtureDecline", "1");
+    await claimAll(page).click();
+    await says(page, DECLINED);
+    expect((await payoutsOf(VISITOR, "claimable")).length).toBeGreaterThan(0);
+    await unset(page, "fixtureDecline");
+    await claimAll(page).click();
+    await toast(page, /^Claimed \d+ payouts/);
+    await expect(page.getByText(DECLINED)).toBeHidden();
+    return page;
+  },
+  async "waits for the wallet, then for the network, and says so"() {
+    const page = await open("/claim", { storage: { fixtureDelay: SLOW_MS } });
+    await connect(page);
+    await set(page, "fixtureWait", "1");
+    await claimAll(page).click();
+    await says(page, "Confirm in your wallet");
+    await expect(claimAll(page)).toHaveAttribute("aria-disabled", "true");
+    await unset(page, "fixtureWait");
+    await expect(main(page).getByText(/^Sending/)).toBeVisible();
+    await expect(main(page).getByRole("link", { name: /View transaction/ }).first()).toHaveAttribute("href", /\/tx\/0x[0-9a-f]{64}$/);
+    await toast(page, /^Claimed \d+ payouts/);
+    return page;
+  },
+  async "finds out what became of a claim after a reload in the middle"() {
+    const page = await open("/claim", { storage: { fixtureDelay: SLOW_MS } });
+    await connect(page);
+    await claimAll(page).click();
+    await expect(main(page).getByText(/^Sending/)).toBeVisible();
+    await page.reload();
+    await expect(claimAll(page)).toBeVisible();
+    // Nobody tells this page about the transaction. It notices by itself that everything is claimed.
+    await expect(page.getByText(/^Nothing to claim right now\./)).toBeVisible({ timeout: 40_000 + patience });
+    return page;
+  },
+  async "offers to switch the network, and claims after that"() {
+    const page = await open("/claim", { storage: { fixtureChain: "0x1" } });
+    await connect(page);
+    await says(page, "Switch to Robinhood Chain to continue.");
+    await expect(claimAll(page)).toHaveCount(0);
+    await section(page, "Ready to claim").getByRole("button", { name: "Switch network" }).click();
+    await claimAll(page).click();
+    await toast(page, /^Claimed \d+ payouts/);
+    return page;
+  },
+  async "says how much gas is missing"() {
+    const page = await open(`/claim?address=${address("solo")}`, { storage: { fixtureAccount: PENNILESS } });
+    await connect(page);
+    await claimAll(page).click();
+    await says(page, /^You need about [\d.<]+ ETH for gas\./);
+    return page;
+  },
+  async "says that a transaction failed on chain"() {
+    let failures = 1;
+    const page = await open("/claim", {
+      prepare: async (own) => {
+        await own.route(`${API}/rpc`, async (route) => {
+          const response = await route.fetch();
+          const asked = route.request().postDataJSON();
+          const answer = await response.json();
+          const isReceipt = !Array.isArray(asked) && asked.method === "eth_getTransactionReceipt" && answer.result !== null;
+          if (!isReceipt || failures === 0) return await route.fulfill({ response, json: answer });
+          failures -= 1;
+          return await route.fulfill({ response, json: { ...answer, result: { ...answer.result, status: "0x0", logs: [] } } });
+        });
+      },
+    });
+    await connect(page);
+    await claimAll(page).click();
+    await says(page, /^The transaction failed on chain, so nothing changed\. The network still charged for gas\./);
+    return page;
+  },
+  async "names the claim that somebody else has made in the meantime"() {
+    const due = await payoutsOf(VISITOR, "claimable");
+    const page = await open("/claim", { storage: { fixtureDelay: SLOW_MS } });
+    await connect(page);
+    await claimAll(page).click();
+    await expect(main(page).getByText(/^Sending/)).toBeVisible();
+    const [{ distributor, epochId, amount, proof }] = due;
+    await sendAs(address("a rival"), distributor, "claim", [BigInt(epochId), VISITOR, BigInt(amount), proof]);
+    await toast(page, `Claimed ${due.length - 1} of ${due.length} payouts`);
+    await says(page, /^Nothing to claim right now\./);
+    return page;
+  },
+  async "pays a recipient that can't receive ETH at another address"() {
+    const receiver = address("another address");
+    const page = await open("/claim", { storage: { fixtureAccount: REJECTING } });
+    await connect(page);
+    await says(page, "The receiving address rejected the transfer. Claim to another address instead.");
+    await expect(claimAll(page)).toHaveCount(0);
+    await button(page, "Claim to another address").first().click();
+    const dialog = page.getByRole("dialog", { name: "Claim to another address" });
+    const receiving = dialog.getByRole("textbox", { name: "Receiving address" });
+    const send = dialog.getByRole("button", { name: "Claim to this address" });
+    for (const [text, problem] of [
+      ["", "Enter an address."], [REJECTING, "This is the address that rejected the transfer. Enter another one."],
+      [`0x${"0".repeat(40)}`, "This is the zero address. Nobody can use what is sent there."],
+    ]) {
+      await receiving.fill(text);
+      await send.click();
+      await says(dialog, problem);
+      await expect(receiving).toBeFocused();
+    }
+    await receiving.fill(receiver);
+    await send.click();
+    await toast(page, "Claimed 1 payout");
+    await expect(dialog).toBeHidden();
+    await expect(rows(page, "Claimed").filter({ hasText: "Sent to" })).toHaveCount(1);
+    expect((await payoutsOf(REJECTING, "claimed")).some(({ claim }) => claim.sentTo === receiver)).toBe(true);
+    return page;
+  },
+  async "tells somebody else that only the recipient can choose another address"() {
+    const page = await open(`/claim?address=${REJECTING}`);
+    await connect(page);
+    await says(page, /^Only the recipient itself can do that\. Connect 0x\w{4}…\w{4} to choose another address\.$/);
+    return page;
+  },
+  async "refuses an amount that the API got wrong"() {
+    const page = await open("/claim", {
+      prepare: changeAnswers(`${API}/v1/accounts/**`, async (route) => {
+        const json = await (await route.fetch()).json();
+        for (const item of json.items) if (item.status === "claimable") item.amount = String(BigInt(item.amount) + 1n);
+        return { json };
+      }),
+    });
+    await connect(page);
+    await says(page, "This payout doesn't match the epoch. Refresh the page and try again.");
+    await expect(claimAll(page)).toHaveCount(0);
+    return page;
+  },
+  async "shows late answers without a jump, and lets people try again after none"() {
+    let isDown = true;
+    const page = await open(`/claim?address=${VISITOR}`, {
+      prepare: changeAnswers(`${API}/v1/accounts/**`, async () => {
+        await new Promise((done) => setTimeout(done, 1_500));
+        return isDown ? refusal(503, "UPSTREAM_UNAVAILABLE") : null;
+      }),
+    });
+    await expect(page.getByText("Loading payouts")).toBeAttached();
+    await says(page, "We can't load this right now. Your funds aren't affected.");
+    isDown = false;
+    await button(page, "Try again").click();
+    await expect(page.getByRole("heading", { name: "Ready to claim" })).toBeVisible();
+    return page;
+  },
+  async "greets somebody who is owed nothing"() {
+    const page = await open(`/claim?address=${address("a stranger")}`);
+    await says(page, "No payouts for this address yet.");
+    await says(page, "Payouts appear here when an epoch that includes this address enters review.");
+    return page;
+  },
+};
+
+// ------------------------------------------------------- /create
+
+const next = (page) => button(page, "Continue").click();
+const choose = (page, name) => page.getByRole("radio", { name }).check();
+const isStep = (page, name) => expect(page.getByRole("heading", { level: 2, name: new RegExp(`^${name} ?, step \\d of 5$`) })).toBeVisible();
+
+async function toRecipients(page, asset = /^ETH\b/) {
+  await says(page, "Which asset will recipients get?");
+  await choose(page, asset);
+  await next(page);
+  await says(page, "Who gets paid?");
+}
+
+async function toReview(page, { asset, holders = false, splitter = null } = {}) {
+  await toRecipients(page, asset);
+  if (holders) {
+    await choose(page, /^Token holders/);
+    await field(page, "Token address").fill(ROSE.address);
+    await says(page, "Rose (ROSE), 1,240 transfers in the last 24 hours");
+    await page.getByRole("checkbox", { name: /^UniswapV3Pool/ }).check();
+  } else {
+    await choose(page, /^Fixed list/);
+    await field(page, "Recipients and shares").fill(`${address("first")}, 60\n${address("second")}, 40`);
+  }
+  await next(page);
+  await says(page, /^First epoch closes .+, then opens for claims around .+\.$/);
+  await next(page);
+  await says(page, "Route revenue through a splitter?");
+  if (splitter !== null) {
+    await choose(page, /^Yes/);
+    await field(page, "Share for recipients").fill(splitter.share);
+    await field(page, "Beneficiary of the rest").fill(splitter.beneficiary);
+    await says(page, "This percentage can never change. Only ETH is shared. Other tokens belong to the beneficiary.");
+  }
+  await next(page);
+  await isStep(page, "Review");
+}
+
+async function agree(page) {
+  await page.getByRole("checkbox", { name: /payout asset can't be withdrawn/ }).check();
+  await page.getByRole("checkbox", { name: /lawful where I operate/ }).check();
+}
+
+const ownedBy = async (owner) => (await get(`/distributors?owner=${owner}&limit=100`)).items.map((item) => item.address);
+const newOnes = async (owner, before) => (await ownedBy(owner)).filter((item) => !before.includes(item));
+
+const wizard = {
+  async "creates a distributor for the holders of a token, funds it and names it"() {
+    const page = await open("/create");
+    const before = await ownedBy(VISITOR);
+    await connect(page);
+    await toReview(page, { holders: true });
+    await expect(field(page, "Owner")).toHaveValue(VISITOR);
+    await says(page, "Consider a multisig. Whoever holds this key can stop epochs and schedule changes.");
+    await field(page, "Owner").fill(MULTISIG);
+    await expect(page.getByText("Consider a multisig.")).toHaveCount(0);
+    await field(page, "Owner").fill(VISITOR);
+    await agree(page);
+    await button(page, "Create distributor").click();
+    await toast(page, "Distributor created");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your distributor is ready");
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+    const [created, ...others] = await newOnes(VISITOR, before);
+    expect(others).toEqual([]);
+    await says(page, created);
+    await expect(page.getByRole("img", { name: "Funding address as a QR code" })).toBeVisible();
+
+    // The contract got the hash of exactly these rules.
+    const { policy, policyHash, startAt, reviewPeriod, claimWindow } = await get(`/distributors/${created}`);
+    const burn = "0x000000000000000000000000000000000000dead";
+    expect(policy).toMatchObject({
+      mode: "holders-twab", token: ROSE.address, periodSeconds: "604800", exclude: [address("rose pool"), burn].sort(), minPool: "10000000000000000",
+      minAmount: "1000000000000",
+    });
+    expect(await (await fetch(`${API}/v1/policies/${policyHash}`)).text()).toBe(canonicalizePolicy(policy));
+    expect([startAt % 86_400, startAt > Date.now() / 1_000, reviewPeriod, claimWindow]).toEqual([0, true, 300, 86_400]);
+
+    await field(page, "Amount").fill("0.3");
+    await button(page, "Send first funds").click();
+    await says(page, "This wallet holds less than the 0.3 ETH you want to send.");
+    await field(page, "Amount").fill("0.1");
+    await button(page, "Send first funds").click();
+    await toast(page, "Sent 0.1 ETH");
+    await says(page, "Try a small amount first. This wallet holds 0.15 ETH.");
+    await field(page, "Name").fill("  Made in  a flow ");
+    await button(page, "Save profile").click();
+    await toast(page, "Profile saved");
+    expect((await get(`/distributors/${created}`)).profile.name).toBe("Made in a flow");
+    await main(page).getByRole("link", { name: "Open the public page" }).click();
+    await expect(page).toHaveURL(`/d/${created}`);
+    return page;
+  },
+  async "makes the splitter as well, and hands out its address"() {
+    const page = await open("/create");
+    const before = await ownedBy(VISITOR);
+    await connect(page);
+    await toReview(page, { splitter: { share: "12.5", beneficiary: address("a treasury") } });
+    await agree(page);
+    await button(page, "Create distributor").click();
+    await says(page, "Send revenue to the splitter");
+    const [created] = await newOnes(VISITOR, before);
+    const { splitters: [splitter] } = await get(`/distributors/${created}`);
+    expect(splitter).toMatchObject({ beneficiary: address("a treasury"), shareBps: 1_250 });
+    await says(page, splitter.address);
+    await expect(page.getByText(created, { exact: true })).toHaveCount(0);
+    await page.reload();
+    await says(page, splitter.address);
+    await button(page, "Create another distributor").click();
+    await says(page, "Which asset will recipients get?");
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+    await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
+    return page;
+  },
+  async "keeps every entry, and names everything that is missing"() {
+    const page = await open("/create", { hasWallet: false });
+    const isMarked = async (problem) => {
+      await says(page, problem);
+      await expect(page.locator("form :focus")).toHaveAttribute("aria-invalid", "true");
+    };
+    await says(page, "Which asset will recipients get?");
+    await next(page);
+    await isMarked("Choose the asset that recipients will get.");
+    await toRecipients(page, /^USDG\b/);
+    await next(page);
+    await isMarked("Choose who gets paid.");
+    await choose(page, /^Token holders/);
+    await next(page);
+    await isMarked("Enter the address of the token.");
+    await choose(page, /^Fixed list/);
+    await next(page);
+    await isMarked("Enter at least one recipient.");
+    await field(page, "Recipients and shares").fill(`${address("first")}, 60\n0x12, 40\n${address("first")}, 5`);
+    await isMarked("2 lines need attention.");
+    await says(page, "Line 2: an address is 0x and 40 characters, digits or letters from a to f.");
+    await says(page, "Line 3: this address is already on line 1.");
+    await field(page, "Recipients and shares").fill(`${address("first")}, 1\n${address("second")}, 3`);
+    await expect(rows(page, "Recipients and their parts")).toHaveText([/75%/, /25%/]);
+    await next(page);
+
+    await field(page, "Minimum pool").fill("5001");
+    await field(page, "Review period").fill("8");
+    await page.getByRole("combobox", { name: "Review period, unit" }).selectOption({ label: "days" });
+    await field(page, "Claim window").fill("");
+    await next(page);
+    await isMarked("One epoch pays out at most 5,000 USDG, so a larger minimum would never be reached.");
+    await says(page, "The review period can be 2 minutes to 7 days.");
+    await says(page, "Enter a whole number.");
+    await field(page, "Minimum pool").fill("12.5");
+    await field(page, "Review period").fill("7");
+    await next(page);
+    await says(page, "The review period has to be shorter than the period, which is 7 days.");
+    await field(page, "Review period").fill("2");
+    await field(page, "Claim window").fill("30");
+    await page.getByRole("combobox", { name: "Claim window, unit" }).selectOption({ label: "days" });
+
+    await page.reload();
+    await isStep(page, "Schedule");
+    await expect(field(page, "Minimum pool")).toHaveValue("12.5");
+    await next(page);
+    await choose(page, /^Yes/);
+    await next(page);
+    await isMarked("Enter a percentage from 0.01 to 99.99.");
+    await choose(page, /^No/);
+    await next(page);
+    await isStep(page, "Review");
+    await expect(button(page, "Create distributor")).toHaveCount(0);
+    await button(page, "Change schedule").click();
+    await expect(field(page, "Review period")).toHaveValue("2");
+    return page;
+  },
+  async "asks for the owner and both promises before anything is sent"() {
+    const page = await open("/create");
+    await connect(page);
+    await toReview(page);
+    await field(page, "Owner").fill(`0x${"0".repeat(40)}`);
+    await button(page, "Create distributor").click();
+    await says(page, "This is the zero address. Nobody can use what is sent there.");
+    await expect(field(page, "Owner")).toBeFocused();
+    await expect(page.getByText("Confirm this to go on.")).toHaveCount(2);
+    return page;
+  },
+  async "takes a list of 500 without a pause, pasted or from a file"() {
+    const lines = Array.from({ length: 500 }, (_, index) => `${address(`recipient ${index}`)}, ${index + 1}`);
+    const page = await open("/create", { hasWallet: false });
+    await toRecipients(page);
+    await choose(page, /^Fixed list/);
+    const list = field(page, "Recipients and shares");
+    const started = Date.now();
+    await list.fill(lines.join("\n"));
+    await says(page, "500 recipients");
+    const pasted = Date.now() - started;
+    await list.press("End");
+    const typing = Date.now();
+    await list.pressSequentially("1234567890");
+    await expect(list).toHaveValue(/1234567890/);
+    console.log(`      500 lines were read after ${pasted} ms, and ten more digits took ${Date.now() - typing} ms`);
+    await list.fill("");
+    await page.locator('input[type="file"]').setInputFiles({ name: "list.csv", mimeType: "text/csv", buffer: Buffer.from(`\ufeffaddress,share\r\n${lines.join("\r\n")}\r\n`) });
+    await says(page, "500 recipients");
+    await button(page, "Show all 500 recipients").click();
+    await expect(rows(page, "Recipients and their parts")).toHaveCount(500);
+    await page.locator('input[type="file"]').setInputFiles({ name: "list.csv", mimeType: "text/csv", buffer: Buffer.from([...lines, `${address("one more")}, 1`].join("\n")) });
+    await next(page);
+    await says(page, "The list has 501 recipients. It can have at most 500.");
+    return page;
+  },
+  async "goes on asking while a token is still being read, and refuses tokens that can't be counted"() {
+    let isReading = 2;
+    const page = await open("/create", {
+      hasWallet: false,
+      prepare: changeAnswers(`${API}/v1/tokens/*/preflight`, () => (isReading-- > 0 ? refusal(503, "UPSTREAM_UNAVAILABLE") : null)),
+    });
+    await toRecipients(page);
+    await choose(page, /^Token holders/);
+    await field(page, "Token address").fill(FERN.address);
+    await says(page, "Still reading this token's history. For an old or busy token, this can take a while.");
+    await says(page, new RegExp(`^Contracts that didn't move ${FERN.symbol} in the last 24 hours are missing from this list\\.`));
+    await expect(page.getByRole("link", { name: /^all holders/ })).toHaveAttribute("href", new RegExp(`/token/${FERN.address}\\?tab=holders$`));
+    await expect(page.getByRole("checkbox", { name: /^Burn address/ })).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: /^UniswapV3Pool/ })).not.toBeChecked();
+    for (const [token, problem] of [
+      [UNUSABLE_TOKENS.NOT_ERC20, "This address isn't an ERC-20 token."],
+      [UNUSABLE_TOKENS.CAPACITY, "This token has more transfers than one epoch can hold."],
+      [UNUSABLE_TOKENS.BALANCES_DONT_RECONCILE, "This token changes balances without transfer events, so shares can't be computed."],
+    ]) {
+      await field(page, "Token address").fill(token);
+      await says(page, problem);
+      await next(page);
+      await expect(field(page, "Token address")).toBeFocused();
+    }
+    return page;
+  },
+  async "gives up on a token that never ends, and says what to do"() {
+    const page = await open("/create", { hasWallet: false, prepare: changeAnswers(`${API}/v1/tokens/*/preflight`, () => refusal(503, "UPSTREAM_UNAVAILABLE")) });
+    await toRecipients(page);
+    await choose(page, /^Token holders/);
+    await field(page, "Token address").fill(ROSE.address);
+    await expect(page.getByText("Azara is still reading this token's history. Try again in a few minutes.")).toBeVisible({ timeout: 20_000 + patience });
+    await expect(button(page, "Try again")).toBeVisible();
+    return page;
+  },
+  async "makes one distributor, also after a no in the wallet"() {
+    const page = await open("/create");
+    const before = await ownedBy(VISITOR);
+    await connect(page);
+    await toReview(page);
+    await agree(page);
+    await set(page, "fixtureDecline", "1");
+    await button(page, "Create distributor").click();
+    await says(page, DECLINED);
+    expect(await newOnes(VISITOR, before)).toEqual([]);
+    await unset(page, "fixtureDecline");
+    await button(page, "Create distributor").click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your distributor is ready");
+    expect(await newOnes(VISITOR, before)).toHaveLength(1);
+    return page;
+  },
+  async "finds the new distributor after a reload in the middle"() {
+    const page = await open("/create", { storage: { fixtureDelay: SLOW_MS } });
+    const before = await ownedBy(VISITOR);
+    await connect(page);
+    await toReview(page);
+    await agree(page);
+    await button(page, "Create distributor").click();
+    await expect(main(page).getByText(/^Sending/)).toBeVisible();
+    await page.reload();
+    await says(page, "Your wallet was already asked to create this distributor. If you confirmed it, the distributor opens here as soon as it exists.");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your distributor is ready", { timeout: 10_000 + patience });
+    const made = await newOnes(VISITOR, before);
+    expect(made).toHaveLength(1);
+    await says(page, made[0]);
+    return page;
+  },
+  async "never makes a second one when the answer of the first got lost"() {
+    let isLost = true;
+    const page = await open("/create", {
+      prepare: (own) => own.route(`${API}/rpc`, async (route) => {
+        const asked = route.request().postDataJSON();
+        const response = await route.fetch();
+        // The wallet sends it, but the page only hears that something went wrong.
+        if (isLost && asked.method === "eth_sendTransaction") {
+          isLost = false;
+          return await route.fulfill({ response, json: { jsonrpc: "2.0", id: asked.id, error: { code: -32000, message: "timeout" } } });
+        }
+        return await route.fulfill({ response });
+      }),
+    });
+    const before = await ownedBy(VISITOR);
+    await connect(page);
+    await toReview(page);
+    await agree(page);
+    await button(page, "Create distributor").click();
+    await says(page, "Your wallet couldn't send this transaction.");
+    await button(page, "Create distributor").click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your distributor is ready");
+    expect(await newOnes(VISITOR, before)).toHaveLength(1);
+    return page;
+  },
+  async "sends nothing when the server stored other rules"() {
+    const page = await open("/create", {
+      prepare: changeAnswers(`${API}/v1/policies`, (route) => (route.request().method() === "POST" ? { json: { policyHash: `0x${"ab".repeat(32)}` } } : null)),
+    });
+    const before = await ownedBy(VISITOR);
+    await connect(page);
+    await toReview(page);
+    await agree(page);
+    await button(page, "Create distributor").click();
+    await says(page, "The server stored other rules than the ones you entered. Nothing was sent.");
+    expect(await newOnes(VISITOR, before)).toEqual([]);
+    return page;
+  },
+  async "asks for nothing when an entry has changed while the rules were on their way"() {
+    let go;
+    const page = await open("/create", {
+      prepare: (own) => own.route(`${API}/v1/policies`, async (route) => {
+        if (route.request().method() === "POST") await new Promise((done) => { go = done; });
+        await route.continue();
+      }),
+    });
+    const before = await ownedBy(VISITOR);
+    await connect(page);
+    await toReview(page);
+    await agree(page);
+    await button(page, "Create distributor").click();
+    await says(page, "Publishing the rules, so that anyone can check them. This can take up to 45 seconds.");
+    await field(page, "Owner").fill(MULTISIG);
+    go();
+    await says(page, "The entries have changed in the meantime, so nothing was sent. Check them and try again.");
+    expect([await newOnes(VISITOR, before), await ownedBy(MULTISIG)]).toEqual([[], []]);
+    return page;
+  },
+  async "starts again with the asset when an old draft names one that is gone"() {
+    const page = await open("/create", { hasWallet: false });
+    await toRecipients(page);
+    await page.evaluate(() => {
+      const draft = JSON.parse(sessionStorage.getItem("azara_create"));
+      sessionStorage.setItem("azara_create", JSON.stringify({ ...draft, step: 3, entries: { ...draft.entries, asset: `0x${"12".repeat(20)}` } }));
+    });
+    await page.reload();
+    await isStep(page, "Payout asset");
+    await next(page);
+    await says(page, "Choose the asset that recipients will get.");
+    await choose(page, /^ETH\b/);
+    await isStep(page, "Payout asset");
+    await next(page);
+    await isStep(page, "Recipients");
+    return page;
+  },
+  async "says how much gas is missing, and on which network it works"() {
+    const page = await open("/create", { storage: { fixtureAccount: PENNILESS, fixtureChain: "0x1" } });
+    await connect(page);
+    await toReview(page);
+    await agree(page);
+    await says(page, "Switch to Robinhood Chain to continue.");
+    await main(page).getByRole("button", { name: "Switch network" }).click();
+    await button(page, "Create distributor").click();
+    await says(page, /^You need about [\d.<]+ ETH for gas\./);
+    return page;
+  },
+};
+
+// ------------------------------------------------------- /manage
+
+async function manage(at, { account = VISITOR, storage = {}, ...options } = {}) {
+  const page = await open(`/manage/${at}`, { storage: { fixtureAccount: account, ...storage }, ...options });
+  await connect(page);
+  return page;
+}
+
+const managing = {
+  async "lists what the wallet owns, and opens any other by its address"() {
+    const page = await open("/manage");
+    await says(page, "Connect a wallet to see its distributors.");
+    await connect(page);
+    await expect(rows(page, "Your distributors")).toHaveCount(3);
+    await field(page, "Distributor address").fill("0x12");
+    await button(page, "Open distributor").click();
+    await says(page, "An address is 0x and 40 characters, digits or letters from a to f.");
+    await field(page, "Distributor address").fill(JUNIPER);
+    await button(page, "Open distributor").click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Manage Juniper");
+    return page;
+  },
+  async "takes a distributor over that was offered"() {
+    const page = await manage(JUNIPER);
+    await says(page, "The issuer offers you this distributor. Once you accept, only you can stop its epochs, schedule changes and return other tokens.");
+    await expect(button(page, "Schedule new rules")).toHaveCount(0);
+    await button(page, "Accept ownership").click();
+    await toast(page, "Ownership accepted");
+    await expect(button(page, "Schedule new rules")).toBeVisible();
+    expect((await get(`/distributors/${JUNIPER}`)).owner).toBe(VISITOR);
+    return page;
+  },
+  async "stops an epoch, and proposes its period again"() {
+    const { items: [latest] } = await get(`/distributors/${ROSE_GARDEN}/epochs`);
+    const page = await manage(ROSE_GARDEN);
+    await button(page, "Stop this epoch").click();
+    const dialog = page.getByRole("dialog", { name: `Stop epoch ${latest.id}?` });
+    await says(dialog, `This cancels epoch ${latest.id}. Its ${formatAmount(BigInt(latest.total), 18)} ETH returns to the pool. You can propose it again later.`);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(button(page, "Stop this epoch")).toBeFocused();
+    await button(page, "Stop this epoch").click();
+    await dialog.getByRole("button", { name: "Stop this epoch" }).click();
+    await toast(page, `Epoch ${latest.id} stopped`);
+    await expect(dialog).toBeHidden();
+    await says(page, new RegExp(`^You stopped epoch ${latest.id}\\.`));
+    await button(page, "Propose again").click();
+    await toast(page, "Azara will propose the period again");
+    await expect(button(page, "Propose again")).toHaveCount(0);
+    expect((await get(`/distributors/${ROSE_GARDEN}`)).hold).toBeNull();
+    return page;
+  },
+  async "explains why an epoch can't be stopped any more"() {
+    const page = await manage(ROSE_GARDEN, { storage: { fixtureDelay: SLOW_MS } });
+    await button(page, "Stop this epoch").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Stop this epoch" }).click();
+    await expect(dialog.getByText(/^Sending/)).toBeVisible();
+    // The attester was faster.
+    const { epochCount, operators: { attester } } = await get(`/distributors/${ROSE_GARDEN}`);
+    await sendAs(attester, ROSE_GARDEN, "cancel", [BigInt(epochCount)]);
+    // The dialog closes as soon as the page notices that there is nothing left to stop.
+    await toast(page, "This epoch is open for claims already, or somebody has stopped it.");
+    await says(page, /There is nothing to stop right now\./);
+    await expect(dialog).toBeHidden();
+    return page;
+  },
+  async "schedules new rules next to the old ones, and takes them back"() {
+    const page = await manage(ROSE_GARDEN);
+    await button(page, "Schedule new rules").click();
+    await expect(field(page, "Token address")).toHaveValue(ROSE.address);
+    // Nothing has changed yet, so there is nothing to schedule.
+    await expect(button(page, "Schedule new rules")).toBeDisabled();
+    await says(page, "These rules apply already.");
+    await page.getByRole("combobox", { name: "Period", exact: true }).selectOption({ label: "Every 30 days" });
+    await field(page, "Minimum pool").fill("0.5");
+    const changes = page.getByRole("table", { name: "Rules now and after the change" });
+    await expect(changes).toContainText("30 days");
+    await expect(changes).toContainText("0.5 ETH");
+    await says(page, /^Takes effect for the first period that starts after .+\. Until then everyone sees the change on the public page, and you can take it back\.$/);
+    await button(page, "Schedule new rules").click();
+    await toast(page, "New rules scheduled");
+    await says(page, "New rules are scheduled");
+    await says(page, /^Takes effect for the first period that starts after .+\.$/);
+    const { pendingPolicy } = await get(`/distributors/${ROSE_GARDEN}`);
+    expect(pendingPolicy.policy).toMatchObject({ periodSeconds: "2592000", minPool: "500000000000000000" });
+    await button(page, "Take the new rules back").click();
+    await toast(page, "New rules taken back");
+    await expect(page.getByText("New rules are scheduled")).toHaveCount(0);
+    return page;
+  },
+  async "shows a change that the API doesn't know yet"() {
+    let isLate = false;
+    const old = await get(`/distributors/${ROSE_GARDEN}`);
+    const page = await manage(ROSE_GARDEN, { prepare: changeAnswers(`${API}/v1/distributors/${ROSE_GARDEN}`, () => (isLate ? { json: old } : null)) });
+    await button(page, "Schedule new rules").click();
+    await field(page, "Minimum pool").fill("0.75");
+    isLate = true;
+    await button(page, "Schedule new rules").click();
+    await toast(page, "New rules scheduled");
+    await expect(page.getByText("Reading the new rules")).toBeAttached();
+    await expect(button(page, "Take the new rules back")).toBeVisible();
+    isLate = false;
+    await expect(page.getByText("Reading the new rules")).toHaveCount(0);
+    await expect(section(page, "Rules").getByRole("table")).toContainText("0.75 ETH");
+    return page;
+  },
+  async "schedules other operators, and takes them back"() {
+    const page = await manage(ROSE_GARDEN);
+    const place = section(page, "Advanced");
+    await place.getByText("Schedule new operators").first().click();
+    await says(place, /^Azara's engines stop serving this distributor after the change\./);
+    const [publisher, attester] = ["New publisher", "New attester"].map((name) => field(page, name));
+    await publisher.fill(address("p"));
+    await attester.fill(address("p"));
+    await button(page, "Schedule new operators").click();
+    await says(place, "The publisher and the attester must be two different addresses.");
+    await attester.fill(address("a"));
+    await button(page, "Schedule new operators").click();
+    await toast(page, "New operators scheduled");
+    await expect(rows(page, "Operators now and after the change")).toHaveCount(2);
+    await button(page, "Take the new operators back").click();
+    await toast(page, "New operators taken back");
+    await expect(page.getByText("New operators are scheduled")).toHaveCount(0);
+    return page;
+  },
+  async "lets anybody finish a change of operators that is due"() {
+    const page = await manage(MEADOW_3);
+    await says(page, "This wallet doesn't own this distributor.");
+    await button(page, "Put the new operators into effect").click();
+    await toast(page, "New operators in effect");
+    expect((await get(`/distributors/${MEADOW_3}`)).operators.publisher).toBe(address("p3"));
+    await expect(button(page, "Put the new operators into effect")).toHaveCount(0);
+    return page;
+  },
+  async "offers the ownership, and takes the offer back"() {
+    const page = await manage(ROSE_GARDEN);
+    const owner = field(page, "New owner");
+    for (const [text, problem] of [
+      ["", "Enter an address."], [VISITOR, "This address already owns the distributor."],
+      [ROSE_GARDEN, "A distributor can't own itself. Enter another address."],
+    ]) {
+      await owner.fill(text);
+      await button(page, "Transfer ownership").click();
+      await says(page, problem);
+      await expect(owner).toBeFocused();
+    }
+    await owner.fill(MULTISIG);
+    await button(page, "Transfer ownership").click();
+    await toast(page, "Ownership offered to 0x5afe…beef");
+    await says(page, "You offered this distributor to the address below. You stay the issuer until it accepts.");
+    await button(page, "Take the offer back").click();
+    await toast(page, "Offer taken back");
+    await expect(button(page, "Take the offer back")).toHaveCount(0);
+    return page;
+  },
+  async "returns other tokens, and never the payout asset"() {
+    const page = await manage(FERN_EXCHANGE);
+    const token = field(page, "Token");
+    const place = section(page, "Other tokens");
+    await token.fill(WETH.address);
+    await button(page, "Return other tokens").click();
+    await expect(place.getByText("The payout asset can't be withdrawn.", { exact: true })).toBeVisible();
+    await token.fill(address("nothing here"));
+    await says(place, "This address isn't an ERC-20 token.");
+    await token.fill(USDG.address);
+    await says(place, "The distributor holds 0.25 USDG.");
+    await field(page, "Amount").fill("0.3");
+    await button(page, "Return other tokens").click();
+    await says(place, "The distributor holds less than that.");
+    await field(page, "Amount").fill("0.2");
+    await button(page, "Return other tokens").click();
+    await toast(page, "Returned 0.2 USDG");
+    await says(place, "The distributor holds 0.05 USDG.");
+    return page;
+  },
+  async "saves a profile, and says why the server refuses one"() {
+    let isRefused = true;
+    const page = await manage(ROSE_GARDEN, {
+      prepare: changeAnswers(`${API}/v1/distributors/*/profile`, (route) =>
+        (isRefused && route.request().method() === "POST" ? refusal(403, "SIGNATURE_EXPIRED") : null)),
+    });
+    await button(page, "Edit profile").click();
+    await field(page, "Name").fill("A name that is longer than forty characters are");
+    await field(page, "Website").fill("http://rose.example");
+    await button(page, "Save profile").click();
+    await says(page, "Use at most 40 characters. This name has 47.");
+    await says(page, "Use an address that starts with https://.");
+    await field(page, "Name").fill("Rose Garden by the sea");
+    await field(page, "Website").fill("rose.example");
+    await set(page, "fixtureDecline", "1");
+    await button(page, "Save profile").click();
+    await says(page, DECLINED);
+    await unset(page, "fixtureDecline");
+    await button(page, "Save profile").click();
+    await says(page, "The signature has expired. Sign again.");
+    isRefused = false;
+    await button(page, "Save profile").click();
+    await toast(page, "Profile saved");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Manage Rose Garden by the sea");
+    expect((await get(`/distributors/${ROSE_GARDEN}`)).profile).toMatchObject({ name: "Rose Garden by the sea", website: "https://rose.example/" });
+    return page;
+  },
+  async "shows strangers who the issuer is, and nothing to change"() {
+    const page = await open(`/manage/${ROSE_GARDEN}`, { storage: { fixtureAccount: address("a stranger") } });
+    await says(page, "Connect the wallet that owns this distributor.");
+    await connect(page);
+    await says(page, "This wallet doesn't own this distributor.");
+    for (const name of ["Stop this epoch", "Schedule new rules", "Edit profile", "Transfer ownership"]) await expect(button(page, name)).toHaveCount(0);
+    expect((await page.goto(`/manage/${address("nothing here")}`)).status()).toBe(404);
+    return page;
+  },
+  async "takes the rights away as soon as somebody else owns it"() {
+    const page = await manage(ROSE_GARDEN);
+    await expect(button(page, "Transfer ownership")).toBeVisible();
+    await sendAs(VISITOR, ROSE_GARDEN, "transferOwnership", [MULTISIG]);
+    await sendAs(MULTISIG, ROSE_GARDEN, "acceptOwnership");
+    await expect(page.getByText("This wallet doesn't own this distributor.")).toBeVisible({ timeout: 20_000 + patience });
+    await expect(button(page, "Transfer ownership")).toHaveCount(0);
+    return page;
+  },
+};
+
+// ------------------------------------------------------- other states of the site
+
+/** The steps that the acceptance suite takes before the contracts exist. See services/ops/src/acceptance/pre-contract.ts. */
+const waiting = {
+  async "keeps a finished form until the contracts exist"() {
+    const page = await open("/create", { hasWallet: false });
+    await toRecipients(page);
+    await choose(page, /^Fixed list\b/);
+    await page.locator("textarea").first().fill(`${address("first")}, 60\n${address("second")}, 40`);
+    await next(page);
+    await says(page, /First epoch closes/);
+    await next(page);
+    await says(page, "Route revenue through a splitter?");
+    await next(page);
+    await page.getByLabel(/owner/i).first().fill(VISITOR);
+    await agree(page);
+    await expect(button(page, "Create distributor")).toBeDisabled();
+    await says(page, "Contracts aren't live on this network yet.");
+    await page.reload();
+    await isStep(page, "Review");
+    await expect(page.getByLabel(/owner/i).first()).toHaveValue(VISITOR);
+    return page;
+  },
+  async "has nothing to claim or to manage yet"() {
+    const page = await open(`/claim?address=${VISITOR}`, { hasWallet: true });
+    await says(page, "No payouts for this address yet.");
+    await page.goto("/manage");
+    await connect(page);
+    await says(page, "This wallet doesn't own a distributor.");
+    return page;
+  },
+};
+
+const mismatch = {
+  async "sends nothing while the site and its server disagree"() {
+    const page = await open("/claim");
+    await connect(page);
+    await expect(claimAll(page)).toBeDisabled();
+    await page.goto(`/manage/${ROSE_GARDEN}`);
+    for (const name of ["Transfer ownership", "Return other tokens"]) await expect(button(page, name)).toBeDisabled();
+    await page.goto("/create");
+    await toReview(page);
+    await expect(button(page, "Create distributor")).toBeDisabled();
+    return page;
+  },
+};
+
+const down = {
+  async "says that it can't load, and never invents anything"() {
+    const page = await open(`/claim?address=${VISITOR}`);
+    await expect(page.getByText("We can't load this right now. Your funds aren't affected.").last()).toBeVisible({ timeout: 40_000 + patience });
+    for (const path of ["/create", "/manage", `/manage/${ROSE_GARDEN}`]) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      if (path !== "/manage") await says(page, "We can't load this right now. Your funds aren't affected.");
+    }
+    return page;
+  },
+};
+
+const only = ONLY?.split(",");
+const flows = { live: { ...claims, ...wizard, ...managing }, waiting, mismatch, down }[SCENARIO] ?? {};
+let failed = 0;
+for (const [name, flow] of Object.entries(flows)) {
+  if (only !== undefined && !only.some((part) => name.includes(part))) continue;
+  await fetch(`${API}/reset`, { method: "POST" });
+  const started = Date.now();
+  try {
+    const page = await flow();
+    expect(page.problems).toEqual([]);
+    await page.context().close();
+    console.log(`ok    ${name} (${Date.now() - started} ms)`);
+  } catch (error) {
+    failed += 1;
+    console.log(`FAIL  ${name}: ${String(error).slice(0, 1_500)}`);
+    for (const context of browser.contexts()) {
+      const [page] = context.pages();
+      console.log(`      ${page?.url()} ${JSON.stringify(page?.problems)}`);
+      await page?.screenshot({ path: `/tmp/w4-failed-${name.replace(/\W+/g, "-").slice(0, 60)}.png`, fullPage: true }).catch(() => null);
+      await context.close();
+    }
+  }
+}
+await browser.close();
+process.exit(failed === 0 ? 0 : 1);
