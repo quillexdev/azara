@@ -51,7 +51,11 @@ export function addAccounts(app: App, context: ApiContext): void {
       else 'expired' end`;
 
     const rows = await db
-      .select({ epoch: epochs, asset: distributors.asset, name: profiles.name, state, owed, paid })
+      .select({
+        epoch: epochs, asset: distributors.asset, name: profiles.name, state,
+        payout: { amount: owed.amount, treeIndex: owed.treeIndex },
+        claim: { amount: paid.amount, txHash: paid.txHash, sentTo: paid.sentTo, blockTime: paid.blockTime },
+      })
       .from(owed)
       .fullJoin(paid, and(eq(paid.distributor, owed.distributor), eq(paid.epochId, owed.epochId)))
       .innerJoin(epochs, and(
@@ -69,12 +73,12 @@ export function addAccounts(app: App, context: ApiContext): void {
     const page = newestFirst.cut(rows, limit, ({ epoch }) => [epoch.proposedBlock, epoch.distributor, epoch.id]);
 
     const claimable = page.rows.filter((row) => row.state === "claimable");
-    const leaves = claimable.map(({ epoch, owed: payout }): Leaf => ({ dataHash: epoch.dataHash, treeIndex: payout?.treeIndex ?? 0 }));
+    const leaves = claimable.map(({ epoch, payout }): Leaf => ({ dataHash: epoch.dataHash, treeIndex: payout?.treeIndex ?? 0 }));
     const proofs = await readProofs(db, leaves);
     const proofOf = new Map(claimable.map(({ epoch }, i) => [epoch, proofs[i] ?? null]));
     const assetOf = await readAssets(context, page.rows.map(({ asset }) => asset));
     const body: AccountPayoutsResponse = {
-      items: page.rows.map(({ epoch, asset, name, state: current, owed: payout, paid: claim }) => ({
+      items: page.rows.map(({ epoch, asset, name, state: current, payout, claim }) => ({
         distributor: epoch.distributor,
         distributorName: name,
         asset: assetOf(asset),

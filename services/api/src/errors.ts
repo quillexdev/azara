@@ -56,7 +56,7 @@ export type Explained = Omit<ErrorResponse["error"], "requestId"> & { status: Co
 /** The answer to an error. It never repeats the message of an unexpected one, which can hold internals. */
 export function explain(error: unknown): Explained {
   if (error instanceof HTTPException) {
-    const status = error.status as ContentfulStatusCode;
+    const { status } = error;
     return { status, code: "BAD_REQUEST", message: REFUSALS[status] ?? ERRORS.BAD_REQUEST.message };
   }
   if (error instanceof AzaraError && isApiCode(error.code)) {
