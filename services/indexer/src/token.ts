@@ -20,15 +20,26 @@ export type TokenContext = { db: Db; client: PublicClient; explorer: Explorer | 
 const TURN_MS = 30_000;
 
 /**
- * Tokens in the current or the next policy of a distributor that Azara's publisher serves.
- * One that was too busy to follow is left out.
+ * Tokens in the current or the next policy of a distributor that Azara's publisher serves,
+ * and in epochs whose ledger was lost and has to be computed again. One that was too busy
+ * to follow is left out.
  */
 export async function followedTokens(db: Db): Promise<Address[]> {
   const { rows } = await db.execute<{ token: Address }>(sql`
+    with used as (
+      select ${distributors.policyHash} as policy from ${distributors}
+      join ${factories} on ${factories.address} = ${distributors.factory} and ${factories.publisher} = ${distributors.publisher}
+      union
+      select ${distributors.pendingPolicy} ->> 'policyHash' from ${distributors}
+      join ${factories} on ${factories.address} = ${distributors.factory} and ${factories.publisher} = ${distributors.publisher}
+      union
+      select ${epochs.policyHash} from ${epochs}
+      join ${distributors} on ${distributors.address} = ${epochs.distributor}
+      join ${factories} on ${factories.address} = ${distributors.factory} and ${factories.publisher} = ${epochs.publisher}
+      where ${epochs.status} <> 'cancelled' and ${epochs.dataHash} not in (select ${ledgers.dataHash} from ${ledgers})
+    )
     select distinct ${policies.body} ->> 'token' as token
-    from ${distributors}
-    join ${factories} on ${factories.address} = ${distributors.factory} and ${factories.publisher} = ${distributors.publisher}
-    join ${policies} on ${policies.hash} in (${distributors.policyHash}, ${distributors.pendingPolicy} ->> 'policyHash')
+    from ${policies} join used on used.policy = ${policies.hash}
     where ${policies.body} ->> 'mode' = 'holders-twab' and ${policies.body} ->> 'token' not in (
       select ${tokens.address} from ${tokens} where ${tokens.status} = 'over_capacity'
     )
@@ -43,8 +54,8 @@ export async function followedTokens(db: Db): Promise<Address[]> {
 export async function neededFrom(db: Db, client: PublicClient, token: Address, safe: BlockTime): Promise<bigint> {
   const { rows } = await db.execute<{ time: string | null; block: string | null }>(sql`
     with served as (
-      select ${distributors.address} as address, ${distributors.nextPeriodStart} as next_start,
-        ${distributors.policyHash} as policy, ${distributors.pendingPolicy} ->> 'policyHash' as next_policy
+      select ${distributors.nextPeriodStart} as next_start, ${distributors.policyHash} as policy,
+        ${distributors.pendingPolicy} ->> 'policyHash' as next_policy
       from ${distributors}
       join ${factories} on ${factories.address} = ${distributors.factory} and ${factories.publisher} = ${distributors.publisher}
     )
@@ -53,12 +64,12 @@ export async function neededFrom(db: Db, client: PublicClient, token: Address, s
         join ${policies} on ${policies.hash} in (policy, next_policy)
         where ${policies.body} ->> 'token' = ${token})::text as time,
       (select min(${epochs.startBlock}) from ${epochs}
-        join served on served.address = ${epochs.distributor}
+        join ${distributors} on ${distributors.address} = ${epochs.distributor}
+        join ${factories} on ${factories.address} = ${distributors.factory} and ${factories.publisher} = ${epochs.publisher}
         join ${policies} on ${policies.hash} = ${epochs.policyHash}
-        left join ${ledgers} on ${ledgers.dataHash} = ${epochs.dataHash}
         where ${policies.body} ->> 'token' = ${token} and ${epochs.status} <> 'cancelled'
           and (${epochs.status} = 'proposed' or ${epochs.claimableAt} > ${safe.timestamp}
-            or ${ledgers.dataHash} is null))::text as block`);
+            or ${epochs.dataHash} not in (select ${ledgers.dataHash} from ${ledgers})))::text as block`);
   const [row] = rows;
   const time = row?.time === undefined || row.time === null ? safe.timestamp : BigInt(row.time);
   const byTime = time >= safe.timestamp ? safe.number : await firstBlockAtOrAfter(client, time);

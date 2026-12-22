@@ -45,6 +45,8 @@ export type LaunchStepDetail = {
   endsAt?: number;
   [key: string]: unknown;
 };
+/** The role in which somebody cancelled an epoch. Strangers can do that once it is stale. */
+export type CancelledAs = "issuer" | "publisher" | "attester" | "anyone";
 export type ReviewCheck = { id: string; passed: boolean; detail: string };
 
 // -------------------------------------------------------------------- chain
@@ -123,6 +125,8 @@ export const splitters = pgTable("splitters", {
 export const epochs = pgTable("epochs", {
   distributor: address().notNull(),
   id: integer().notNull(),
+  /** The operator that proposed it. The distributor may have another one by now. */
+  publisher: address().notNull(),
   status: text({ enum: ["proposed", "review", "cancelled", "closed"] }).notNull(),
   root: hash().notNull(),
   dataHash: hash().notNull(),
@@ -145,6 +149,7 @@ export const epochs = pgTable("epochs", {
   attestTx: hash(),
   cancelTx: hash(),
   cancelledBy: address(),
+  cancelledAs: text().$type<CancelledAs>(),
   cancelledAt: int64(),
   closeTx: hash(),
 }, (table) => [primaryKey({ columns: [table.distributor, table.id] })]);

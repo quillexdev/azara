@@ -2,7 +2,7 @@
 // events of a distributor again gives the same rows, which is how a reorganisation is
 // repaired.
 import { chunk } from "@azara/db";
-import type { Tx } from "@azara/db";
+import type { CancelledAs, Tx } from "@azara/db";
 import { chainEvents, claims, distributors, epochs, factories, fundings, sourceChecks, splitters } from "@azara/db/schema";
 import { distributorAbi, factoryAbi, splitterAbi } from "@azara/protocol/abi";
 import type { Address, Hex } from "@azara/protocol";
@@ -214,10 +214,12 @@ async function applyDistributorEvent(tx: Tx, event: ChainEvent, collected: Colle
       if (proposal === undefined) throw new Error(`EpochContext came without EpochProposed for ${key}`);
       collected.proposals.delete(key);
       const { periodStart, periodEnd, startBlock, endBlock, policyHash, dataURI } = args;
+      const { publisher } = await rolesOf(tx, distributor);
       await tx.insert(epochs).values({
         ...proposal,
         distributor,
         id: Number(args.epochId),
+        publisher,
         status: "proposed",
         policyHash,
         dataUri: dataURI,
@@ -239,8 +241,9 @@ async function applyDistributorEvent(tx: Tx, event: ChainEvent, collected: Colle
       break;
     }
     case "EpochCancelled": {
+      const by = lower(args.by);
       const { periodStart } = await changeEpoch(args.epochId, {
-        status: "cancelled", cancelTx: txHash, cancelledBy: lower(args.by), cancelledAt: blockTime,
+        status: "cancelled", cancelTx: txHash, cancelledBy: by, cancelledAs: roleOf(by, await rolesOf(tx, distributor)), cancelledAt: blockTime,
       });
       // The period opens again and gets a new epoch.
       await change({ nextPeriodStart: periodStart });
@@ -259,6 +262,22 @@ async function applyDistributorEvent(tx: Tx, event: ChainEvent, collected: Colle
     case "ForeignAssetRescued":
       break; // says nothing about payouts
   }
+}
+
+type Roles = { owner: Address; publisher: Address; attester: Address };
+
+/** Who plays which part at this point of the history. Events come in chain order, so the row says it. */
+async function rolesOf(tx: Tx, distributor: Address): Promise<Roles> {
+  const { owner, publisher, attester } = distributors;
+  const [roles] = await tx.select({ owner, publisher, attester }).from(distributors).where(eq(distributors.address, distributor));
+  if (roles === undefined) throw new Error(`an event names the unknown distributor ${distributor}`);
+  return roles;
+}
+
+function roleOf(account: Address, { owner, publisher, attester }: Roles): CancelledAs {
+  if (account === owner) return "issuer"; // also when issuers run their own operators
+  if (account === publisher) return "publisher";
+  return account === attester ? "attester" : "anyone";
 }
 
 async function storeClaims(tx: Tx, rows: readonly ClaimRow[]): Promise<void> {

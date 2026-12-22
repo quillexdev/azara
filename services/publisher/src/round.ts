@@ -1,0 +1,33 @@
+// The order in which the publisher does its work. Everything it sends goes through one
+// outbox, one transaction after the other.
+import { blockTime } from "@azara/chain/blocks";
+import { publishRound } from "./submit.ts";
+import type { Publisher } from "./submit.ts";
+import { checkProposals, closeEnded, releaseSplitters } from "./upkeep.ts";
+import type { Strangers } from "./upkeep.ts";
+
+/**
+ * Returns the work of one round. Two rounds must never run at the same time, because both
+ * would take the same nonce. A splitter is emptied at most once every `slotSeconds`.
+ */
+export function createRound(
+  context: Publisher,
+  { slotSeconds }: { slotSeconds: bigint },
+): (signal: AbortSignal) => Promise<{ served: number } | null> {
+  const { client, outbox } = context;
+  const strangers: Strangers = new Map();
+  let lastSlot: bigint | null = null;
+  return async (signal) => {
+    const latest = await blockTime(client, "latest");
+    await closeEnded(context, latest.timestamp);
+    await checkProposals(context, strangers, latest, signal);
+    const slot = latest.timestamp / slotSeconds;
+    if (slot !== lastSlot) {
+      await releaseSplitters(context, slot);
+      lastSlot = slot;
+    }
+    // Money from a splitter has to arrive before the next epoch counts what there is.
+    if (!(await outbox.pump(signal))) return null;
+    return { served: await publishRound(context, signal) };
+  };
+}

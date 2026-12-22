@@ -1,6 +1,6 @@
 // Settings that every service reads the same way from its variables. See docs/11 section 7.
 import { isAddress, isDecimal, parseAmount, ZERO_ADDRESS } from "@azara/protocol";
-import type { Address } from "@azara/protocol";
+import type { Address, Hex } from "@azara/protocol";
 import { z } from "zod";
 import type { SafeMode } from "./blocks.ts";
 
@@ -60,6 +60,14 @@ export const urlList = z
   .string()
   .transform((value) => value.split(",").map((url) => url.trim()).filter((url) => url !== ""))
   .pipe(z.array(z.url()).min(1));
+
+/** The message never repeats the value, and neither does any log. */
+export const privateKey = z
+  .string()
+  .regex(/^0x[0-9a-fA-F]{64}$/, "must be a private key with 64 hexadecimal digits")
+  .transform((value) => value as Hex);
+
+export const weiAmount = z.string().refine(isDecimal, "must be an amount in wei").transform(BigInt);
 
 export const chainVariables = {
   APP_ENV: z.enum(["rehearsal", "staging", "production"]),

@@ -108,14 +108,18 @@ export class Outbox {
     return this.#options.store.find(purpose);
   }
 
-  /** Works through everything that is waiting, one transaction at a time. */
-  async pump(signal?: AbortSignal): Promise<void> {
+  /**
+   * Works through everything that is waiting, one transaction at a time. Returns false while
+   * one that was sent has no receipt yet, because nothing else can go out before that one.
+   */
+  async pump(signal?: AbortSignal): Promise<boolean> {
     for (const tx of await this.#options.store.open(this.sender)) {
       signal?.throwIfAborted();
       const sent = tx.status === "sent" ? tx : await this.#send(tx);
       // The next transaction needs the next nonce, so an unsettled one blocks the rest.
-      if (sent !== null && !(await this.#settle(sent, signal))) return;
+      if (sent !== null && !(await this.#settle(sent, signal))) return false;
     }
+    return true;
   }
 
   /** Signs, stores and sends. Returns null when the transaction would fail or cost too much. */

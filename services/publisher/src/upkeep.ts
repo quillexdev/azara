@@ -1,0 +1,156 @@
+// What keeps distributors going besides new epochs: closing old ones, moving the revenue
+// that waits in splitters, and building ledgers again that the database has lost.
+import type { BlockTime } from "@azara/chain/blocks";
+import { maxPoolOf } from "@azara/chain/config";
+import { reconcileLedger } from "@azara/chain/reconcile";
+import { createTransferStore, reachesBackTo } from "@azara/db";
+import { distributors, epochs, payouts, splitters } from "@azara/db/schema";
+import { AzaraError, ZERO_ADDRESS } from "@azara/protocol";
+import type { Address } from "@azara/protocol";
+import { distributorAbi, splitterAbi } from "@azara/protocol/abi";
+import { and, asc, eq, lte, notExists, sql } from "drizzle-orm";
+import { encodeFunctionData } from "viem";
+import { computeOrder } from "./build.ts";
+import type { BuiltEpoch } from "./build.ts";
+import { packLedger, readPolicy, saveJob, servedBy, storeLedger } from "./jobs.ts";
+import type { EpochOrder } from "./plan.ts";
+import { cancelEpoch } from "./submit.ts";
+import type { Publisher } from "./submit.ts";
+
+const HOUR = 3_600_000;
+const CLOSED_PER_ROUND = 20;
+/** More than a release has ever used, with room for the cost of its data. */
+const RELEASE_GAS = 200_000n;
+/** Splitters are emptied when they hold at least this many times what that costs. */
+const WORTH = 10n;
+
+const servedByUs = ({ outbox, config }: Publisher) => servedBy(outbox.sender, config.assets.map(({ address }) => address));
+
+/** Ends epochs whose claim window is over. What nobody claimed pays for a later epoch. */
+export async function closeEnded(context: Publisher, now: bigint): Promise<void> {
+  const { db, outbox } = context;
+  const ended = await db
+    .select({ distributor: epochs.distributor, id: epochs.id })
+    .from(epochs)
+    .innerJoin(distributors, eq(distributors.address, epochs.distributor))
+    .where(and(servedByUs(context), eq(epochs.status, "review"), lte(epochs.expiresAt, now)))
+    .orderBy(asc(epochs.expiresAt))
+    .limit(CLOSED_PER_ROUND);
+  for (const { distributor, id } of ended) {
+    const data = encodeFunctionData({ abi: distributorAbi, functionName: "close", args: [BigInt(id)] });
+    await outbox.enqueue({ purpose: `close:${distributor}:${id}`, to: distributor, data });
+  }
+}
+
+/** Sends the revenue in splitters on, when it is worth the gas. `slot` allows one release per splitter and slot. */
+export async function releaseSplitters(context: Publisher, slot: bigint): Promise<void> {
+  const { db, client, config, outbox } = context;
+  const rows = await db
+    .select({ address: splitters.address, asset: distributors.asset })
+    .from(splitters)
+    .innerJoin(distributors, eq(distributors.address, splitters.distributor))
+    .where(servedByUs(context))
+    .orderBy(asc(splitters.address));
+  if (rows.length === 0) return;
+  const pending = await client.multicall({
+    contracts: rows.map(({ address }) => ({ abi: splitterAbi, address, functionName: "pending" }) as const),
+  });
+  const cost = RELEASE_GAS * (await client.getGasPrice());
+  for (const [i, { address, asset }] of rows.entries()) {
+    const waiting = pending[i]?.result ?? 0n;
+    if (waiting === 0n || inEther(context, asset, waiting) < WORTH * cost) continue;
+    const data = encodeFunctionData({ abi: splitterAbi, functionName: "release" });
+    await outbox.enqueue({ purpose: `release:${address}:${slot}`, to: address, data });
+  }
+}
+
+/** A rough value in wei. The limits per epoch stand for the same value in every asset. */
+function inEther({ config }: Publisher, asset: Address, amount: bigint): bigint {
+  const [ether, same] = [maxPoolOf(config, ZERO_ADDRESS), maxPoolOf(config, asset)];
+  return ether === 0n || same === 0n ? amount : (amount * ether) / same;
+}
+
+type EpochRow = typeof epochs.$inferSelect;
+
+/** When to look again at epochs that Azara has no payouts for, by name. */
+export type Strangers = Map<string, number>;
+
+/**
+ * Looks at epochs that our key proposed and that Azara has no payouts for. After a loss of
+ * data they are built again from the chain. One that can't be reproduced is not ours, which
+ * means that somebody else has the key.
+ */
+export async function checkProposals(context: Publisher, strangers: Strangers, now: BlockTime, signal: AbortSignal): Promise<void> {
+  const { db, log } = context;
+  const known = db
+    .select({ one: sql`1` })
+    .from(payouts)
+    .where(and(eq(payouts.distributor, epochs.distributor), eq(payouts.epochId, epochs.id), eq(payouts.dataHash, epochs.dataHash)));
+  const unknown = await db
+    .select()
+    .from(epochs)
+    .where(and(eq(epochs.publisher, context.outbox.sender), notExists(known)))
+    .orderBy(asc(epochs.proposedBlock));
+  for (const epoch of unknown) {
+    signal.throwIfAborted();
+    const name = `${epoch.distributor}:${epoch.id}:${epoch.dataHash}`;
+    if ((strangers.get(name) ?? 0) > Date.now()) continue;
+    try {
+      const again = await recover(context, epoch, now);
+      if (again === null) strangers.delete(name);
+      else strangers.set(name, Date.now() + again);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      log.warn({ err: error, distributor: epoch.distributor, epochId: epoch.id }, "could not build an epoch again");
+      strangers.set(name, Date.now() + HOUR / 6);
+    }
+  }
+}
+
+/** Returns after how many milliseconds to look again, or null when the ledger is back. */
+async function recover(context: Publisher, epoch: EpochRow, now: BlockTime): Promise<number | null> {
+  const { db, client, config, log } = context;
+  const { distributor, policyHash, periodStart, periodEnd, startBlock, endBlock, pool, dataHash } = epoch;
+  const policy = await readPolicy(db, policyHash);
+  if (policy === null) return HOUR;
+  const order: EpochOrder = { distributor, epochId: BigInt(epoch.id), policy, policyHash, periodStart, periodEnd, pool };
+  const store = createTransferStore(db);
+  if (policy.mode === "holders-twab" && !(await reachesBackTo(db, policy.token, startBlock))) {
+    if (epoch.status === "cancelled") return Infinity;
+    await store.forget(policy.token);
+    return HOUR / 12;
+  }
+  let built: BuiltEpoch;
+  try {
+    built = await computeOrder({ store, chainId: config.chainId }, order, { startBlock, endBlock });
+  } catch (error) {
+    if (error instanceof AzaraError && error.code === "BLOCK_NOT_FOUND") return 0; // the indexer is still reading
+    throw error;
+  }
+
+  if (built.result.dataHash === dataHash) {
+    const packed = await packLedger(built);
+    const isDone = epoch.status === "closed" || (epoch.claimableAt !== null && epoch.claimableAt <= now.timestamp);
+    await db.transaction(async (tx) => {
+      await storeLedger(tx, { distributor, epochId: epoch.id }, packed, built);
+      if (epoch.status === "cancelled") return;
+      await saveJob(tx, { distributor, periodStart }, { state: isDone ? "done" : "proposed", epochId: epoch.id, periodEnd, dataHash });
+    });
+    log.info({ distributor, epochId: epoch.id }, "built a lost ledger again");
+    return null;
+  }
+  if (epoch.status === "cancelled") return Infinity;
+  // Before anybody is blamed, make sure that our own copy of the transfers is right.
+  if (policy.mode === "holders-twab" && built.input.mode === "holders-twab") {
+    const { ok } = await reconcileLedger(client, built.input, dataHash);
+    if (!ok) {
+      await store.forget(policy.token);
+      return HOUR / 12;
+    }
+  }
+  context.alert("UNEXPECTED_PROPOSAL", `epoch ${epoch.id} of ${distributor} was proposed with our key, but not by us`, {
+    distributor, epochId: epoch.id, txHash: epoch.proposeTx,
+  });
+  if (epoch.status === "proposed" || (epoch.claimableAt ?? 0n) > now.timestamp) await cancelEpoch(context, distributor, order.epochId);
+  return Infinity;
+}

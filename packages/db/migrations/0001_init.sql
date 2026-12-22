@@ -85,6 +85,7 @@ create index on splitters (distributor);
 create table epochs (
   distributor text not null references distributors deferrable initially deferred,
   id integer not null,
+  publisher text not null,                      -- the operator that proposed it
   status text not null check (status in ('proposed', 'review', 'cancelled', 'closed')),
   root text not null,
   data_hash text not null,
@@ -107,6 +108,7 @@ create table epochs (
   attest_tx text,
   cancel_tx text,
   cancelled_by text,
+  cancelled_as text check (cancelled_as in ('issuer', 'publisher', 'attester', 'anyone')),
   cancelled_at bigint,
   close_tx text,
   primary key (distributor, id)

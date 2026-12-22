@@ -1,6 +1,6 @@
 import type { OutboxStore, OutboxTx } from "@azara/chain/tx";
 import { and, asc, eq, inArray, max, sql } from "drizzle-orm";
-import type { Db } from "./client.ts";
+import type { Db, Tx } from "./client.ts";
 import { outboxTxs } from "./schema.ts";
 
 type Row = typeof outboxTxs.$inferSelect;
@@ -10,8 +10,11 @@ function toOutboxTx(row: Row): OutboxTx {
   return { id, purpose, to, data, value, status, nonce, hash, raw, sentAt, error };
 }
 
-/** Keeps transactions in the schema that `db` looks in first. */
-export function createOutboxStore(db: Db): OutboxStore {
+/**
+ * Keeps transactions in the schema that `db` looks in first. Given a database transaction,
+ * it stores an intent together with whatever else that one writes, or not at all.
+ */
+export function createOutboxStore(db: Db | Tx): OutboxStore {
   const change = async (id: bigint, values: Partial<Row>) => {
     await db.update(outboxTxs).set({ ...values, updatedAt: sql`now()` }).where(eq(outboxTxs.id, id));
   };

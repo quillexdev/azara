@@ -48,10 +48,12 @@ export function createTransferStore(db: Db): TransferStore {
           token, blockNumber: block, logIndex, fromAddress: from, toAddress: to, amount,
         }));
         for (const part of chunk(rows)) await tx.insert(tokenTransfers).values(part).onConflictDoNothing();
-        await tx
+        const { rowCount } = await tx
           .update(chainCursors)
           .set({ nextBlock: next, updatedAt: sql`now()` })
           .where(eq(chainCursors.stream, tokenStream(token)));
+        // Another process may have forgotten the token to have it read again from the start.
+        if (rowCount !== 1) throw new Error(`${token} was forgotten while its transfers were read`);
       });
     },
 

@@ -2,9 +2,11 @@
 import type { TransferStore } from "@azara/chain/balances";
 import type { BlockTime } from "@azara/chain/blocks";
 import { compactTransfers } from "@azara/chain/transfers";
+import { tokenStream } from "@azara/db";
 import type { Db } from "@azara/db";
-import { distributors, epochs, opsRuns, policies } from "@azara/db/schema";
-import { sql } from "drizzle-orm";
+import { chainCursors, distributors, epochs, opsRuns, policies } from "@azara/db/schema";
+import type { Address } from "@azara/protocol";
+import { like, sql } from "drizzle-orm";
 import type { PublicClient } from "viem";
 import { followedTokens, giveUpOn, neededFrom } from "../token.ts";
 
@@ -24,7 +26,16 @@ export async function prune(
     )
     and ${policies.hash} not in (select ${epochs.policyHash} from ${epochs})`);
   await db.delete(opsRuns).where(sql`${opsRuns.startedAt} < now() - interval '90 days'`);
-  for (const token of await followedTokens(db)) {
+  const followed = await followedTokens(db);
+  const streams = await db
+    .select({ stream: chainCursors.stream })
+    .from(chainCursors)
+    .where(like(chainCursors.stream, tokenStream("0x%")));
+  for (const { stream } of streams) {
+    const token = stream.slice(tokenStream("0x").length - 2) as Address;
+    if (!followed.includes(token)) await store.forget(token);
+  }
+  for (const token of followed) {
     const next = await store.nextBlock(token);
     if (next === null) continue;
     const needed = await neededFrom(db, client, token, safe);
