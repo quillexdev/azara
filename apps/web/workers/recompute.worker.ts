@@ -1,10 +1,11 @@
 // Runs the engine away from the page, which keeps responding meanwhile. Pages use it through
 // lib/recompute.ts.
-import { AzaraError, computeEpoch } from "@azara/protocol";
-import type { EpochResult, Progress } from "@azara/protocol";
+import { AzaraError, computeEpoch, hashLedger } from "@azara/protocol";
+import type { EpochResult, Hex, Progress } from "@azara/protocol";
 import type { ErrorCode } from "@azara/protocol/errors";
 
-export type WorkerMessage = { progress: Progress } | { result: EpochResult } | { refused: ErrorCode };
+/** The hash always comes first, also for a file that the engine then refuses. */
+export type WorkerMessage = { hash: Hex } | { progress: Progress } | { result: EpochResult } | { refused: ErrorCode };
 
 const post = (message: WorkerMessage) => {
   self.postMessage(message);
@@ -12,6 +13,7 @@ const post = (message: WorkerMessage) => {
 
 self.onmessage = ({ data }: MessageEvent<Uint8Array>) => {
   try {
+    post({ hash: hashLedger(data) });
     const result = computeEpoch(data, (progress) => {
       post({ progress });
     });

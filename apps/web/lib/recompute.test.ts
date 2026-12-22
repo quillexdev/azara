@@ -1,5 +1,5 @@
-import { computeEpoch, writeLedger } from "@azara/protocol";
-import type { Progress } from "@azara/protocol";
+import { computeEpoch, hashLedger, writeLedger } from "@azara/protocol";
+import type { Hex, Progress } from "@azara/protocol";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { recompute } from "./recompute.ts";
 
@@ -60,6 +60,18 @@ describe("recompute", () => {
     expect(result).toEqual(computeEpoch(ledger));
     expect(new Set(reports.map(({ stage }) => stage))).toEqual(new Set(["parse", "weights", "leaves", "tree"]));
     expect(LocalWorker.all.map(({ isTerminated }) => isTerminated)).toEqual([true]);
+  });
+
+  test("names the hash before anything else, also for a file that isn't a ledger", async () => {
+    const seen: (Hex | "progress")[] = [];
+    const watch = { onHash: (hash: Hex) => seen.push(hash), onProgress: () => seen.push("progress") };
+    await recompute(ledger, watch);
+    expect(seen.slice(0, 2)).toEqual([hashLedger(ledger), "progress"]);
+
+    seen.length = 0;
+    const photo = new TextEncoder().encode("a photo\n");
+    await expect(recompute(photo, watch)).rejects.toMatchObject({ code: "BAD_HEADER" });
+    expect(seen).toEqual([hashLedger(photo)]);
   });
 
   test("names the rule that a ledger breaks", async () => {
