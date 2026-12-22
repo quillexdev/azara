@@ -90,7 +90,9 @@ child.on("close", () => {
   if (isDownload && exitLine === "EXIT:0") {
     fs.mkdirSync(target, { recursive: true });
     const archive = path.join(target, "download.tar.gz");
-    fs.writeFileSync(archive, Buffer.from(lines.filter((line) => line !== exitLine).join(""), "base64"));
+    // The railway command adds remarks of its own. They contain spaces, base64 doesn't.
+    const encoded = lines.filter((line) => /^[A-Za-z0-9+/=]+$/.test(line)).join("");
+    fs.writeFileSync(archive, Buffer.from(encoded, "base64"));
     execFileSync("tar", ["-xzf", "download.tar.gz"], { cwd: target });
     fs.rmSync(archive);
     fs.rmSync(logFile, { force: true });
