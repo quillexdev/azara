@@ -9,7 +9,7 @@
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
     "pictures": "node test/pictures.mjs",
-    "check:browser": "node test/pictures.mjs --gallery --scenarios live,mismatch --out /tmp/check-browser --then 'node --input-type=module - < ../../apps/web/test/gallery/check.mjs'"
+    "check:browser": "node test/pictures.mjs --gallery --scenarios live,mismatch --then 'node --input-type=module - < ../../apps/web/test/gallery/check.mjs'"
   },
   "dependencies": {
     "@azara/protocol": "workspace:*",

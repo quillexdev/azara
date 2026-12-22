@@ -49,7 +49,8 @@ async function waitFor(url) {
 }
 
 const args = process.argv.slice(2);
-const out = resolve(take(args, "--out") ?? "/tmp/pictures");
+/** Inside of this checkout, because other checkouts may do the same at the same time. */
+const out = resolve(take(args, "--out") ?? join(WEB, ".next/pictures"));
 const scenarios = (take(args, "--scenarios") ?? "live").split(",");
 const then = take(args, "--then");
 const [hasWallet, hasGallery, isBuilt] = ["--wallet", "--gallery", "--skip-build"].map((name) => {

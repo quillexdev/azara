@@ -40,7 +40,7 @@ For a site that is already deployed, call the tool underneath:
 
 | Option | Effect |
 |---|---|
-| `--out <folder>` | Where the pictures go, in one folder per scenario |
+| `--out <folder>` | Where the pictures go, in one folder per scenario. Without it, `.next/pictures` |
 | `--scenarios live,empty` | What the API answers, see below. Without it, `live` |
 | `--wallet` | Puts a test wallet into the browser. Connect it with `--click "text=Connect wallet" --click "text=Fixture Wallet"` |
 | `--click <selector>` | Pressed before the picture, which then shows the window instead of the whole page. Can be repeated |
