@@ -32,17 +32,22 @@ export const MEASURED = {
 
 export type Action = keyof typeof MEASURED;
 
-/** One run of every suite that sends transactions, counted from the scenarios in docs/12 sections 2 and 5. */
+/**
+ * One launch on a test network. The suite `chain` creates 17 distributors and one with a splitter, has
+ * 21 epochs, and uses 53 million gas, counted on the private chain. The rest is for the suites `api` and
+ * `web`, the canary and the three distributors of the last step. Whatever has no line of its own above,
+ * such as the contracts that only a test needs, is counted as transfers of a token.
+ */
 const ACCEPTANCE: Record<Action, bigint> = {
-  createDistributor: 17n,
-  createDistributorWithSplitter: 1n,
+  createDistributor: 36n,
+  createDistributorWithSplitter: 2n,
   fund: 60n,
-  propose: 30n,
-  attest: 30n,
-  claim: 100n,
+  propose: 40n,
+  attest: 40n,
+  claim: 30n,
   close: 5n,
   release: 3n,
-  transferToken: 200n,
+  transferToken: 120n,
 };
 
 /** Production's shortest period is a day, and it is meant to serve this many distributors. */
