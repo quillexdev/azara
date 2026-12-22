@@ -340,7 +340,8 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
     /// @notice Anyone may apply roles once the delay has passed.
     function applyRoles() external {
         PendingRoles memory next = pendingRoles;
-        if (next.effectiveAt == 0) revert NothingScheduled();
+        // slither-disable-next-line incorrect-equality
+        if (next.effectiveAt == 0) revert NothingScheduled(); // zero marks that nothing is scheduled
         if (block.timestamp < next.effectiveAt) revert TooEarly();
         delete pendingRoles;
         publisher = next.publisher;
@@ -369,7 +370,9 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
         uint256 held = _held();
         emit ForeignAssetRescued(token, to, amount);
         _send(token, to, amount);
-        // Some tokens have a second address that moves the same balances.
+        // Some tokens have a second address that moves the same balances. Paying the difference back
+        // during the call would pass this check, but then nothing has been taken.
+        // slither-disable-next-line reentrancy-balance
         if (_held() < held) revert CannotRescueAsset();
     }
 
@@ -384,7 +387,8 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
     ///      doesn't switch back.
     function _applyPolicy(uint64 periodStart) private {
         PendingPolicy memory next = pendingPolicy;
-        if (next.effectiveAt == 0 || periodStart < next.effectiveAt) return;
+        // slither-disable-next-line incorrect-equality
+        if (next.effectiveAt == 0 || periodStart < next.effectiveAt) return; // zero: nothing is scheduled
         policyHash = next.policyHash;
         delete pendingPolicy;
         emit PolicyApplied(next.policyHash);
@@ -402,8 +406,8 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
     function _send(address token, address to, uint256 amount) private {
         if (token == address(0)) {
             // The Merkle proof or the owner of a foreign token decides who `to` is. Every caller is nonReentrant.
+            // forge-lint: disable-next-item(arbitrary-send-eth, reentrancy-balance)
             // slither-disable-next-line arbitrary-send-eth,low-level-calls
-            // forge-lint: disable-next-line(arbitrary-send-eth, reentrancy-balance)
             (bool ok,) = to.call{value: amount}("");
             if (!ok) revert TransferFailed();
         } else {

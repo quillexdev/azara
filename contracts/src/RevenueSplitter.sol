@@ -64,6 +64,8 @@ contract RevenueSplitter is ReentrancyGuard {
     /// @notice Anyone may call this. The distributor's share is rounded up.
     function release() external nonReentrant {
         uint256 amount = pending();
+        // Sending dust here only makes an empty release possible, which harms nobody.
+        // slither-disable-next-line incorrect-equality
         if (amount == 0) revert NothingToRelease();
         uint256 shared = Math.mulDiv(amount, shareBps, BPS, Math.Rounding.Ceil);
         owed += amount - shared;
@@ -107,7 +109,9 @@ contract RevenueSplitter is ReentrancyGuard {
         uint256 held = _held();
         emit ForeignAssetRescued(token, amount);
         _send(token, msg.sender, amount);
-        // Some tokens have a second address that moves the same balances.
+        // Some tokens have a second address that moves the same balances. Paying the difference back
+        // during the call would pass this check, but then nothing has been taken.
+        // slither-disable-next-line reentrancy-balance
         if (_held() < held) revert CannotRescueAsset();
     }
 
@@ -118,8 +122,8 @@ contract RevenueSplitter is ReentrancyGuard {
     function _send(address token, address to, uint256 amount) private {
         if (token == address(0)) {
             // `to` is the distributor or the beneficiary. Every caller is nonReentrant.
+            // forge-lint: disable-next-item(arbitrary-send-eth, reentrancy-balance)
             // slither-disable-next-line arbitrary-send-eth,low-level-calls
-            // forge-lint: disable-next-line(arbitrary-send-eth, reentrancy-balance)
             (bool ok,) = to.call{value: amount}("");
             if (!ok) revert TransferFailed();
         } else {
