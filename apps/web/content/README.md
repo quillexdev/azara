@@ -57,7 +57,8 @@ An address in full, with a copy button and a link to the block explorer. Both al
 | `<Endpoints/>` | Table of all API endpoints |
 | `<CodeBlock language="..." title="...">...</CodeBlock>` | Code that contains values of the network. Its only child is a template literal, and it always has a title |
 
-`CodeBlock` replaces these placeholders in its text. Code without them uses a normal fenced block.
+`CodeBlock` replaces these placeholders in its text. Code without them uses a normal fenced block. MDX takes two spaces
+away from every further line of a template literal, so an indented line starts with two more than it should show.
 
 | Placeholder | Value |
 |---|---|

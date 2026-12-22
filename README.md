@@ -11,7 +11,8 @@ calculation and compare it with the chain.
 ## Status
 
 This repository is still being finished. [`PROGRESS.md`](PROGRESS.md) lists what
-works, with evidence, and what comes next.
+works, with evidence, and what comes next. [`KNOWN_LIMITS.md`](KNOWN_LIMITS.md)
+says what Azara doesn't do or could not prove yet.
 
 ## How it works
 

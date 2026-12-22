@@ -52,8 +52,8 @@ If the button **Write** is gray, this explorer can't connect to a wallet. Use th
 `cast` is part of [Foundry](https://getfoundry.sh), a toolkit for contracts. Write the proof without the quotes:
 
 <CodeBlock language="sh" title="Claim with cast">{`cast send 0xDISTRIBUTOR "claim(uint256,address,uint256,bytes32[])" \\
-  1 0xYOUR_ADDRESS AMOUNT "[0xFIRST_HASH,0xSECOND_HASH]" \\
-  --rpc-url {{RPC_URL}} --interactive`}</CodeBlock>
+    1 0xYOUR_ADDRESS AMOUNT "[0xFIRST_HASH,0xSECOND_HASH]" \\
+    --rpc-url {{RPC_URL}} --interactive`}</CodeBlock>
 
 The values after the function are the number of the epoch, the address that gets the payout, the amount and the proof. With `--interactive`, cast asks for the private key of the wallet that pays the gas, so that the key doesn't end up in your command history. Cast can also use a hardware wallet.
 
