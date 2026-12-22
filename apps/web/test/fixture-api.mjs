@@ -12,7 +12,7 @@
 //   down      the API doesn't answer, the RPC does
 import { createServer } from "node:http";
 import { parseArgs } from "node:util";
-import { canonicalizePolicy, hashPolicy, parsePolicy } from "@azara/protocol";
+import { canonicalizePolicy, computeEpoch, hashPolicy, parsePolicy, writeResult } from "@azara/protocol";
 import { MAINNET_STEPS, TESTNET_STEPS } from "@azara/protocol/launch";
 import { answerRpc } from "./fixture-rpc.mjs";
 import { address, blockAt, CHAIN_ID, createWorld, ETH, FACTORY, hash, OPERATORS, preflight, USDG, WETH } from "./fixture-world.mjs";
@@ -178,6 +178,35 @@ function launchOf(scenario, now) {
   };
 }
 
+/** What a list of endpoints shows of the real document. */
+const ENDPOINTS = [
+  ["get", "/v1/config", "Site", "Settings of this environment"],
+  ["get", "/v1/stats", "Site", "Totals of all public distributors"],
+  ["get", "/v1/status", "Site", "How the system is doing"],
+  ["get", "/v1/launch", "Site", "The way to mainnet"],
+  ["get", "/v1/distributors", "Distributors", "The public directory"],
+  ["get", "/v1/distributors/{address}", "Distributors", "One distributor"],
+  ["get", "/v1/distributors/{address}/fundings", "Distributors", "Funds that came in"],
+  ["post", "/v1/distributors/{address}/profile", "Distributors", "Name a distributor"],
+  ["post", "/v1/distributors/{address}/retry", "Distributors", "Propose a stopped period again"],
+  ["get", "/v1/distributors/{address}/epochs", "Epochs", "The history of a distributor"],
+  ["get", "/v1/distributors/{address}/epochs/{id}", "Epochs", "One epoch"],
+  ["get", "/v1/distributors/{address}/epochs/{id}/payouts", "Epochs", "What an epoch pays to whom"],
+  ["get", "/v1/distributors/{address}/epochs/{id}/proof/{account}", "Epochs", "The proof for one payout"],
+  ["get", "/v1/accounts/{address}/payouts", "Accounts", "All payouts of an address"],
+  ["get", "/v1/ledgers/{dataHash}", "Files", "The ledger of an epoch"],
+  ["get", "/v1/ledgers/{dataHash}/result", "Files", "What was computed from a ledger"],
+  ["get", "/v1/policies/{hash}", "Files", "The rules behind a hash"],
+  ["post", "/v1/policies", "Files", "Hand in the rules behind a hash"],
+  ["get", "/v1/tokens/{address}/preflight", "Tokens", "Whether a token's holders can be paid"],
+];
+
+function openapi() {
+  const paths = {};
+  for (const [method, path, tag, summary] of ENDPOINTS) paths[path] = { ...paths[path], [method]: { summary, tags: [tag] } };
+  return { openapi: "3.1.0", info: { title: "Azara API", version: "1.0.0" }, paths };
+}
+
 const ADDRESS = "(0x[0-9a-f]{40})";
 const HASH = "(0x[0-9a-f]{64})";
 
@@ -216,6 +245,8 @@ function createRoutes(scenario, world) {
       return pageOf(payoutsOf(entries, account).filter((payout) => status === null || payout.status === status), query, asOf());
     }],
     ["GET", `/ledgers/${HASH}`, (_query, dataHash) => Buffer.from(ledgerOf(dataHash).ledger)],
+    ["GET", `/ledgers/${HASH}/result`, (_query, dataHash) => Buffer.from(writeResult(computeEpoch(ledgerOf(dataHash).ledger)))],
+    ["GET", "/openapi\\.json", openapi],
     ["GET", `/policies/${HASH}`, (_query, policyHash) =>
       Buffer.from(canonicalizePolicy(policies.find((policy) => hashPolicy(policy) === policyHash) ?? raise(missing("NOT_FOUND"))))],
     ["GET", `/tokens/${ADDRESS}/preflight`, (_query, token) => ({ ...preflight(token, world), ...asOf() })],

@@ -1,4 +1,7 @@
 // The logo of docs/09 section 9, drawn on a grid of 32. The files in public/ hold the same shapes.
+// A client component for the reason given in icons.tsx.
+"use client";
+
 import { cx } from "@/lib/classes.ts";
 
 /** Two leaves of unequal size on one stem: together they look like an A. */

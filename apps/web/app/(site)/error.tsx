@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
-import { ErrorState } from "@/components/ui/error-state.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { CANNOT_LOAD } from "@/lib/errors.ts";
 
 type Props = { error: Error & { digest?: string }; retry: () => void };
 
@@ -10,10 +11,14 @@ export default function PageError({ error, retry }: Props) {
   useEffect(() => {
     console.error(error);
   }, [error]);
-  const text = error.digest === undefined ? "Something went wrong." : `Something went wrong. Reference: ${error.digest}`;
   return (
-    <div className="page-width py-18">
-      <ErrorState explanation={{ text, action: "retry" }} onRetry={retry} />
+    <div className="page-width grid justify-items-start gap-6 py-18">
+      <h1 className="text-38">Something went wrong.</h1>
+      <p>{CANNOT_LOAD}</p>
+      {error.digest !== undefined && <p className="text-15 text-muted">Reference: {error.digest}</p>}
+      <Button onClick={retry} variant="secondary">
+        Try again
+      </Button>
     </div>
   );
 }

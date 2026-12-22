@@ -1,3 +1,6 @@
+// A client component for the reason given in icons.tsx.
+"use client";
+
 import { LEAF_PATH, VEINS_PATH, VIEW } from "./geometry.ts";
 import { Plate } from "./plate.tsx";
 

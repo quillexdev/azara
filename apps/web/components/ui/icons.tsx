@@ -1,5 +1,10 @@
 // Drawn on a grid of 20 with lines of 1.5, in the colour of the text around them. They only
 // repeat what a word next to them says, so assistive technology skips them.
+//
+// Every SVG belongs in a client component. The server may stream a server component in pieces, and
+// React hides a late piece of an SVG with a style attribute, which the Content-Security-Policy blocks.
+"use client";
+
 import type { ReactNode } from "react";
 import { cx } from "@/lib/classes.ts";
 

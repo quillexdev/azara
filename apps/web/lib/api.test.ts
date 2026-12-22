@@ -119,6 +119,14 @@ test("a server that stays silent is given up on", async () => {
   expect((await errorOf(api.config())).code).toBe("UNREACHABLE");
 });
 
+test("a preflight has far more time than any other call", async () => {
+  const timeout = vi.spyOn(AbortSignal, "timeout");
+  answer(() => json(page));
+  await errorOf(api.preflight(ACCOUNT));
+  await api.epochs(ACCOUNT);
+  expect(timeout.mock.calls).toEqual([[50_000], [8_000]]);
+});
+
 test("a cancelled call fails with the reason of its caller", async () => {
   answer(silence);
   const controller = new AbortController();

@@ -1,3 +1,6 @@
+// A client component for the reason given in icons.tsx.
+"use client";
+
 import { cx } from "@/lib/classes.ts";
 
 export type GlyphKind = "dashed" | "outline" | "half" | "full" | "cross";

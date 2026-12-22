@@ -75,6 +75,10 @@ export default defineConfig(
           selector: "JSXAttribute[name.name='style']",
           message: "The Content-Security-Policy blocks style attributes in the HTML of the server. Use classes, or the attributes of SVG.",
         },
+        {
+          selector: "Program:not(:has(ExpressionStatement[directive='use client'])) JSXOpeningElement[name.name='svg']",
+          message: "Draw every SVG in a client component, for the reason given in apps/web/components/ui/icons.tsx.",
+        },
       ],
     },
   },

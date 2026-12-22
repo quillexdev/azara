@@ -11,7 +11,7 @@ import {
   preflightResponse, proofResponse, statsResponse, statusResponse,
 } from "@azara/protocol/api";
 import type { PayoutStatus, ProfileRequest, RetryRequest } from "@azara/protocol/api";
-import type { z } from "zod";
+import { z } from "zod";
 import { settings } from "./config.ts";
 import { ApiError } from "./errors.ts";
 
@@ -25,16 +25,25 @@ export type CallOptions = {
 type Page = { cursor?: string | undefined; limit?: number | undefined };
 
 const policyResponse = distributorResponse.shape.policy.unwrap();
+/** What a list of all endpoints needs of the OpenAPI document. */
+const openapiResponse = z.object({
+  paths: z.record(z.string(), z.record(z.string(), z.object({ summary: z.string(), tags: z.array(z.string()) }))),
+});
+
 const TIMEOUT_MS = 8_000;
+/** The API reads a day of transfers before it answers for a new token, and says that this takes up to 45 seconds. */
+const PREFLIGHT_TIMEOUT_MS = 50_000;
 /** A ledger can be large, so what counts is that bytes keep arriving. */
 const STALL_MS = 20_000;
 
 export function createApi(baseUrl: string) {
   const root = `${baseUrl}/v1`;
 
-  async function call<T>(schema: z.ZodType<T>, path: string, options: CallOptions = {}, body?: unknown): Promise<T> {
-    const { signal, revalidate } = options;
-    const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  type Call = CallOptions & { body?: unknown; timeoutMs?: number };
+
+  async function call<T>(schema: z.ZodType<T>, path: string, options: Call = {}): Promise<T> {
+    const { signal, revalidate, body, timeoutMs = TIMEOUT_MS } = options;
+    const timeout = AbortSignal.timeout(timeoutMs);
     const init: RequestInit = {
       signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
       ...(revalidate === undefined ? {} : { next: { revalidate } }),
@@ -56,64 +65,67 @@ export function createApi(baseUrl: string) {
     return parsed.data;
   }
 
-  const get = <T>(schema: z.ZodType<T>, path: string, options?: CallOptions) => call(schema, path, options);
   const epochPath = (distributor: Address, id: number) => `/distributors/${distributor}/epochs/${id}`;
 
   return {
-    config: (options?: CallOptions) => get(configResponse, "/config", options),
-    stats: (options?: CallOptions) => get(statsResponse, "/stats", options),
-    status: (options?: CallOptions) => get(statusResponse, "/status", options),
+    config: (options?: CallOptions) => call(configResponse, "/config", options),
+    stats: (options?: CallOptions) => call(statsResponse, "/stats", options),
+    status: (options?: CallOptions) => call(statusResponse, "/status", options),
     /** Fails with NOT_FOUND in production. */
-    launch: (options?: CallOptions) => get(launchResponse, "/launch", options),
+    launch: (options?: CallOptions) => call(launchResponse, "/launch", options),
 
     distributors: (
       query: Page & { sort?: "recent" | "claimed"; asset?: Address | undefined; q?: string | undefined } = {},
       options?: CallOptions,
-    ) => get(distributorsResponse, withQuery("/distributors", query), options),
+    ) => call(distributorsResponse, withQuery("/distributors", query), options),
     distributor: (address: Address, options?: CallOptions) =>
-      get(distributorResponse, `/distributors/${address}`, options),
+      call(distributorResponse, `/distributors/${address}`, options),
     fundings: (address: Address, page: Page = {}, options?: CallOptions) =>
-      get(fundingsResponse, withQuery(`/distributors/${address}/fundings`, page), options),
+      call(fundingsResponse, withQuery(`/distributors/${address}/fundings`, page), options),
 
     epochs: (address: Address, page: Page = {}, options?: CallOptions) =>
-      get(epochsResponse, withQuery(`/distributors/${address}/epochs`, page), options),
-    epoch: (address: Address, id: number, options?: CallOptions) => get(epochResponse, epochPath(address, id), options),
+      call(epochsResponse, withQuery(`/distributors/${address}/epochs`, page), options),
+    epoch: (address: Address, id: number, options?: CallOptions) => call(epochResponse, epochPath(address, id), options),
     /** Largest payout first. `account` narrows it down to one address. */
     payouts: (
       address: Address,
       id: number,
       query: Page & { account?: Address | undefined } = {},
       options?: CallOptions,
-    ) => get(payoutsResponse, withQuery(`${epochPath(address, id)}/payouts`, query), options),
+    ) => call(payoutsResponse, withQuery(`${epochPath(address, id)}/payouts`, query), options),
     proof: (address: Address, id: number, account: Address, options?: CallOptions) =>
-      get(proofResponse, `${epochPath(address, id)}/proof/${account}`, options),
+      call(proofResponse, `${epochPath(address, id)}/proof/${account}`, options),
 
     accountPayouts: (
       account: Address,
       query: Page & { status?: PayoutStatus | undefined } = {},
       options?: CallOptions,
-    ) => get(accountPayoutsResponse, withQuery(`/accounts/${account}/payouts`, query), options),
+    ) => call(accountPayoutsResponse, withQuery(`/accounts/${account}/payouts`, query), options),
 
     /** The rules behind a hash. Nobody has to trust the server here, because the hash is checked. */
     policy: async (hash: Hex, options?: CallOptions): Promise<Policy> => {
-      const policy = await get(policyResponse, `/policies/${hash}`, options);
+      const policy = await call(policyResponse, `/policies/${hash}`, options);
       if (hashPolicy(policy) !== hash) throw new ApiError("BAD_ANSWER", `the policy doesn't match ${hash}`);
       return policy;
     },
-    /** Can take a few seconds the first time, because the server reads the token's history. */
+    /** Can take up to 45 seconds for a token that nobody has asked about, so a page has to say that it is working. */
     preflight: (token: Address, options?: CallOptions) =>
-      get(preflightResponse, `/tokens/${token}/preflight`, options),
+      call(preflightResponse, `/tokens/${token}/preflight`, { ...options, timeoutMs: PREFLIGHT_TIMEOUT_MS }),
 
-    /** Where a person can download the ledger. */
+    /** The addresses are for people who want to download the file. */
     ledgerUrl: (dataHash: Hex) => `${root}/ledgers/${dataHash}`,
     ledger: (dataHash: Hex, options?: DownloadOptions) => download(`${root}/ledgers/${dataHash}`, options),
+    resultUrl: (dataHash: Hex) => `${root}/ledgers/${dataHash}/result`,
+    result: (dataHash: Hex, options?: DownloadOptions) => download(`${root}/ledgers/${dataHash}/result`, options),
+    openapiUrl: `${root}/openapi.json`,
+    openapi: (options?: CallOptions) => call(openapiResponse, "/openapi.json", options),
 
     createPolicy: (policy: Policy, options?: CallOptions) =>
-      call(policyCreatedResponse, "/policies", options, policy),
+      call(policyCreatedResponse, "/policies", { ...options, body: policy }),
     saveProfile: (distributor: Address, profile: ProfileRequest, options?: CallOptions) =>
-      call(acceptedResponse, `/distributors/${distributor}/profile`, options, profile),
+      call(acceptedResponse, `/distributors/${distributor}/profile`, { ...options, body: profile }),
     retryEpoch: (distributor: Address, request: RetryRequest, options?: CallOptions) =>
-      call(acceptedResponse, `/distributors/${distributor}/retry`, options, request),
+      call(acceptedResponse, `/distributors/${distributor}/retry`, { ...options, body: request }),
   };
 }
 
@@ -164,7 +176,7 @@ async function download(url: string, { signal, onProgress }: DownloadOptions = {
     const response = await fetch(url, {
       signal: signal === undefined ? stalled.signal : AbortSignal.any([signal, stalled.signal]),
     });
-    if (!response.ok) throw readError(response, await response.text(), "/ledgers");
+    if (!response.ok) throw readError(response, await response.text(), url);
     const chunks: Uint8Array[] = [];
     let received = 0;
     const reader = response.body?.getReader();
@@ -179,7 +191,7 @@ async function download(url: string, { signal, onProgress }: DownloadOptions = {
   } catch (error) {
     signal?.throwIfAborted();
     if (error instanceof ApiError) throw error;
-    throw new ApiError("UNREACHABLE", "the ledger didn't arrive", {}, { cause: error });
+    throw new ApiError("UNREACHABLE", `${url} didn't arrive`, {}, { cause: error });
   } finally {
     clearTimeout(timer);
   }

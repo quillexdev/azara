@@ -1,5 +1,5 @@
 import "./settings.ts";
-import { computeEpoch, hashLeaf, verifyProof } from "@azara/protocol";
+import { computeEpoch, hashLeaf, verifyProof, writeResult } from "@azara/protocol";
 import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
 import { epochStatusSchema, payoutStatusSchema, preflightReasonSchema } from "@azara/protocol/api";
 import type { DistributorResponse, EpochResponse } from "@azara/protocol/api";
@@ -77,6 +77,7 @@ describe("the live scenario", () => {
       expect(result.root).toBe(epoch.root);
       expect(result.dataHash).toBe(epoch.dataHash);
       expect(result.total.toString()).toBe(epoch.total);
+      expect(await api.result(epoch.dataHash)).toEqual(writeResult(result));
       const [largest] = (await api.payouts(epoch.distributor, epoch.id, { limit: 1 })).items;
       const { account, amount, proof } = await api.proof(epoch.distributor, epoch.id, largest?.account ?? VISITOR);
       const leaf = hashLeaf({
@@ -110,6 +111,17 @@ describe("the live scenario", () => {
     expect((await api.preflight(good)).eligible).toBe(true);
     for (const reason of preflightReasonSchema.options) {
       expect(await api.preflight(UNUSABLE_TOKENS[reason])).toMatchObject({ eligible: false, reasons: [reason] });
+    }
+  });
+
+  test("lists its endpoints", async () => {
+    const { paths } = await api.openapi();
+    expect(paths["/v1/config"]?.["get"]?.tags).toEqual(["Site"]);
+    // Each one answers here too, if only to say that this address doesn't exist.
+    for (const path of Object.keys(paths)) {
+      const url = fixture.url + path.replace("{id}", "1").replace(/\{(hash|dataHash)\}/, `0x${"0".repeat(64)}`).replace(/\{\w+\}/g, VISITOR);
+      const body = (await (await fetch(url)).json()) as { error?: { code: string } };
+      expect([path, body.error?.code]).not.toEqual([path, "NOT_FOUND"]);
     }
   });
 
