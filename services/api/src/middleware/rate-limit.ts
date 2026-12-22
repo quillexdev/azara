@@ -1,8 +1,8 @@
 // Counts the requests of every client in memory. With two replicas each one counts for itself.
 import { isIP } from "node:net";
-import { AzaraError } from "@azara/protocol";
 import type { Context, MiddlewareHandler } from "hono";
 import type { AppEnv } from "../context.ts";
+import { RateLimited } from "../errors.ts";
 
 const WINDOW_MS = 60_000;
 const READS = 120;
@@ -14,11 +14,10 @@ export function limitRate(): MiddlewareHandler<AppEnv> {
   const read = createLimiter(READS);
   const write = createLimiter(WRITES);
   return async (c, next) => {
-    const wait = (c.req.method === "POST" ? write : read)(clientOf(c));
-    if (wait > 0) {
-      c.header("Retry-After", String(wait));
-      throw new AzaraError("RATE_LIMITED");
-    }
+    const client = clientOf(c);
+    c.set("visitor", client);
+    const wait = (c.req.method === "POST" ? write : read)(client);
+    if (wait > 0) throw new RateLimited(wait);
     await next();
   };
 }

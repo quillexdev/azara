@@ -8,7 +8,7 @@ import { HTTPException } from "hono/http-exception";
 import packageJson from "../package.json" with { type: "json" };
 import { CACHE } from "./caching.ts";
 import type { ApiContext, App, AppEnv } from "./context.ts";
-import { explain, listProblems, MAX_BODY_KB } from "./errors.ts";
+import { explain, listProblems, MAX_BODY_KB, RateLimited } from "./errors.ts";
 import { crossOrigin, securityHeaders } from "./middleware/headers.ts";
 import { logRequests } from "./middleware/log.ts";
 import { limitRate } from "./middleware/rate-limit.ts";
@@ -54,6 +54,7 @@ export function createApp(context: ApiContext): App {
     const requestId = c.get("requestId");
     if (status === 503) log.warn({ err: error, requestId }, "something that a request needs does not answer");
     else if (status >= 500) log.error({ err: error, requestId }, "a request failed");
+    if (error instanceof RateLimited) c.header("Retry-After", String(error.seconds));
     const body: ErrorResponse = { error: { ...explained, requestId } };
     return c.json(body, status, { "Cache-Control": CACHE.never });
   };

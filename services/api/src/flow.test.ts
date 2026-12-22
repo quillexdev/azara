@@ -58,7 +58,7 @@ describe("a cache", () => {
 
 describe("a queue", () => {
   it("runs a few tasks at a time, lets some wait and turns the rest away", async () => {
-    const inTurn = createQueue(2, 3);
+    const inTurn = createQueue({ parallel: 2, longest: 3, each: 9 });
     let running = 0;
     let most = 0;
     const task = async () => {
@@ -67,16 +67,28 @@ describe("a queue", () => {
       await sleep(10);
       running -= 1;
     };
-    const results = await Promise.allSettled(Array.from({ length: 7 }, () => inTurn(task)));
+    const results = await Promise.allSettled(Array.from({ length: 7 }, () => inTurn("a", task)));
     expect(results.map(({ status }) => status)).toEqual([...Array<string>(5).fill("fulfilled"), "rejected", "rejected"]);
     expect(results[6]).toMatchObject({ reason: { code: "UPSTREAM_UNAVAILABLE" } });
     expect(most).toBe(2);
-    expect(await inTurn(() => Promise.resolve("again"))).toBe("again");
+    expect(await inTurn("a", () => Promise.resolve("again"))).toBe("again");
+  });
+
+  it("has a place for everybody else when somebody wants all of them", async () => {
+    const inTurn = createQueue({ parallel: 1, longest: 9, each: 2 });
+    const task = () => sleep(10, "done");
+    const greedy = Array.from({ length: 5 }, () => inTurn("a", task));
+    const results = await Promise.allSettled([...greedy, inTurn("b", task), inTurn("b", down)]);
+    const refused = { status: "rejected", reason: { code: "RATE_LIMITED", seconds: 30 } };
+    const done = { status: "fulfilled", value: "done" };
+    expect(results).toMatchObject([done, done, refused, refused, refused, done, { reason: { message: "the RPC is down" } }]);
+    // Every task has given its place back, however it ended.
+    for (const visitor of ["a", "b"]) expect(await Promise.all([inTurn(visitor, task), inTurn(visitor, task)])).toEqual(["done", "done"]);
   });
 
   it("goes on after a task that failed", async () => {
-    const inTurn = createQueue(1, 5);
-    const results = await Promise.allSettled([inTurn(down), inTurn(down), inTurn(() => Promise.resolve(3))]);
+    const inTurn = createQueue({ parallel: 1, longest: 5, each: 5 });
+    const results = await Promise.allSettled([inTurn("a", down), inTurn("a", down), inTurn("a", () => Promise.resolve(3))]);
     expect(results.map(({ status }) => status)).toEqual(["rejected", "rejected", "fulfilled"]);
   });
 });

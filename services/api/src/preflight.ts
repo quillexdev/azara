@@ -41,8 +41,7 @@ const BURN_ADDRESSES: readonly Address[] = [
 const MINUTE_MS = 60_000;
 const ANSWER_WITHIN_MS = 45_000;
 const WORK_AT_MOST_MS = 3 * MINUTE_MS;
-const AT_ONCE = 2;
-const LONGEST_LINE = 20;
+const LINE = { parallel: 2, longest: 20, each: 3 };
 const CACHED_TOKENS = 1_000;
 
 const QUESTIONS = ["token0", "token1", "name"] as const;
@@ -71,15 +70,16 @@ export type Measured = {
   at: BlockTime;
 };
 
+/** `visitor` is who asks. Nobody can have more than a few tokens checked at the same time. */
 export type Preflight = {
   /** What decides whether a policy may name the token. */
-  measure(token: Address): Promise<Measured>;
+  measure(token: Address, visitor: string): Promise<Measured>;
   /** Also finds contracts that hold the token, and compares its balances with its transfers. */
-  inspect(token: Address): Promise<Measured & Contracts>;
+  inspect(token: Address, visitor: string): Promise<Measured & Contracts>;
 };
 
 export function createPreflight({ config, db, strangers: client, explorer, log }: ApiContext): Preflight {
-  const inTurn = createQueue(AT_ONCE, LONGEST_LINE);
+  const inTurn = createQueue(LINE);
   const dayStarts = createCache<bigint>({ size: 1, keepMs: () => 5 * MINUTE_MS });
   const measured = createCache<Measured>({
     size: CACHED_TOKENS,
@@ -87,9 +87,9 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
   });
   const held = createCache<Contracts | null>({ size: CACHED_TOKENS, keepMs: () => 10 * MINUTE_MS });
 
-  async function measure(token: Address): Promise<Measured> {
+  async function measure(token: Address, visitor: string): Promise<Measured> {
     const [known] = await db.select({ status: tokens.status }).from(tokens).where(eq(tokens.address, token));
-    const result = await fromChain(measured(token, () => inTurn(() => look(token))), ANSWER_WITHIN_MS);
+    const result = await fromChain(measured(token, () => inTurn(visitor, () => look(token))), ANSWER_WITHIN_MS);
     // What the indexer and the publisher learned from the whole history counts for more than one day.
     if (known?.status === "unreliable") return refuse(result, "BALANCES_DONT_RECONCILE");
     if (known?.status === "over_capacity") return refuse(result, "CAPACITY");
@@ -98,11 +98,11 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
 
   return {
     measure,
-    async inspect(token) {
+    async inspect(token, visitor) {
       const startedAt = Date.now();
-      const result = await measure(token);
+      const result = await measure(token, visitor);
       if (result.reasons.length > 0) return { ...result, ...NO_CONTRACTS };
-      const work = held(token, () => inTurn(() => findContracts(token, result)));
+      const work = held(token, () => inTurn(visitor, () => findContracts(token, result)));
       const found = await fromChain(work, Math.max(startedAt + ANSWER_WITHIN_MS - Date.now(), 1));
       return found === null ? { ...refuse(result, "BALANCES_DONT_RECONCILE"), ...NO_CONTRACTS } : { ...result, ...found };
     },

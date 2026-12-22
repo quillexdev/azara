@@ -1,10 +1,12 @@
 // Keeps many visitors from becoming many requests to the chain.
 import { setTimeout as sleep } from "node:timers/promises";
 import { AzaraError } from "@azara/protocol";
-import { isApiCode } from "./errors.ts";
+import { isApiCode, RateLimited } from "./errors.ts";
 
 /** The website gives up after eight seconds, so an answer after that helps nobody. */
 const CHAIN_LIMIT_MS = 6_000;
+/** About as long as a slow task in a queue takes. */
+const ASK_AGAIN_SECONDS = 30;
 
 /** What the chain answers, or UPSTREAM_UNAVAILABLE when it fails or takes too long. The work itself goes on. */
 export async function fromChain<T>(work: Promise<T>, withinMs = CHAIN_LIMIT_MS): Promise<T> {
@@ -47,23 +49,30 @@ export function createCache<Value>({ size, keepMs }: { size: number; keepMs: (va
   };
 }
 
-/** Runs `parallel` tasks at a time and lets `longest` more wait. Whoever comes after that is turned away. */
-export function createQueue(parallel: number, longest: number) {
+/**
+ * Runs `parallel` tasks at a time and lets `longest` more wait. Whoever comes after that is turned
+ * away. So is a visitor who has `each` tasks in here, or a single one could keep out all others.
+ */
+export function createQueue({ parallel, longest, each }: { parallel: number; longest: number; each: number }) {
   const waiting: (() => void)[] = [];
+  const tasksOf = new Map<string, number>();
   let running = 0;
-  return async <T>(task: () => Promise<T>): Promise<T> => {
-    if (running < parallel) {
-      running += 1;
-    } else {
-      if (waiting.length >= longest) throw new AzaraError("UPSTREAM_UNAVAILABLE");
-      await new Promise<void>((resolve) => waiting.push(resolve)); // takes over the place of a task that ended
-    }
+  return async <T>(visitor: string, task: () => Promise<T>): Promise<T> => {
+    const own = tasksOf.get(visitor) ?? 0;
+    if (own >= each) throw new RateLimited(ASK_AGAIN_SECONDS);
+    if (running >= parallel && waiting.length >= longest) throw new AzaraError("UPSTREAM_UNAVAILABLE");
+    tasksOf.set(visitor, own + 1);
+    if (running < parallel) running += 1;
+    else await new Promise<void>((resolve) => waiting.push(resolve)); // takes over the place of a task that ended
     try {
       return await task();
     } finally {
       const next = waiting.shift();
       if (next === undefined) running -= 1;
       else next();
+      const left = (tasksOf.get(visitor) ?? 1) - 1;
+      if (left === 0) tasksOf.delete(visitor);
+      else tasksOf.set(visitor, left);
     }
   };
 }

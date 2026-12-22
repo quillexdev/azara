@@ -248,4 +248,21 @@ describe("a chain that does not answer", () => {
     await Promise.all(answers);
     expect(seen.slice(3)).toEqual(Array<number>(22).fill(200));
   });
+
+  it("checks only three tokens at the same time for one visitor", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const app = fresh({ strangers: through(async (_method, _params, answer) => { await held; return answer(); }) });
+    const from = (visitor: string, i: number) =>
+      Promise.resolve(app.request(`/v1/tokens/0x${(i + 256).toString(16).padStart(40, "0")}/preflight`, { headers: { "X-Real-IP": visitor } }));
+    const answers = [0, 1, 2, 3].map((i) => from("203.0.113.7", i));
+    const refused = await Promise.race(answers); // nothing else can be answered while the chain is silent
+    expect(refused.headers.get("Retry-After")).toBe("30");
+    expect(await readError(refused)).toMatchObject({ status: 429, code: "RATE_LIMITED" });
+    const other = from("203.0.113.8", 4);
+    release();
+    expect((await Promise.all(answers)).map(({ status }) => status).sort()).toEqual([200, 200, 200, 429]);
+    expect((await other).status).toBe(200);
+    expect((await from("203.0.113.7", 5)).status).toBe(200);
+  });
 });

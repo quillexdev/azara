@@ -29,5 +29,6 @@ export type ApiContext = {
   peerSecret: string | null;
 };
 
-export type AppEnv = { Bindings: Partial<HttpBindings>; Variables: { requestId: string } };
+/** `visitor` is the same for all requests of one client, see middleware/rate-limit.ts. */
+export type AppEnv = { Bindings: Partial<HttpBindings>; Variables: { requestId: string; visitor: string } };
 export type App = OpenAPIHono<AppEnv>;

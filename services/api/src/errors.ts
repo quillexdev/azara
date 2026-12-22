@@ -44,6 +44,16 @@ export class TokenNotEligible extends AzaraError {
   }
 }
 
+export class RateLimited extends AzaraError {
+  /** How long to wait before asking again. */
+  readonly seconds: number;
+
+  constructor(seconds: number) {
+    super("RATE_LIMITED");
+    this.seconds = seconds;
+  }
+}
+
 /** What can be wrong with a body before a route sees it. All of them are BAD_REQUEST. */
 export const BODY_ERRORS: Partial<Record<ContentfulStatusCode, string>> = {
   400: "The body isn't valid JSON.",
