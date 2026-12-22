@@ -11,7 +11,7 @@ import { createTestDatabase, startPostgres } from "@azara/db/testing";
 import type { TestDatabase } from "@azara/db/testing";
 import { eq } from "drizzle-orm";
 import pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { COMMIT } from "../testing/setup.ts";
 import { backUp, backupFolderOf, checkBackup, createBackupJob, listBackups } from "./database-backup.ts";
 
@@ -75,14 +75,12 @@ describe("a copy of the database", () => {
     }
   });
 
-  it("leaves the others alone when it can't be made, and raises an alarm", async () => {
+  it("leaves the others alone when it can't be made", async () => {
     writeFileSync(path.join(folder, older(1)), "");
-    const alert = vi.fn();
     const url = database.urls.admin.replace(/[^/]+$/, "missing");
-    const job = createBackupJob({ alert, database: database.app }, { url, folder });
-    await expect(job.run(signal)).rejects.toThrow(/pg_dump ended with 1: .*database "missing" does not exist/);
-    job.onFailure?.();
-    expect(alert).toHaveBeenCalledWith("BACKUP_FAILED", expect.any(String));
+    const { alarm, run } = createBackupJob(database.app, { url, folder });
+    await expect(run(signal)).rejects.toThrow(/pg_dump ended with 1: .*database "missing" does not exist/);
+    expect(alarm?.code).toBe("BACKUP_FAILED");
     expect(readdirSync(folder)).toEqual([older(1)]);
   });
 });

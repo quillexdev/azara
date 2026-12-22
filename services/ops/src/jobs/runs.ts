@@ -5,7 +5,7 @@ import type { Db } from "@azara/db";
 import { opsRuns } from "@azara/db/schema";
 import { toJson } from "@azara/protocol";
 import { censor, repeat } from "@azara/shared";
-import type { Logger } from "@azara/shared";
+import type { AlertCode, Logger } from "@azara/shared";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import type { Outcome } from "../command.ts";
 
@@ -20,14 +20,14 @@ export type Job = {
   limitMs: number;
   /** Returns null when there is nothing to do yet. Then it counts as not run at all. */
   run: (signal: AbortSignal) => Promise<Outcome | null>;
-  /** Called when a run broke off, but not when somebody stopped it. */
-  onFailure?: () => void;
+  /** Raised at once when a run breaks off. Any other job may try again before somebody is called. */
+  alarm?: { code: AlertCode; message: string };
 };
 
 /** How long to wait after a run that passed, and after one that didn't. */
 export type Schedule = { everyMs: number; retryMs: number };
 
-export type Place = { db: Db; commit: string; log: Logger };
+export type Place = { db: Db; commit: string; log: Logger; alert: (code: AlertCode, message: string, context?: Record<string, unknown>) => void };
 
 /** The newest run of a command that has ended, of one version or of any. */
 export async function lastRun(db: Db, command: string, commit?: string): Promise<typeof opsRuns.$inferSelect | null> {
@@ -45,22 +45,28 @@ export async function runOnce({ run }: Job, signal: AbortSignal): Promise<Outcom
 
 /** Runs a job whenever it is due, until `signal` fires. A job that throws only spoils its own run. */
 export async function keepRunning(place: Place, job: Job, { everyMs, retryMs }: Schedule, signal: AbortSignal): Promise<void> {
-  const { db, log } = place;
-  const { name, limitMs } = job;
-  await repeat({ name, everyMs: Math.min(LOOK_EVERY_MS, everyMs), limitMs: limitMs + STORE_MS, signal, log }, async (roundSignal) => {
+  const { db, log, alert } = place;
+  const { name, limitMs, alarm = { code: "TASK_FAILING", message: `the job "${name}" broke off more than once in a row` } } = job;
+  await repeat({ name, everyMs: Math.min(LOOK_EVERY_MS, everyMs), limitMs: limitMs + STORE_MS, signal, log, alert }, async (roundSignal) => {
     const last = await lastRun(db, name);
     const pause = last?.passed === true ? everyMs : retryMs;
-    if (last === null || Date.now() - last.startedAt.getTime() >= pause) await runAndStore(place, job, roundSignal);
+    if (last !== null && Date.now() - last.startedAt.getTime() < pause) return;
+    await runAndStore(place, job, roundSignal, (reason) => {
+      if (job.alarm !== undefined || last?.passed === false) alert(alarm.code, alarm.message, { job: name, reason });
+    });
   });
 }
 
-async function runAndStore({ db, commit, log }: Place, { name, limitMs, run, onFailure }: Job, signal: AbortSignal): Promise<void> {
+async function runAndStore(
+  { db, commit, log }: Place, { name, limitMs, run }: Job, signal: AbortSignal, onFailure: (reason: string) => void,
+): Promise<void> {
   const startedAt = new Date();
   const outcome = await run(AbortSignal.any([signal, AbortSignal.timeout(limitMs)])).catch((error: unknown): Outcome => {
     signal.throwIfAborted();
     log.error({ err: error, job: name }, "a job failed");
-    onFailure?.();
-    return { passed: false, summary: { error: censor(error instanceof Error ? error.message : String(error)) } };
+    const reason = censor(error instanceof Error ? error.message : String(error));
+    onFailure(reason);
+    return { passed: false, summary: { error: reason } };
   });
   if (outcome === null) return;
   const summary = JSON.parse(toJson(outcome.summary)) as Outcome["summary"];

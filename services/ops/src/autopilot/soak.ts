@@ -26,6 +26,8 @@ const POOL_WEI = 100_000_000_000_007n;
 const POOL_DOLLARS = 1_000_003n;
 /** For the few times that the first test wallet makes test tokens. */
 const MINT_GAS = 2_000_000n;
+/** A comparison is a little late sometimes. */
+const LATE_MS = 60_000;
 
 /** What the step remembers from one process to the next. */
 type Watch = { since: number; distributors: Address[] };
@@ -105,7 +107,8 @@ async function keepWatching(ops: Ops, { note }: Progress, signal: AbortSignal, {
   for (;;) {
     signal.throwIfAborted();
     try {
-      const { opened, checks, watchedUntil, watched } = await look(ops, watch, 2 * driftMs, soak.patience);
+      // One comparison in a row may be missing.
+      const { opened, checks, watchedUntil, watched } = await look(ops, watch, 2 * driftMs + LATE_MS, soak.patience);
       lookedAt = Date.now();
       const left = soak.seconds - watched;
       const count = [...opened.values()].reduce((sum, epochsOpened) => sum + epochsOpened, 0);

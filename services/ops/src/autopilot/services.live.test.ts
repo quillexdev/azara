@@ -76,7 +76,7 @@ describe("before the factory names both operators for good", () => {
   it("waits for one that is silent, old, or has only just started", async () => {
     await expect(ask()).rejects.toThrow("This took too long. Waiting, because the publisher has not started yet.");
     await both();
-    await beat("publisher", { state: "starting" });
+    await beat("publisher", { state: "awaiting_contracts" });
     await expect(ask()).rejects.toThrow("Waiting, because the publisher has not said yet which wallet it uses.");
     await both();
     await beat("attester", { state: "working", wallet: ops.operators.attester }, "another version");

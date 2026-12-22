@@ -60,7 +60,7 @@ export function startAutopilot(tools: Tools = TOOLS, hurry: Partial<Pace> = {}):
       const checkOwnHalf = async (roundSignal: AbortSignal) => {
         if (!(await hasFactory(ops))) await checkGate(ops, tools, roundSignal);
       };
-      const backup = createBackupJob(ops, { url: env.DATABASE_ADMIN_URL, folder: backupFolderOf(env) });
+      const backup = createBackupJob(ops.database, { url: env.DATABASE_ADMIN_URL, folder: backupFolderOf(env) });
       await Promise.all([
         isProduction ? launchMainnet(ops, pace, tools, work) : launchTestnet(ops, pace, tools, work),
         every("peer", pace.peerMs, 30 * SECOND, (roundSignal) => askPeer(ops, roundSignal)),

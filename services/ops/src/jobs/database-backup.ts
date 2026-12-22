@@ -8,7 +8,6 @@ import { promisify } from "node:util";
 import type { AppEnv } from "@azara/chain/config";
 import type { Database } from "@azara/db";
 import { z } from "zod";
-import type { Ops } from "../autopilot/context.ts";
 import type { Job } from "./runs.ts";
 
 const KEPT = 7;
@@ -93,12 +92,10 @@ async function writeBackup(options: BackupOptions): Promise<Backup> {
   }
 }
 
-export function createBackupJob({ alert, database }: Pick<Ops, "alert" | "database">, { url, folder }: Pick<BackupOptions, "url" | "folder">): Job {
+export function createBackupJob(database: Pick<Database, "withSingleton">, { url, folder }: Pick<BackupOptions, "url" | "folder">): Job {
   return {
     name: "backup", limitMs: 40 * 60_000,
     run: async (signal) => ({ passed: true, summary: await backUp(database, { url, folder, signal }) }),
-    onFailure: () => {
-      alert("BACKUP_FAILED", "the daily copy of the database could not be made");
-    },
+    alarm: { code: "BACKUP_FAILED", message: "the daily copy of the database could not be made" },
   };
 }

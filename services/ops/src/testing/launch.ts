@@ -20,6 +20,7 @@ import { and, asc, eq, isNotNull } from "drizzle-orm";
 import pg from "pg";
 import { keccak256, recoverTransactionAddress } from "viem";
 import { lowercase } from "../context.ts";
+import { buildContracts } from "../contracts/build.ts";
 import { createWallets } from "../wallets.ts";
 import { opsVariablesOf, SECRET, secretsOf, sharedVariables } from "./environment.ts";
 import type { Env } from "./environment.ts";
@@ -88,6 +89,7 @@ export async function startLaunch(options: { appEnv: "rehearsal" | "production";
   const wallets = createWallets(appEnv);
   const { addresses } = wallets;
   const treasury = addresses.Treasury;
+  buildContracts();
   execFileSync(process.execPath, ["services/attester/fetch-engine.mjs"], { cwd: ROOT, stdio: "ignore" });
   const [chain, database] = await Promise.all([
     startChain(Math.floor(Date.now() / 1_000), isProduction ? 4_663 : 46_630), createTestDatabase(postgresPort),

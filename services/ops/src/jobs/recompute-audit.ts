@@ -2,7 +2,7 @@
 // API, computes it again, and compares the result with the contract.
 import { readEpoch } from "@azara/chain/distributor";
 import { chainHead, epochs } from "@azara/db/schema";
-import { computeEpoch, readLedgerHeader } from "@azara/protocol";
+import { AzaraError, computeEpoch, hashLedger, readLedgerHeader } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { and, eq, lte, or, sql } from "drizzle-orm";
 import type { Ops } from "../autopilot/context.ts";
@@ -37,12 +37,17 @@ export function createRecomputeAudit({ db, client, env, config, operators, alert
     });
     if (!response.ok) throw new Error(`the API answered with ${response.status} for the ledger of epoch ${id} of ${distributor}`);
     const ledger = new Uint8Array(await response.arrayBuffer());
-    const result = computeEpoch(ledger);
-    const header = readLedgerHeader(ledger);
-    if (result.dataHash !== onChain.dataHash) return "the ledger has another hash";
-    if (header.distributor !== distributor || header.epochId !== onChain.id || header.chainId !== BigInt(config.chainId)) return "the ledger is about another epoch";
-    if (result.root !== onChain.root) return `the root is ${result.root}, not ${onChain.root}`;
-    return result.total === onChain.total ? null : `the total is ${result.total}, not ${onChain.total}`;
+    if (hashLedger(ledger) !== onChain.dataHash) return "the ledger has another hash";
+    try {
+      const header = readLedgerHeader(ledger);
+      if (header.distributor !== distributor || header.epochId !== onChain.id || header.chainId !== BigInt(config.chainId)) return "the ledger is about another epoch";
+      const { root, total } = computeEpoch(ledger);
+      if (root !== onChain.root) return `the root is ${root}, not ${onChain.root}`;
+      return total === onChain.total ? null : `the total is ${total}, not ${onChain.total}`;
+    } catch (error) {
+      if (error instanceof AzaraError) return `the engine refuses the ledger with ${error.code}`;
+      throw error;
+    }
   };
 
   return {

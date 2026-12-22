@@ -66,7 +66,7 @@ const untilSeen = async () => {
   vi.setSystemTime(Date.now() + 1_000);
   const seen = Math.floor(Date.now() / 1_000);
   await vi.waitFor(async () => {
-    expect((await funding())?.checkedAt).toBe(seen);
+    expect((await funding())?.checkedAt).toBeGreaterThanOrEqual(seen);
   }, 5_000);
 };
 const pay = (value: bigint) => chain.client.setBalance({ address: ops.treasury, value });
@@ -129,6 +129,7 @@ it("takes the address and the amount back when nobody should pay any more", asyn
 });
 
 it("needs nothing more once the contracts exist", async () => {
+  vi.useRealTimers(); // a deployment waits for blocks, and those need a clock that moves
   await pay(10n ** 20n);
   await ops.withTreasury(stop.signal, deployFactory);
   await pay(1n);

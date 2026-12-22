@@ -15,6 +15,7 @@ const passed = { passed: true, summary: { block: 7n } };
 let database: TestDatabase;
 let stop: AbortController;
 let running: Promise<void>[];
+const alert = vi.fn();
 
 beforeAll(async () => {
   database = await createTestDatabase(inject("postgresPort"));
@@ -24,6 +25,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await database.app.db.delete(opsRuns);
+  alert.mockClear();
   stop = new AbortController();
   running = [];
 });
@@ -34,7 +36,7 @@ const stopAll = async () => {
 afterEach(stopAll);
 
 const start = (job: Partial<Job> & Pick<Job, "run">, schedule: Schedule) => {
-  running.push(keepRunning({ db: database.app.db, commit: COMMIT, log }, { name: "drift-check", limitMs: 5_000, ...job }, schedule, stop.signal));
+  running.push(keepRunning({ db: database.app.db, commit: COMMIT, log, alert }, { name: "drift-check", limitMs: 5_000, ...job }, schedule, stop.signal));
 };
 const runs = async (command = "drift-check") =>
   (await database.app.db.select().from(opsRuns).orderBy(asc(opsRuns.id))).filter((run) => run.command === command);
@@ -69,34 +71,33 @@ it("does not repeat a job after a restart that is not due yet", async () => {
 });
 
 it("keeps every other job going when one throws, and tries that one again", async () => {
-  const onFailure = vi.fn();
-  start({ name: "backup", run: () => Promise.reject(new Error("no space at postgres://user:secret@host/azara")), onFailure }, { everyMs: 20, retryMs: 60 });
+  start({ name: "backup", run: () => Promise.reject(new Error("no space at postgres://user:secret@host/azara")) }, { everyMs: 20, retryMs: 60 });
   start({ run: () => Promise.resolve(passed) }, { everyMs: 20, retryMs: 60 });
   await Promise.all([untilRuns(2, "backup"), untilRuns(3)]);
   await stopAll();
   const failed = await runs("backup");
   expect(failed[0]).toMatchObject({ passed: false, summary: { error: "no space at postgres://…@host/azara" } });
-  expect(onFailure).toHaveBeenCalledTimes(failed.length);
+  // The first time may have been a moment without a connection.
+  expect(alert).toHaveBeenCalledTimes(failed.length - 1);
+  expect(alert).toHaveBeenCalledWith("TASK_FAILING", 'the job "backup" broke off more than once in a row', { job: "backup", reason: "no space at postgres://…@host/azara" });
   const [first, second] = failed.map(({ startedAt }) => startedAt.getTime());
   expect((second ?? 0) - (first ?? 0)).toBeGreaterThanOrEqual(60);
 });
 
-it("ends a run that takes too long", async () => {
-  const onFailure = vi.fn();
-  start({ limitMs: 50, onFailure, run: async (signal) => {
+it("ends a run that takes too long, and says so at once when that matters", async () => {
+  start({ limitMs: 50, alarm: { code: "BACKUP_FAILED", message: "there is no copy" }, run: async (signal) => {
     await pause(HOUR, signal);
     signal.throwIfAborted();
     return passed;
   } }, { everyMs: HOUR, retryMs: HOUR });
   await untilRuns(1);
   expect((await runs())[0]).toMatchObject({ passed: false });
-  expect(onFailure).toHaveBeenCalledTimes(1);
+  expect(alert.mock.calls).toEqual([["BACKUP_FAILED", "there is no copy", { job: "drift-check", reason: expect.stringContaining("timeout") as string }]]);
 });
 
 it("does not count a run that somebody has stopped, or that had nothing to do", async () => {
-  const onFailure = vi.fn();
   const begun = vi.fn();
-  start({ onFailure, run: async (signal) => {
+  start({ alarm: { code: "BACKUP_FAILED", message: "there is no copy" }, run: async (signal) => {
     begun();
     await pause(HOUR, signal);
     signal.throwIfAborted();
@@ -111,6 +112,6 @@ it("does not count a run that somebody has stopped, or that had nothing to do", 
   await stopAll();
   expect(await runs()).toEqual([]);
   expect(await runs("recompute-audit")).toEqual([]);
-  expect(onFailure).not.toHaveBeenCalled();
+  expect(alert).not.toHaveBeenCalled();
   await expect(runOnce({ name: "recompute-audit", limitMs: 1, run: idle }, new AbortController().signal)).rejects.toThrow("there is nothing to look at yet");
 });
