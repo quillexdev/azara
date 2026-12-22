@@ -9,7 +9,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit && pnpm --recursive --workspace-concurrency=3 --if-present run typecheck",
-    "lint": "eslint .",
+    "lint": "node --max-old-space-size=4096 node_modules/eslint/bin/eslint.js .",
     "test": "vitest run",
     "build": "pnpm --recursive --if-present run build",
     "check": "pnpm run \"/^(typecheck|lint|test|build)$/\""

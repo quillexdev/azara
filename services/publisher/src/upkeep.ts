@@ -44,7 +44,7 @@ export async function closeEnded(context: Publisher, now: bigint): Promise<void>
 
 /** Sends the revenue in splitters on, when it is worth the gas. `slot` allows one release per splitter and slot. */
 export async function releaseSplitters(context: Publisher, slot: bigint): Promise<void> {
-  const { db, client, config, outbox } = context;
+  const { db, client, outbox } = context;
   const rows = await db
     .select({ address: splitters.address, asset: distributors.asset })
     .from(splitters)

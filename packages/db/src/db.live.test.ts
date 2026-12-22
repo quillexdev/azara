@@ -206,8 +206,9 @@ describe("singleton lock", () => {
 
   it("stops waiting when the process shuts down", async () => {
     const shutdown = new AbortController();
-    let release = () => {};
+    let release: (() => void) | null = null;
     const holder = database.app.withSingleton("busy", () => new Promise<void>((resolve) => void (release = resolve)));
+    await expect.poll(() => release).not.toBeNull();
     const waiting = database.app.withSingleton("busy", () => Promise.resolve(), {
       signal: shutdown.signal,
       onWaiting: () => {
@@ -215,7 +216,7 @@ describe("singleton lock", () => {
       },
     });
     await expect(waiting).rejects.toThrow();
-    release();
+    (release as (() => void) | null)?.();
     await holder;
   });
 });

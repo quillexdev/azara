@@ -129,7 +129,9 @@ describe("an epoch", () => {
     await chain.wait(PERIOD);
     await round();
     const onChain = await readEpoch(address, 1n);
-    expect(await jobs(address)).toMatchObject([{ state: "proposed", epochId: 1, dataHash: onChain.dataHash }]);
+    expect(await jobs(address)).toMatchObject([{ state: "built", epochId: 1, dataHash: onChain.dataHash }]);
+    await round();
+    expect(await jobs(address)).toMatchObject([{ state: "proposed" }]);
     const [ledger] = await db.select().from(ledgers);
     if (ledger === undefined) throw new Error("no ledger was stored");
     const bytes = new Uint8Array(gunzipSync(ledger.bodyGzip));
@@ -194,14 +196,15 @@ describe("an epoch", () => {
   it("pays at most the limit, and the rest later", async () => {
     const azara = await deployAzara(chain);
     const { db, round, epochs } = await start(azara);
-    const { address } = await open(azara, db, fixed(), { fund: 3n * ETHER });
+    const { address } = await open(azara, db, fixed(), { fund: 3n * ETHER, claimWindow: 10n * PERIOD });
     await chain.wait(PERIOD);
     await round();
-    expect(await epochs(address)).toMatchObject([{ pool: 2n * ETHER }]);
+    const [first] = await epochs(address);
+    expect(first).toMatchObject({ pool: 2n * ETHER });
     await azara.attest(address, 1n, await readEpoch(address, 1n));
     await chain.wait(PERIOD);
     await round();
-    expect((await epochs(address))[1]).toMatchObject({ id: 2, pool: ETHER + 2n * ETHER - ((await readEpoch(address, 1n)).total) });
+    expect((await epochs(address))[1]).toMatchObject({ id: 2, pool: 3n * ETHER - (first?.total ?? 0n) });
   });
 
   it("is not made for other operators, or for assets that Azara does not support", async () => {
