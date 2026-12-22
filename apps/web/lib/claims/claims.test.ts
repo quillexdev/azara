@@ -4,14 +4,14 @@ import type { Address, Hex } from "@azara/protocol";
 import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
 import {
   createPublicClient, custom, decodeFunctionData, encodeAbiParameters, encodeErrorResult, encodeEventTopics,
-  encodeFunctionResult, parseAbi,
+  encodeFunctionData, encodeFunctionResult, parseAbi,
 } from "viem";
 import { describe, expect, test } from "vitest";
 import { chain } from "@/lib/chain.ts";
 import type { ChainClient } from "@/lib/chain.ts";
 import { settings } from "@/lib/config.ts";
 import { REVERT_TEXT, WALLET_TEXT } from "@/lib/errors.ts";
-import { batchesOf, checkClaims, claimAll, claimedIn, costOf } from "./claims.ts";
+import { batchesOf, checkClaims, claimAll, claimedIn, claimTo, costOf } from "./claims.ts";
 import type { Payout } from "./payouts.ts";
 import { payoutKey } from "./payouts.ts";
 
@@ -42,6 +42,12 @@ function epochOf(epochId: number, distributor: Address = DISTRIBUTOR) {
 
 type Refusals = Record<number, "AlreadyClaimed" | "TransferFailed" | "WrongStatus" | "nameless">;
 
+function refusalData(refusal: Refusals[number]): Hex {
+  if (refusal === "nameless") return "0x";
+  if (refusal !== "WrongStatus") return encodeErrorResult({ abi: distributorAbi, errorName: refusal });
+  return encodeErrorResult({ abi: distributorAbi, errorName: refusal, args: [4n, 5] });
+}
+
 /** A chain with one distributor, on which some claims would fail. */
 function network({ refusals = {}, roots = {}, answer }: { refusals?: Refusals; roots?: Record<number, Hex>; answer?: () => never } = {}) {
   const requests: string[] = [];
@@ -50,7 +56,7 @@ function network({ refusals = {}, roots = {}, answer }: { refusals?: Refusals; r
     if (functionName !== "claim") throw new Error(`unexpected ${functionName}`);
     const refusal = refusals[Number(args[0])];
     if (refusal === undefined) return { success: true, returnData: "0x" } as const;
-    return { success: false, returnData: refusal === "nameless" ? "0x" : encodeErrorResult({ abi: distributorAbi, errorName: refusal }) } as const;
+    return { success: false, returnData: refusalData(refusal) } as const;
   };
   const call = ({ to, data }: { to: Address; data: Hex }): Hex => {
     if (to === settings.factory) {
@@ -76,7 +82,7 @@ function network({ refusals = {}, roots = {}, answer }: { refusals?: Refusals; r
   const client: ChainClient = createPublicClient({
     chain,
     transport: custom({
-      request: ({ method, params }: { method: string; params: readonly { to: Address; data: Hex }[] }) => {
+      request: ({ method, params = [] }: { method: string; params?: readonly { to: Address; data: Hex }[] }) => {
         requests.push(method);
         return Promise.resolve().then(() => {
           answer?.();
@@ -165,6 +171,15 @@ describe("transactions", () => {
     const { functionName, args } = decodeFunctionData({ abi: distributorAbi, data: calls[0]?.callData ?? "0x" });
     expect(functionName).toBe("claim");
     expect([args[0], String(args[1]).toLowerCase(), ...args.slice(2)]).toEqual([7n, ACCOUNT, 5n, payout.proof]);
+  });
+
+  test("to another address go to the distributor itself, because only the recipient may send them", () => {
+    const { payout } = epochOf(7);
+    const call = claimTo({ ...payout, proof: payout.proof ?? [] }, OTHER);
+    expect(call.to).toBe(DISTRIBUTOR);
+    expect(decodeFunctionData({ abi: distributorAbi, data: encodeFunctionData(call) })).toEqual({
+      functionName: "claimTo", args: [7n, 5n, payout.proof, OTHER],
+    });
   });
 
   test("cost what the network charges for all of them together", async () => {

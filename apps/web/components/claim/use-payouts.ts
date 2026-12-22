@@ -6,7 +6,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api } from "@/lib/api.ts";
-import { payoutKey } from "@/lib/claims/payouts.ts";
+import { isBehind } from "@/lib/claims/payouts.ts";
 import type { Payout, PayoutGroups } from "@/lib/claims/payouts.ts";
 
 /** New payouts appear on their own. */
@@ -22,7 +22,6 @@ type Pages = InfiniteData<AccountPayoutsResponse, string | undefined>;
 type Claimed = ReadonlyMap<string, Payout>;
 
 const itemsOf = (data: Pages | undefined): Payout[] => data?.pages.flatMap(({ items }) => items) ?? [];
-const isBehind = (data: Pages | undefined, claimed: Claimed) => itemsOf(data).some((payout) => claimed.has(payoutKey(payout)));
 
 type GroupOptions = { limit: number; claimed: Claimed; pollMs: number | ((data: Pages | undefined) => number) };
 
@@ -41,9 +40,9 @@ function useGroup(account: Address, status: PayoutStatus, { limit, claimed, poll
 /** The payouts of an address in their four groups, kept up to date. */
 export function usePayouts(account: Address, claimed: Claimed) {
   const claimable = useGroup(account, "claimable", {
-    limit: CLAIMABLE_PAGE_SIZE, claimed, pollMs: (data) => (isBehind(data, claimed) ? CATCH_UP_MS : POLL_MS),
+    limit: CLAIMABLE_PAGE_SIZE, claimed, pollMs: (data) => (isBehind(itemsOf(data), claimed) ? CATCH_UP_MS : POLL_MS),
   });
-  const rest = { limit: PAGE_SIZE, claimed, pollMs: isBehind(claimable.data, claimed) ? CATCH_UP_MS : POLL_MS };
+  const rest = { limit: PAGE_SIZE, claimed, pollMs: isBehind(itemsOf(claimable.data), claimed) ? CATCH_UP_MS : POLL_MS };
   const upcoming = useGroup(account, "upcoming", rest);
   const done = useGroup(account, "claimed", rest);
   const expired = useGroup(account, "expired", rest);

@@ -70,7 +70,7 @@ describe("what this visit has claimed", () => {
   });
 
   test("tells whether the API has caught up", () => {
-    expect(isBehind(groups({ claimable: [first] }), done)).toBe(true);
-    expect(isBehind(groups({ claimable: [second] }), done)).toBe(false);
+    expect(isBehind([second, first], done)).toBe(true);
+    expect(isBehind([second], done)).toBe(false);
   });
 });

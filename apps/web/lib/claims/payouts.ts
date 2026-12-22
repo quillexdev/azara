@@ -4,8 +4,6 @@ import type { AccountPayoutsResponse, Asset, PayoutStatus } from "@azara/protoco
 
 export type Payout = AccountPayoutsResponse["items"][number];
 
-/** The order in which the groups appear. */
-export const PAYOUT_GROUPS = ["claimable", "upcoming", "claimed", "expired"] as const satisfies readonly PayoutStatus[];
 export type PayoutGroups = Record<PayoutStatus, Payout[]>;
 
 /** One transaction holds this many claims, so that it always fits into a block. */
@@ -58,6 +56,6 @@ export function withClaimed(groups: PayoutGroups, claimed: ReadonlyMap<string, P
 }
 
 /** True while the API still offers something that has been claimed. */
-export function isBehind({ claimable }: PayoutGroups, claimed: ReadonlyMap<string, Payout>): boolean {
+export function isBehind(claimable: readonly Payout[], claimed: ReadonlyMap<string, Payout>): boolean {
   return claimable.some((payout) => claimed.has(payoutKey(payout)));
 }
