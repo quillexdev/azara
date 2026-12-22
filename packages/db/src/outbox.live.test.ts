@@ -246,8 +246,9 @@ describe("Outbox", () => {
         return null;
       },
     });
-    await first.outbox.enqueue({ purpose: "mint:12", to: token, data: mint(to, 4n) });
+    const id = await first.outbox.enqueue({ purpose: "mint:12", to: token, data: mint(to, 4n) });
     await expect(first.outbox.pump()).rejects.toThrow("was sent by another process");
+    await createOutboxStore(database.app.db).markFailed(id, "too late to matter");
     expect(await second.outbox.find("mint:12")).toMatchObject({ status: "confirmed", nonce: before });
     expect(await balance(to)).toBe(4n);
     expect(await nonce()).toBe(before + 1);

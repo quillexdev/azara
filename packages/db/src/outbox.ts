@@ -1,5 +1,5 @@
 import type { OutboxStore, OutboxTx } from "@azara/chain/tx";
-import { and, asc, eq, inArray, max, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, max, ne, sql } from "drizzle-orm";
 import type { Db, Tx } from "./client.ts";
 import { outboxTxs } from "./schema.ts";
 
@@ -16,7 +16,8 @@ function toOutboxTx(row: Row): OutboxTx {
  */
 export function createOutboxStore(db: Db | Tx): OutboxStore {
   const change = async (id: bigint, values: Partial<Row>) => {
-    await db.update(outboxTxs).set({ ...values, updatedAt: sql`now()` }).where(eq(outboxTxs.id, id));
+    // What is on chain stays confirmed, whatever a process that has lost its lock makes of it.
+    await db.update(outboxTxs).set({ ...values, updatedAt: sql`now()` }).where(and(eq(outboxTxs.id, id), ne(outboxTxs.status, "confirmed")));
   };
   return {
     async enqueue(sender, { purpose, to, data, value = 0n }) {
