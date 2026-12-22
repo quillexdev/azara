@@ -2,7 +2,7 @@ import canonicalize from "canonicalize";
 import { describe, expect, test } from "vitest";
 import { keccak256Hex } from "./keccak.ts";
 import { MAX_UINT256, ZERO_ADDRESS } from "./ledger.ts";
-import { canonicalizePolicy, hashPolicy, parsePolicy } from "./policy.ts";
+import { canonicalizePolicy, hashPolicy, lowestMinAmount, parsePolicy } from "./policy.ts";
 
 const account = (index: number) => `0x${index.toString(16).padStart(40, "0")}`;
 const accounts = (count: number) => Array.from({ length: count }, (_, i) => account(i + 1));
@@ -46,6 +46,15 @@ describe("accepted", () => {
     }],
   ])("%s", (_name, policy) => {
     expect(parsePolicy(policy)).toEqual(policy);
+  });
+});
+
+describe("the lowest minimum payout", () => {
+  test("leaves room for two million payouts, also when the pool doesn't divide evenly", () => {
+    expect(lowestMinAmount(2n * 10n ** 18n)).toBe(10n ** 12n);
+    expect(lowestMinAmount(5_000_000_000n)).toBe(2_500n);
+    expect(lowestMinAmount(2_000_001n)).toBe(2n);
+    expect(lowestMinAmount(1n)).toBe(1n);
   });
 });
 

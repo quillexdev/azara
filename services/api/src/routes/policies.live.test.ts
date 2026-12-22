@@ -94,6 +94,15 @@ describe("rules for the holders of a token", () => {
     expect(await world.db.select().from(tokens)).toMatchObject([{ address: token, symbol: "StagingToken", name: "Staging Token", decimals: 18, status: "ok" }]);
   });
 
+  it("need a minimum payout, or tiny holders could be too many for one epoch", async () => {
+    for (const [change, lowest] of [[{ minAmount: "0" }, "0.000001 ETH"], [{ minAmount: "999999999999" }, "0.000001 ETH"], [{ asset: world.usd, minAmount: "2499" }, "0.0025 StagingUSD"]] as const) {
+      const error = await readError(hand(holders(token, change)));
+      expect(error).toMatchObject({ status: 422, code: "POLICY_INVALID", message: `minAmount: must be at least ${lowest} when holders share the pool` });
+    }
+    await read(policyCreatedResponse, hand(holders(token, { asset: world.usd, minAmount: "2500" })));
+    await read(policyCreatedResponse, hand(fixed({ minAmount: "0", minPool: "77" })));
+  });
+
   it("are refused when no shares can be computed from it", async () => {
     const reason = async (address: Address, app = world.app) => {
       const error = await readError(hand(holders(address), app));

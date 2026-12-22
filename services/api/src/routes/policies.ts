@@ -1,7 +1,7 @@
 // The rules that distributors are bound to. A contract stores only their hash, so somebody has to
 // keep the text.
 import { distributors, epochs, policies, tokens } from "@azara/db/schema";
-import { AzaraError, canonicalizePolicy, formatAmount, hashPolicy } from "@azara/protocol";
+import { AzaraError, canonicalizePolicy, formatAmount, hashPolicy, lowestMinAmount } from "@azara/protocol";
 import type { HoldersPolicy, Policy } from "@azara/protocol";
 import { policyCreatedResponse } from "@azara/protocol/api";
 import { createRoute } from "@hono/zod-openapi";
@@ -60,16 +60,20 @@ export function addPolicies(app: App, { config, db }: ApiContext, preflight: Pre
   });
 
   /** Refuses rules that would never pay anything out here. */
-  function checkSupport({ chainId, asset, periodSeconds, minPool }: Policy): void {
+  function checkSupport({ chainId, asset, mode, periodSeconds, minPool, minAmount }: Policy): void {
     const supported = config.assets.find(({ address }) => address === asset);
     if (chainId !== String(config.chainId)) throw new AzaraError("POLICY_INVALID", `chainId: this is chain ${config.chainId}`);
     if (supported === undefined) throw new AzaraError("POLICY_INVALID", "asset: Azara doesn't pay out this token");
     if (!config.allowedPeriods.includes(BigInt(periodSeconds))) {
       throw new AzaraError("POLICY_INVALID", `periodSeconds: must be one of ${config.allowedPeriods.join(", ")}`);
     }
+    const inWords = (amount: bigint) => `${formatAmount(amount, supported.decimals)} ${supported.symbol}`;
     if (BigInt(minPool) > supported.maxPool) {
-      const most = `${formatAmount(supported.maxPool, supported.decimals)} ${supported.symbol}`;
-      throw new AzaraError("POLICY_INVALID", `minPool: one epoch pays out at most ${most}`);
+      throw new AzaraError("POLICY_INVALID", `minPool: one epoch pays out at most ${inWords(supported.maxPool)}`);
+    }
+    const lowest = lowestMinAmount(supported.maxPool);
+    if (mode === "holders-twab" && BigInt(minAmount) < lowest) {
+      throw new AzaraError("POLICY_INVALID", `minAmount: must be at least ${inWords(lowest)} when holders share the pool`);
     }
   }
 

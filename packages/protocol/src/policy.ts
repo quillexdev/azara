@@ -8,6 +8,14 @@ import type { Address, Hex, Policy } from "./types.ts";
 export const MAX_EXCLUDED = 200;
 export const MAX_SHARES = 500;
 
+/**
+ * The lowest minimum payout that Azara accepts when holders share a pool. Without one, a few
+ * coins sent to more accounts than an epoch can pay would stop every payout. With this one,
+ * those accounts would need 5% of all tokens for the largest pool, and more for a smaller one.
+ * It is less than the network fee of a claim.
+ */
+export const lowestMinAmount = (maxPool: bigint): bigint => (maxPool + 1_999_999n) / 2_000_000n;
+
 /** Lowercase hex of a fixed length. It is a plain string schema, so OpenAPI can describe it. */
 export function hexSchema(bytes: number, message: string): z.ZodType<Hex, Hex> {
   return z.string().regex(new RegExp(`^0x[0-9a-f]{${2 * bytes}}$`), message) as unknown as z.ZodType<Hex, Hex>;
