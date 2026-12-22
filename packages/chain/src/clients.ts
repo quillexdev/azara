@@ -50,6 +50,7 @@ export function createReader({ chainId, urls, requestsPerSecond = PUBLIC_RPC_PAC
   return createPublicClient({
     batch: { multicall: true },
     cacheTime: 0, // a remembered block number would hide new blocks from the workers
+    ccipRead: false, // or any contract could name a URL, and this server would open it
     chain: chainById(chainId),
     transport: fallback(
       urls.map((url) => pacedHttp(url, requestsPerSecond)),

@@ -1,13 +1,15 @@
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { encodeErrorResult, parseAbi } from "viem";
+import type { Hex } from "viem";
 import { afterEach, describe, expect, it } from "vitest";
 import { chainById, createPacer, createReader } from "./clients.ts";
 
 const servers: Server[] = [];
 
-/** An RPC that answers every request with `result`, or with a status when that is a number. */
-async function serve(result: string | number) {
+/** An RPC that answers every request with `result`, with a revert, or with a status when that is a number. */
+async function serve(result: string | number | { revert: Hex }) {
   let requests = 0;
   const server = createServer((_, response) => {
     requests += 1;
@@ -15,7 +17,8 @@ async function serve(result: string | number) {
       response.writeHead(result).end();
       return;
     }
-    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+    const answer = typeof result === "string" ? { result } : { error: { code: 3, message: "execution reverted", data: result.revert } };
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: 1, ...answer }));
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -62,6 +65,18 @@ describe("createReader", () => {
     const reader = createReader({ chainId: 46630, urls: [broken.url], requestsPerSecond: 1_000 });
     await expect(reader.getChainId()).rejects.toThrow();
   }, 15_000);
+
+  it("never opens a URL that a contract names", async () => {
+    const elsewhere = await serve("0x");
+    const token = "0x00000000000000000000000000000000000000aa";
+    const abi = parseAbi(["error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData)"]);
+    const args = [token, [`${elsewhere.url}/{sender}`], "0x", "0x00000000", "0x"] as const;
+    const rpc = await serve({ revert: encodeErrorResult({ abi, errorName: "OffchainLookup", args }) });
+    const reader = createReader({ chainId: 46630, urls: [rpc.url], requestsPerSecond: 1_000 });
+    await expect(reader.call({ to: token, data: "0x18160ddd" })).rejects.toThrow();
+    await expect(reader.call({ to: token, data: "0x18160ddd", batch: false })).rejects.toThrow();
+    expect(elsewhere.count()).toBe(0);
+  });
 
   it("knows only the two Robinhood chains", () => {
     expect(chainById(4663).name).toBe("Robinhood Chain");
