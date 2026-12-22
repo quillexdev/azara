@@ -46,7 +46,7 @@ export type VisitOptions = {
   /** The width of the window, the language, and whatever else makes a visitor. */
   visitor?: BrowserContextOptions;
   /** Changes something before the page opens, for example an answer on its way. */
-  prepare?: (context: BrowserContext) => Promise<void>;
+  prepare?: (context: BrowserContext) => Promise<unknown>;
   /** What the server answers with, when it is not 200. */
   status?: number;
   /** Errors that belong to what this visit wants to see. */

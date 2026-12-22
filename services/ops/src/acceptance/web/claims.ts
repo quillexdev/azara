@@ -55,8 +55,8 @@ async function claimAll(page: Page, wallet: BrowserWallet): Promise<TransactionR
 
 /** W8 */
 export async function claimPayouts(world: Web, notes: Notes): Promise<void> {
-  if (world.lab === null) return await claimFirstPayouts(world, notes);
-  await Promise.all([claimForSomebody(world, notes), claimForOneself(world, notes)]);
+  if (world.lab === null) await claimFirstPayouts(world, notes);
+  else await Promise.all([claimForSomebody(world, notes), claimForOneself(world, notes)]);
 }
 
 /** Somebody without a wallet is owed money, and somebody else pastes the address and pays the gas. */

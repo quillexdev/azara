@@ -73,7 +73,10 @@ export async function compareNumbers(world: Web, { evidence }: Notes): Promise<v
     const wanted = wordsOf(before);
     // An epoch can open and somebody can claim while the page loads.
     const isQuiet = isDeepStrictEqual(before, after);
-    if (isQuiet && isDeepStrictEqual(shown, wanted)) return void evidence({ onChain: wanted });
+    if (isQuiet && isDeepStrictEqual(shown, wanted)) {
+      evidence({ onChain: wanted });
+      return;
+    }
     if (Date.now() > deadline) {
       must(isQuiet, "the numbers on the chain never stood still long enough to compare them");
       mustEqual("the numbers on the home page", shown, wanted);
