@@ -20,6 +20,8 @@ export type CallOptions = {
   signal?: AbortSignal | undefined;
   /** Only on the server: for how many seconds Next may reuse an answer. Without it, every render asks again. */
   revalidate?: number;
+  /** Only in the browser: asks the API itself, because an answer that the browser kept doesn't show a change of the visitor yet. */
+  cache?: "no-store";
 };
 
 type Page = { cursor?: string | undefined; limit?: number | undefined };
@@ -42,7 +44,7 @@ export function createApi(baseUrl: string) {
   type Call = CallOptions & { body?: unknown; timeoutMs?: number };
 
   async function call<T>(schema: z.ZodType<T>, path: string, options: Call = {}): Promise<T> {
-    const { signal, revalidate, body, timeoutMs = TIMEOUT_MS } = options;
+    const { signal, revalidate, cache, body, timeoutMs = TIMEOUT_MS } = options;
     const timeout = AbortSignal.timeout(timeoutMs);
     const isServer = typeof window === "undefined";
     const init: RequestInit = {
@@ -53,6 +55,7 @@ export function createApi(baseUrl: string) {
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       ...(isServer && revalidate !== undefined ? { next: { revalidate } } : {}),
+      ...(cache === undefined ? {} : { cache }),
       ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
     };
     const [response, text] = await fetch(`${root}${path}`, init)
@@ -134,8 +137,9 @@ export function createApi(baseUrl: string) {
     openapiUrl: `${root}/openapi.json`,
     openapi: (options?: CallOptions) => call(openapiResponse, "/openapi.json", options),
 
+    /** Checks the token once more when its last check is some minutes old, so it can take as long as `preflight`. */
     createPolicy: (policy: Policy, options?: CallOptions) =>
-      call(policyCreatedResponse, "/policies", { ...options, body: policy }),
+      call(policyCreatedResponse, "/policies", { ...options, body: policy, timeoutMs: PREFLIGHT_TIMEOUT_MS }),
     saveProfile: (distributor: Address, profile: ProfileRequest, options?: CallOptions) =>
       call(acceptedResponse, `/distributors/${distributor}/profile`, { ...options, body: profile }),
     retryEpoch: (distributor: Address, request: RetryRequest, options?: CallOptions) =>

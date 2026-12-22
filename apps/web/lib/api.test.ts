@@ -9,6 +9,10 @@ const api = createApi("https://api.example");
 const ACCOUNT = "0x52fa8a7bd1c4e0f1a2b3c4d5e6f708192a3b91c4";
 const HASH = `0x${"ab".repeat(32)}` as const;
 const page = { items: [], nextCursor: null, asOfBlock: "10", asOfTime: 1_767_225_600 };
+const policy: Policy = {
+  version: "azara-policy-1", mode: "fixed-split", chainId: "46630", asset: ACCOUNT, periodSeconds: "86400",
+  minPool: "0", minAmount: "0", shares: [{ account: ACCOUNT, share: "1" }],
+};
 
 const json = (body: unknown, init?: ResponseInit) => new Response(JSON.stringify(body), init);
 
@@ -50,6 +54,13 @@ describe("a call", () => {
     await api.epochs(ACCOUNT, {}, { revalidate: 10 });
     await api.epochs(ACCOUNT);
     expect(fetch.mock.calls.map(([, init]) => init.next)).toEqual([{ revalidate: 10 }, undefined]);
+  });
+
+  test("goes past the cache of the browser only when the caller says so", async () => {
+    const fetch = answer(() => json(page));
+    await api.epochs(ACCOUNT, {}, { cache: "no-store" });
+    await api.epochs(ACCOUNT);
+    expect(fetch.mock.calls.map(([, init]) => init.cache)).toEqual(["no-store", undefined]);
   });
 
   test("never reuses an answer from an earlier time window", async () => {
@@ -144,12 +155,13 @@ test("a server that stays silent is given up on", async () => {
   expect((await errorOf(api.config())).code).toBe("UNREACHABLE");
 });
 
-test("a preflight has far more time than any other call", async () => {
+test("whatever checks a token has far more time than any other call", async () => {
   const timeout = vi.spyOn(AbortSignal, "timeout");
   answer(() => json(page));
   await errorOf(api.preflight(ACCOUNT));
+  await errorOf(api.createPolicy(policy));
   await api.epochs(ACCOUNT);
-  expect(timeout.mock.calls).toEqual([[50_000], [8_000]]);
+  expect(timeout.mock.calls).toEqual([[50_000], [50_000], [8_000]]);
 });
 
 test("a cancelled call fails with the reason of its caller", async () => {
@@ -161,11 +173,6 @@ test("a cancelled call fails with the reason of its caller", async () => {
 });
 
 describe("a policy", () => {
-  const policy: Policy = {
-    version: "azara-policy-1", mode: "fixed-split", chainId: "46630", asset: ACCOUNT, periodSeconds: "86400",
-    minPool: "0", minAmount: "0", shares: [{ account: ACCOUNT, share: "1" }],
-  };
-
   test("is accepted when it belongs to the hash", async () => {
     answer(() => json(policy));
     expect(await api.policy(hashPolicy(policy))).toEqual(policy);
