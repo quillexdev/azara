@@ -7,7 +7,7 @@ import {
   statsResponse, statusResponse,
 } from "@azara/protocol/api";
 import type { DistributorResponse, EpochResponse } from "@azara/protocol/api";
-import { createPublicClient, http } from "viem";
+import { createPublicClient, http, parseEventLogs } from "viem";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { nextStepOf } from "@/components/launch/next-step.ts";
@@ -157,6 +157,9 @@ describe("the live scenario", () => {
       }),
     ]);
     expect(onChain).toMatchObject({ root: epoch?.root, dataHash: epoch?.dataHash });
+    const { logs } = await client.getTransactionReceipt({ hash: epoch?.tx.propose ?? "0x" });
+    const [context] = parseEventLogs({ abi: distributorAbi, eventName: "EpochContext", logs });
+    expect(context?.args).toMatchObject({ epochId: args[0], recipients: epoch?.recipients, policyHash: epoch?.policyHash });
     expect(await client.getBalance({ address: VISITOR })).toBe(25n * 10n ** 16n);
     expect(isKnown).toBe(true);
   });

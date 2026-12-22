@@ -313,7 +313,10 @@ export function createWorld(now) {
   // Enough others for a second page of the directory. Two of them stopped paying a while ago.
   for (let index = 1; index <= 18; index++) {
     const meadow = makeDistributor(now, { name: `Meadow ${index}`, periods: 9 + index, ...holdersOf(ROSE) });
-    add(meadow, index > 2 ? [] : [epoch(meadow, { ...few, id: 1, index: 0, claimed: 0.9, isClosed: index === 2 })]);
+    const epochs = index > 2 ? [] : [epoch(meadow, { ...few, id: 1, index: 0, claimed: 0.9, isClosed: index === 2 })];
+    // A page has to believe the API that this ledger is too large for a browser. The file itself is small.
+    if (index === 1) epochs[0].detail.ledgerBytes = 61_400_000;
+    add(meadow, epochs);
   }
 
   return { now, entries, roses };

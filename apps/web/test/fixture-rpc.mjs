@@ -1,10 +1,10 @@
 // Only for checks on the workbench: this RPC makes up its answers. Nothing bundles or deploys it.
 //
-// It knows as much of the chain as the pages read directly, and it pretends to mine every claim
-// that the test wallet sends. The contracts themselves are tested on a real private chain.
-import { distributorAbi, EPOCH_STATUSES, factoryAbi } from "@azara/protocol/abi";
+// It knows as much of the chain as the pages read directly, and it pretends to mine every claim and
+// every release that the test wallet sends. The contracts themselves are tested on a real private chain.
+import { distributorAbi, EPOCH_STATUSES, factoryAbi, splitterAbi } from "@azara/protocol/abi";
 import {
-  decodeFunctionData, encodeAbiParameters, encodeErrorResult, encodeEventTopics, encodeFunctionResult, multicall3Abi, numberToHex,
+  decodeFunctionData, encodeAbiParameters, encodeErrorResult, encodeEventTopics, encodeFunctionResult, getAbiItem, multicall3Abi, numberToHex,
 } from "viem";
 import { blockAt, CHAIN_ID, FACTORY, hash, OPERATORS } from "./fixture-world.mjs";
 
@@ -14,15 +14,19 @@ const BALANCE = 25n * 10n ** 16n;
 const GWEI = 10n ** 9n;
 
 class Revert extends Error {
-  constructor(errorName, args) {
+  constructor(errorName, args, abi = distributorAbi) {
     super("execution reverted");
     this.code = 3;
-    this.data = encodeErrorResult({ abi: distributorAbi, errorName, args });
+    this.data = encodeErrorResult({ abi, errorName, args });
   }
 }
 
 /** Receipts of the transactions that were sent since the server started. */
 const receipts = new Map();
+/** Splitters that were released since then. Nothing new arrives in them. */
+const released = new Set();
+
+const splitterAt = (world, at) => world.entries.flatMap(({ of }) => of.splitters).find(({ address }) => address === at.toLowerCase());
 
 function readDistributor({ of, epochs }, functionName, args) {
   const epoch = epochs.find(({ summary }) => summary.id === Number(args?.[0] ?? 0n));
@@ -80,6 +84,11 @@ function call(world, { to, data = "0x" }) {
     return encodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", result });
   }
   if (data === "0x") return "0x";
+  if (splitterAt(world, at) !== undefined) {
+    if (decodeFunctionData({ abi: splitterAbi, data }).functionName !== "release") throw new Error("the fixture only knows how to release");
+    if (released.has(at)) throw new Revert("NothingToRelease", undefined, splitterAbi);
+    return "0x";
+  }
   if (at === FACTORY) {
     const { functionName, args } = decodeFunctionData({ abi: factoryAbi, data });
     const result = functionName === "isDistributor" ? world.entries.some(({ of }) => of.address === args[0].toLowerCase()) : OPERATORS[functionName];
@@ -113,16 +122,44 @@ function claimedLogs(world, { to, data }) {
   }];
 }
 
+/** A tenth of all that had come before has arrived since the last release. */
+function release(splitter) {
+  const amount = BigInt(splitter.totalReceived) / 10n;
+  splitter.totalReceived = String(BigInt(splitter.totalReceived) + amount);
+  splitter.totalShared = String(BigInt(splitter.totalShared) + (amount * BigInt(splitter.shareBps)) / 10_000n);
+  released.add(splitter.address);
+}
+
+function receiptOf(transactionHash, { from, to }, logs, place) {
+  const position = { ...place, transactionHash, transactionIndex: "0x0" };
+  return {
+    ...position, from, to, contractAddress: null, status: "0x1", type: "0x2", gasUsed: "0x15f90", cumulativeGasUsed: "0x15f90",
+    effectiveGasPrice: numberToHex(GWEI), logsBloom: `0x${"0".repeat(512)}`,
+    logs: logs.map((log, index) => ({ ...log, ...position, logIndex: numberToHex(index), removed: false })),
+  };
+}
+
 function send(world, transaction, place) {
   const transactionHash = hash(`sent ${receipts.size} ${transaction.data}`);
-  const logs = claimedLogs(world, { ...transaction, data: transaction.data ?? "0x" }).map((log, index) => ({
-    ...log, ...place, transactionHash, transactionIndex: "0x0", logIndex: numberToHex(index), removed: false,
-  }));
-  receipts.set(transactionHash, {
-    ...place, transactionHash, transactionIndex: "0x0", from: transaction.from, to: transaction.to, contractAddress: null, logs, status: "0x1",
-    type: "0x2", gasUsed: "0x15f90", cumulativeGasUsed: "0x15f90", effectiveGasPrice: numberToHex(GWEI), logsBloom: `0x${"0".repeat(512)}`,
-  });
+  const logs = claimedLogs(world, { ...transaction, data: transaction.data ?? "0x" });
+  const splitter = splitterAt(world, transaction.to);
+  if (splitter !== undefined) release(splitter);
+  receipts.set(transactionHash, receiptOf(transactionHash, transaction, logs, place));
   return transactionHash;
+}
+
+/** The publisher sent it long ago. Its second event says more about the epoch than the contract stores. */
+function proposalReceipt(world, transactionHash, place) {
+  const detail = world.entries.flatMap(({ epochs }) => epochs).find((epoch) => epoch.detail.tx.propose === transactionHash)?.detail;
+  if (detail === undefined) return null;
+  const { distributor, id, periodStart, periodEnd, startBlock, endBlock, recipients, policyHash, dataUri } = detail;
+  const event = { abi: distributorAbi, eventName: "EpochContext", args: { epochId: BigInt(id) } };
+  const inputs = getAbiItem({ abi: distributorAbi, name: "EpochContext" }).inputs.filter(({ indexed }) => !indexed);
+  const data = encodeAbiParameters(inputs, [
+    BigInt(periodStart), BigInt(periodEnd), BigInt(startBlock), BigInt(endBlock), recipients, policyHash, dataUri,
+  ]);
+  const log = { address: distributor, topics: encodeEventTopics(event), data };
+  return receiptOf(transactionHash, { from: OPERATORS.publisher, to: distributor }, [log], place);
 }
 
 function answer({ method, params = [] }, world) {
@@ -150,7 +187,7 @@ function answer({ method, params = [] }, world) {
     case "eth_getTransactionByHash":
       return receipts.has(params[0]) ? { ...place, hash: params[0], nonce: "0x1", value: "0x0", gas: "0x15f90", input: "0x", type: "0x2" } : null;
     case "eth_getTransactionReceipt":
-      return receipts.get(params[0]) ?? null;
+      return receipts.get(params[0]) ?? proposalReceipt(world, params[0], place);
     default:
       throw Object.assign(new Error(`the method ${method} does not exist`), { code: -32601 });
   }
