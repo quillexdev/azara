@@ -421,7 +421,8 @@ describe("a false proposal", () => {
     await chain.wait(10n * PERIOD);
     const window = await findWindow(new BlockFinder(chain.reader), period, await safeBlock(chain.reader, services.config.safeMode));
     await forge(azara, services, distributor, policy, { input: (input) => ({ ...input, ...window, periodEnd: period.end }) });
-    expect(await rejected(services, distributor, 3)).toEqual(["A5"]);
+    // It also pays out for one period what belongs to ten.
+    expect(await rejected(services, distributor, 3)).toEqual(["A5", "A7"]);
   });
 
   it("that keeps money back is cancelled after a second look", async () => {

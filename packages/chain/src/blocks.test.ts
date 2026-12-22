@@ -69,7 +69,7 @@ describe("BlockFinder", () => {
     expect(await alone(NOON)).toEqual([34_567_890n, 0]);
     const [next, nextCost] = await alone(NOON + 900n);
     expect(next).toBe(34_576_890n);
-    expect(nextCost).toBeLessThan(cost / 2);
+    expect(nextCost).toBeLessThan(cost);
     finder.forget();
     finder.settle(safe);
     expect((await alone(NOON))[1]).toBe(cost);

@@ -35,7 +35,7 @@ function storeWith(perDay: readonly number[], { from = 0n, next = safe.number } 
   };
   return { read: (work: (view: TransferView) => Promise<unknown>) => work(view as TransferView) } as unknown as TransferStore;
 }
-const span = (perDay: readonly number[], over: bigint, policy = HOLDERS) =>
+const span = (perDay: readonly number[], over: bigint, policy: Policy = HOLDERS) =>
   findSpan({ store: storeWith(perDay), finder: new BlockFinder(client), maxTransfers: 100 }, { policy, periodStart: START, over }, safe);
 
 describe("findSpan", () => {
@@ -47,7 +47,7 @@ describe("findSpan", () => {
   });
 
   it("covers as many periods as fit when they don't", async () => {
-    for (const [perDay, covered] of [[[40, 30, 31], 2n], [[100, 1, 0, 0, 0], 1n], [[1, 1, 1, 1, 1, 1, 99], 5n], [[0, 0, 0, 0, 101], 4n]] as const) {
+    for (const [perDay, covered] of [[[40, 30, 31], 2n], [[100, 1, 0, 0, 0], 1n], [[1, 1, 1, 1, 1, 1, 99], 6n], [[0, 0, 0, 0, 101], 4n]] as const) {
       const found = await span(perDay, BigInt(perDay.length));
       expect(found, String(perDay)).toEqual({
         covered, over: BigInt(perDay.length), periodEnd: START + covered * DAY, window: { startBlock: START, endBlock: START + covered * DAY },

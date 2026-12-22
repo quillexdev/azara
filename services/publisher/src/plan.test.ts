@@ -42,7 +42,7 @@ describe("plan", () => {
     expect(plan(input({ safeTime: START + DAY - 1n }))).toEqual({ action: "wait" });
     expect(plan(input({ safeTime: START - 5n }))).toEqual({ action: "wait" });
     expect(plan(input({ safeTime: START + DAY }))).toEqual({
-      action: "build",
+      action: "build", over: 1n,
       order: {
         distributor: address("d1"), epochId: 1n, policy, policyHash: hashPolicy(policy), periodStart: START, periodEnd: START + DAY, pool: 1_000n,
       },
