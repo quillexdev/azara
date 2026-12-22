@@ -45,6 +45,21 @@ export default defineConfig(
     },
   },
   {
+    // The protocol gives the same answer in every browser and on every server, so
+    // it may not read a clock, a random number or anything else from outside.
+    files: ["packages/protocol/src/*.ts"],
+    ignores: ["**/*.test.ts"],
+    rules: {
+      "no-restricted-globals": ["error", "Buffer", "Date", "crypto", "fetch", "performance", "process", "setTimeout"],
+      "no-restricted-imports": ["error", { patterns: ["node:*"] }],
+      "no-restricted-properties": [
+        "error",
+        { object: "Math", property: "random" },
+        { property: "localeCompare", message: "Its order depends on the locale. Compare with < instead." },
+      ],
+    },
+  },
+  {
     files: ["**/*.js", "**/*.mjs"],
     languageOptions: {
       globals: {
