@@ -35,7 +35,7 @@ const claim: Stage["claim"] = async ({ account, distributor }) => {
   const { items } = accountPayoutsResponse.parse((await ask(`/v1/accounts/${account}/payouts?status=claimable`)).body);
   const payout = items.find((item) => item.distributor === distributor);
   const owner = canaryWallets.CANARY_MNEMONIC.parse(launch.env.CANARY_MNEMONIC).find(({ address }) => lowercase(address) === account);
-  if (owner === undefined || payout?.proof == null) throw new Error(`${account} has nothing to claim`);
+  if (owner === undefined || payout === undefined || payout.proof === null) throw new Error(`${account} has nothing to claim`);
   const wallet = new Wallet(owner, { chainId: 4_663, client: launch.chain.reader, signal: new AbortController().signal, pollMs: 50, height: 0n });
   const args = [BigInt(payout.epochId), account, BigInt(payout.amount), payout.proof] as const;
   return (await wallet.send({ to: distributor, data: encodeFunctionData({ abi: distributorAbi, functionName: "claim", args }) })).transactionHash;
@@ -99,7 +99,7 @@ it("sends nothing before the test network has passed and the owner has paid, and
   expect(purposes.slice(0, 5)).toEqual([
     expect.stringContaining("deploy:AzaraFactory:"), `gas:${addresses.Publisher}:1`, `gas:${addresses.Attester}:2`, "canary:create", "canary:fund",
   ]);
-  expect(purposes.slice(5)).toEqual([5, 6, 7].map((nonce) => expect.stringMatching(new RegExp(`^gas:0x[0-9a-f]{40}:${nonce}$`))));
+  expect(purposes.slice(5).map((purpose) => purpose.replace(/0x[0-9a-f]{40}/, "a canary wallet"))).toEqual([5, 6, 7].map((nonce) => `gas:a canary wallet:${nonce}`));
   expect([...deaths].filter((place) => place.startsWith("step ")).sort()).toEqual(["M1", "M2", "M3", "M4", "M5", "M6"].map((id) => `step ${id}`));
   expect([...deaths].filter((place) => place.includes("sending"))).toHaveLength(2 * purposes.length);
   expect([...deaths].filter((place) => place.includes("/tools/claim"))).toHaveLength(6);
