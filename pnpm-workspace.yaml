@@ -1,0 +1,19 @@
+packages:
+  - packages/*
+  - services/*
+  - apps/*
+  - contracts
+
+# Supply chain rules from docs/13 section 2: every version is exact, nothing
+# younger than three days is installed, and install scripts stay off unless a
+# package is set to true here.
+saveExact: true
+minimumReleaseAge: 4320
+allowBuilds:
+  esbuild: false
+
+catalog:
+  "@types/node": 24.19.5
+  typescript: 5.9.3
+  viem: 2.58.15
+  zod: 4.6.7
