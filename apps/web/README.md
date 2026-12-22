@@ -57,6 +57,7 @@ For a site that is already deployed, call the tool underneath:
 | `closed` | Production before its opening |
 | `mismatch` | Like `live`, but for another factory than the one of the site, and with services in trouble |
 | `down` | Nothing at all |
+| `launch-running`, `launch-stuck`, `launch-failed`, `launch-locked`, `launch-mainnet`, `launch-mainnet-stuck`, `launch-done` | Contracts, but no distributor yet. Each has the launch in another state, as `test/fixture-launch.mjs` describes it. `waiting`, `live`, `empty` and `mismatch` have the other states |
 
 `VISITOR` in `test/fixture-world.mjs` is the address with payouts in every state, and the account of the test wallet.
 `UNUSABLE_TOKENS` holds one address for every reason to refuse a token. A new endpoint needs an answer in

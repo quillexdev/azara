@@ -1,7 +1,9 @@
 import type { Address } from "@azara/protocol";
 import type { PreflightReason } from "@azara/protocol/api";
 
-export type Scenario = "live" | "empty" | "waiting" | "closed" | "mismatch" | "down";
+export type Scenario =
+  | "live" | "empty" | "waiting" | "closed" | "mismatch" | "down"
+  | "launch-running" | "launch-stuck" | "launch-failed" | "launch-locked" | "launch-mainnet" | "launch-mainnet-stuck" | "launch-done";
 export const SCENARIOS: readonly Scenario[];
 
 export type Fixture = {

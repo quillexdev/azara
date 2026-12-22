@@ -12,18 +12,19 @@
 //   closed    production before its opening
 //   mismatch  like live, but the API belongs to another factory than the site, and services have trouble
 //   down      the API doesn't answer, the RPC does
+//   launch-…  like empty, but with everything working. fixture-launch.mjs has the launch of every scenario
 import { createServer } from "node:http";
 import { parseArgs } from "node:util";
 import { canonicalizePolicy, computeEpoch, hashPolicy, MAX_EXCLUDED, MAX_SHARES, parsePolicy, writeResult } from "@azara/protocol";
-import { MAINNET_STEPS, TESTNET_STEPS } from "@azara/protocol/launch";
 import allLimits from "../../../contracts/limits.json" with { type: "json" };
 import engine from "../../../engine/verdict.json" with { type: "json" };
+import { LAUNCH_SCENARIOS, launchOf } from "./fixture-launch.mjs";
 import { answerRpc } from "./fixture-rpc.mjs";
 import { address, blockAt, CHAIN_ID, createWorld, ETH, FACTORY, hash, OPERATORS, preflight, USDG, WETH } from "./fixture-world.mjs";
 
 export { UNUSABLE_TOKENS, VISITOR } from "./fixture-world.mjs";
 
-export const SCENARIOS = ["live", "empty", "waiting", "closed", "mismatch", "down"];
+export const SCENARIOS = ["live", "empty", "waiting", "closed", "mismatch", "down", ...LAUNCH_SCENARIOS];
 
 const HOUR = 3_600;
 const DAY = 24 * HOUR;
@@ -40,7 +41,7 @@ class Refusal extends Error {
 const missing = (code) => new Refusal(404, code);
 
 function configOf(scenario) {
-  const contractsReady = ["live", "empty", "mismatch"].includes(scenario);
+  const contractsReady = !["waiting", "closed"].includes(scenario);
   const env = scenario === "closed" ? "production" : "staging";
   return {
     env, chainId: CHAIN_ID,
@@ -162,47 +163,6 @@ function statusOfSystem(scenario, entries, now) {
   };
 }
 
-/** The steps of a launch that has come to the one at `current`. */
-function stepsUntil(all, now, current, stateThere, detailThere = null) {
-  return all.map(({ id, label }, index) => {
-    const state = index < current ? "done" : index === current ? stateThere : "pending";
-    return {
-      id, label, state, startedAt: state === "pending" ? null : now - (12 - index) * HOUR,
-      finishedAt: state === "done" ? now - (11 - index) * HOUR : null, transactions: state === "done" && index > 0 ? [hash(`launch ${id}`)] : [],
-      detail: index === current ? detailThere : null,
-    };
-  });
-}
-
-function launchOf(scenario, now) {
-  const isOpen = scenario === "mismatch"; // the site has been open for a while, and a newer version stumbles on the testnet
-  const hasPassed = isOpen || scenario === "empty";
-  const testnet = {
-    waiting: { state: "waiting_for_funds", balanceWei: "0", soakEndsAt: null, steps: stepsUntil(TESTNET_STEPS, now, 0, "waiting") },
-    mismatch: {
-      state: "needs_agent", balanceWei: "31000000000000000", soakEndsAt: null,
-      steps: stepsUntil(TESTNET_STEPS, now, 4, "needs_agent", "The explorer refused the source code three times."),
-    },
-    live: { state: "soaking", balanceWei: "31000000000000000", soakEndsAt: now + 41 * HOUR, steps: stepsUntil(TESTNET_STEPS, now, 6, "running", "No alarm so far.") },
-    empty: { state: "done", balanceWei: "31000000000000000", soakEndsAt: now - 2 * HOUR, steps: stepsUntil(TESTNET_STEPS, now, TESTNET_STEPS.length) },
-  }[scenario];
-  const items = [
-    { id: "G1", label: "All acceptance tests pass", passed: true, detail: "54 of 54" },
-    { id: "G2", label: "72 hours without an alarm", passed: hasPassed, detail: hasPassed ? "72 of 72 hours" : "41 hours left" },
-  ];
-  return {
-    commit: COMMIT,
-    testnet: { chainId: CHAIN_ID, address: address("treasury"), requiredWei: "50000000000000000", ...testnet },
-    gate: scenario === "live" || hasPassed ? { passed: hasPassed, checkedAt: now - HOUR, items } : { passed: false, checkedAt: null, items: [] },
-    mainnet: {
-      state: isOpen ? "done" : hasPassed ? "waiting_for_funds" : "locked", address: hasPassed ? address("mainnet treasury") : null,
-      requiredWei: hasPassed ? "12000000000000000" : null, balanceWei: isOpen ? "13100000000000000" : hasPassed ? "5000000000000000" : null,
-      siteUrl: isOpen ? "https://azara.example" : null,
-      steps: isOpen ? stepsUntil(MAINNET_STEPS, now, MAINNET_STEPS.length) : stepsUntil(MAINNET_STEPS, now, hasPassed ? 1 : 0, hasPassed ? "waiting" : "pending"),
-    },
-  };
-}
-
 /** What a list of endpoints shows of the real document. */
 const ENDPOINTS = [
   ["get", "/v1/config", "Site", "Settings of this environment"],
@@ -249,7 +209,7 @@ function createRoutes(scenario, world) {
     ["GET", "/config", () => configOf(scenario)],
     ["GET", "/stats", () => ({ ...statsOf(entries.filter(isListed)), ...asOf() })],
     ["GET", "/status", () => statusOfSystem(scenario, entries, now())],
-    ["GET", "/launch", () => (scenario === "closed" ? raise(missing("NOT_FOUND")) : launchOf(scenario, now()))],
+    ["GET", "/launch", () => (scenario === "closed" ? raise(missing("NOT_FOUND")) : launchOf(scenario, now(), COMMIT))],
     ["GET", "/distributors", (query) => pageOf(listDistributors(entries, query), query, asOf())],
     ["GET", `/distributors/${ADDRESS}`, (_query, at) => ({ ...entryOf(at).of, ...asOf() })],
     ["GET", `/distributors/${ADDRESS}/fundings`, (query, at) => pageOf(fundingsOf(entryOf(at), now()), query, asOf())],
@@ -292,12 +252,20 @@ async function readBody(request) {
   return text === "" ? undefined : JSON.parse(text);
 }
 
+let lastWorld = { at: 0, world: null };
+
+/** It takes seconds to make, and never changes. */
+function worldAt(at) {
+  if (lastWorld.at !== at) lastWorld = { at, world: createWorld(at) };
+  return lastWorld.world;
+}
+
 /** Listens on a free port when `port` is 0. */
 export async function startFixture({ port = 0, scenario = "live" } = {}) {
   if (!SCENARIOS.includes(scenario)) throw new Error(`there is no scenario ${scenario}`);
   const minute = Math.floor(Date.now() / 60_000) * 60;
   // The last epochs closed at midnight UTC. Until they have been proposed and checked, it is five past.
-  const world = createWorld(Math.max(minute, minute - (minute % DAY) + 300));
+  const world = worldAt(Math.max(minute, minute - (minute % DAY) + 300));
   const routes = createRoutes(scenario, world);
 
   const server = createServer(async (request, response) => {

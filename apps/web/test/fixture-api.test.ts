@@ -10,11 +10,12 @@ import type { DistributorResponse, EpochResponse } from "@azara/protocol/api";
 import { createPublicClient, http } from "viem";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
+import { nextStepOf } from "@/components/launch/next-step.ts";
 import { createApi } from "@/lib/api.ts";
 import type { Api } from "@/lib/api.ts";
 import { chain } from "@/lib/chain.ts";
 import { SCENARIOS, startFixture, UNUSABLE_TOKENS, VISITOR } from "./fixture-api.mjs";
-import type { Fixture } from "./fixture-api.mjs";
+import type { Fixture, Scenario } from "./fixture-api.mjs";
 
 type Page<T> = { items: T[]; nextCursor: string | null };
 
@@ -216,9 +217,6 @@ describe("all scenarios together", () => {
     "accountPayouts.items[].claimableAt is null", "accountPayouts.items[].expiresAt is null",
     // Pages say it like the other levels in status.engine.
     "status.engine.level is rattle-safe", "epoch.engines.attesterLevel is rattle-safe", "epoch.engines.attesterLevel is rattle-proved",
-    // The other half of the launch shows these.
-    "launch.testnet.state is running", "launch.mainnet.state is running", "launch.mainnet.state is needs_agent",
-    "launch.mainnet.steps[].state is running", "launch.mainnet.steps[].state is needs_agent", "launch.mainnet.steps[].detail is given",
   ];
 
   /** Names every state that a page has to show: null or not, each choice, yes and no. */
@@ -244,6 +242,28 @@ describe("all scenarios together", () => {
           : [];
     return [`${path} is given`, ...parts];
   }
+
+  test("show every large sentence of the launch", async () => {
+    const said = new Map<Scenario, string>();
+    for (const scenario of SCENARIOS.filter((name) => name !== "down" && name !== "closed")) {
+      const fixture = await startFixture({ scenario });
+      said.set(scenario, nextStepOf(await createApi(fixture.url).launch(), Math.floor(Date.now() / 1_000)).text);
+      await fixture.close();
+    }
+    expect(Object.fromEntries(said)).toEqual({
+      waiting: "Send 0.05 testnet ETH to deploy the contracts.",
+      "launch-running": "Deploying and testing. Nothing to do.",
+      live: "Watching the test network. 41 hours left.",
+      "launch-stuck": "This step needs attention.",
+      "launch-failed": "2 checks didn't pass.",
+      "launch-locked": "Every check passed. Waiting for production.",
+      empty: "Ready for mainnet. Sending 0.012 ETH to this address starts the mainnet deployment.",
+      "launch-mainnet": "Deploying and testing. Nothing to do.",
+      "launch-mainnet-stuck": "This step needs attention.",
+      "launch-done": "Azara is live.",
+      mismatch: "Azara is live.",
+    });
+  }, 60_000);
 
   test("show every state that an answer can have, except for these", async () => {
     const seen = new Set<string>();
