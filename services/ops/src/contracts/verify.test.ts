@@ -33,7 +33,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("verifySource", () => {
+// It asks every five seconds.
+describe("verifySource", { timeout: 15_000 }, () => {
   it("leaves a contract alone whose source is public already", async () => {
     const { explorer, sourcify, verify } = setUp();
     explorer.isVerified.mockResolvedValue(true);
