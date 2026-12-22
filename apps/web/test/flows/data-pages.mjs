@@ -2,6 +2,9 @@
 // in a real browser, against the made-up API and chain.
 //
 //   pnpm --filter @azara/web run pictures --then "node --input-type=module - < ../../apps/web/test/flows/data-pages.mjs"
+//
+// ONLY="payouts,release" runs the flows whose names contain one of these words. PATIENCE=90 waits up to
+// 90 seconds for everything, which helps while others keep the workbench busy.
 import { readFile } from "node:fs/promises";
 import { computeEpoch, readLedgerHeader, writeLedger } from "@azara/protocol";
 import { chromium, expect as base } from "@playwright/test";
@@ -11,8 +14,8 @@ const { SITE_URL, WALLET_SCRIPT } = process.env;
 const wallet = await readFile(WALLET_SCRIPT, "utf8");
 const API = `http://localhost:${/FIXTURE_PORT = (\d+)/.exec(wallet)?.[1]}`;
 const browser = await chromium.launch();
-/** The workbench is slow while others use it. */
-const expect = base.configure({ timeout: 30_000 });
+const patience = Number(process.env.PATIENCE ?? 20) * 1_000;
+const expect = base.configure({ timeout: patience });
 
 const ROSE = address("distributor Rose Garden");
 const FERN = address("distributor The Fern and Bracken Exchange Fee Return");
@@ -28,7 +31,7 @@ const ledgerOf = async (path) => {
 
 async function open(path, { hasWallet = false, waitUntil = "load", prepare, ...options } = {}) {
   const context = await browser.newContext({ baseURL: SITE_URL, viewport: { width: 1280, height: 900 }, ...options });
-  context.setDefaultTimeout(30_000);
+  context.setDefaultTimeout(patience);
   if (hasWallet) await context.addInitScript({ content: wallet });
   // The browser is silent about some of them.
   await context.addInitScript(() => {
