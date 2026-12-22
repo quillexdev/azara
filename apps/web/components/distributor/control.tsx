@@ -63,7 +63,7 @@ const ROW = "grid grid-cols-1 gap-x-6 border-b border-line py-3 sm:grid-cols-[8r
 function Role({ name, address, children }: { name: string; address: Address; children: ReactNode }) {
   return (
     <div className={ROW}>
-      <dt className="font-medium sm:flex sm:min-h-11 sm:items-center">{name}</dt>
+      <dt className="font-medium sm:flex sm:h-11 sm:items-center">{name}</dt>
       <dd>
         <AddressChip address={address} label={name} />
         <p className="text-15 text-muted">{children}</p>

@@ -18,12 +18,12 @@ export function DirectoryFilters({ query, assets }: Props) {
   return (
     <SearchForm
       action={PAGES.explore}
-      className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_11rem_11rem_auto]"
+      className="grid items-end gap-4 min-[22rem]:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_11rem_11rem_auto]"
       label="Distributors"
       shown={directorySearch(query)}
       submit="Search"
     >
-      <Field className="sm:col-span-2 lg:col-span-1" label="Name, token symbol or address">
+      <Field className="min-[22rem]:col-span-2 lg:col-span-1" label="Name, token symbol or address">
         {(control) => <Input {...control} defaultValue={q} maxLength={MOST_LETTERS} name="q" spellCheck={false} type="search" />}
       </Field>
       <Field label="Asset">

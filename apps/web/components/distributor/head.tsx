@@ -22,9 +22,9 @@ export function DistributorHead({ distributor: { address, asset, profile } }: { 
         {profile !== null && profile.description !== "" && (
           <p className="max-w-measure wrap-anywhere whitespace-pre-line">{profile.description}</p>
         )}
-        <dl className="grid grid-cols-1 gap-y-1 sm:grid-cols-[6rem_minmax(0,1fr)] sm:gap-x-6">
+        <dl className="grid grid-cols-1 gap-y-2 sm:gap-y-1">
           <Fact label="Address">
-            <AddressChip address={address} isFull label="Distributor" />
+            <AddressChip address={address} className="max-sm:py-1" isFull label="Distributor" />
           </Fact>
           <Fact label="Pays out">
             <span className="flex flex-wrap items-center gap-x-3 wrap-anywhere">
@@ -34,7 +34,7 @@ export function DistributorHead({ distributor: { address, asset, profile } }: { 
           </Fact>
           {website !== null && (
             <Fact label="Website">
-              <ExternalLink className="wrap-anywhere" href={website}>
+              <ExternalLink className="inline-block py-2 wrap-anywhere" href={website}>
                 {website.replace(/^https?:\/\//i, "").replace(/\/$/, "")}
               </ExternalLink>
             </Fact>
@@ -57,9 +57,9 @@ export function DistributorHead({ distributor: { address, asset, profile } }: { 
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <>
+    <div className="grid grid-cols-1 sm:grid-cols-[6rem_minmax(0,1fr)] sm:gap-x-6">
       <dt className="text-15 text-muted sm:flex sm:min-h-11 sm:items-center">{label}</dt>
-      <dd className="flex min-h-11 min-w-0 items-center max-sm:-mt-2">{children}</dd>
-    </>
+      <dd className="flex min-h-11 min-w-0 items-center">{children}</dd>
+    </div>
   );
 }

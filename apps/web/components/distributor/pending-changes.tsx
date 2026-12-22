@@ -48,7 +48,7 @@ function NewOperators({ change: { publisher, attester, effectiveAt }, current, s
   const isDue = now >= effectiveAt;
   return (
     <Notice title={isDue ? `New operators can take effect since ${dateText(effectiveAt)}.` : `New operators take effect ${dateText(effectiveAt)}.`}>
-      <p className="flex max-w-measure flex-wrap items-center gap-x-2">
+      <p className="max-w-measure">
         After that, <AddressChip address={publisher} label="New publisher" /> and <AddressChip address={attester} label="New attester" /> decide
         future payouts.
       </p>

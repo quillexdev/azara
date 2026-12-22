@@ -39,7 +39,7 @@ export async function Directory({ query, assets }: Props) {
         caption="Distributors"
         columns={[
           { header: "Distributor", isTitle: true, cell: (item) => <Name {...item} /> },
-          { header: "Asset", cell: (item) => item.asset.symbol },
+          { header: "Asset", cell: (item) => <span className="whitespace-nowrap">{item.asset.symbol}</span> },
           { header: "Recipients", cell: ({ recipients }) => recipientsText(recipients) },
           { header: "Claimed", isNumber: true, cell: ({ claimed, asset: paid }) => <Amount asset={paid} isCompact value={claimed} /> },
           { header: "Last epoch", cell: (item) => <LastEpoch {...item} /> },
@@ -60,7 +60,7 @@ export async function Directory({ query, assets }: Props) {
 /** Anybody can use any name, so the address always stands next to it. */
 function Name({ address, name }: DistributorSummary) {
   return (
-    <Link className="group/name flex min-h-11 flex-col justify-center" href={distributorPage(address)} prefetch={false}>
+    <Link className="group/name flex min-h-11 flex-col justify-center max-sm:pb-1" href={distributorPage(address)} prefetch={false}>
       {name !== null && <span className="font-medium group-hover/name:text-leaf group-hover/name:underline">{name}</span>}
       <span className={name === null ? "font-mono group-hover/name:text-leaf group-hover/name:underline" : "font-mono text-13 text-muted"}>
         {shortHex(address)}
@@ -73,7 +73,7 @@ function LastEpoch({ address, lastEpoch }: DistributorSummary) {
   if (lastEpoch === null) return <span className="text-muted">None yet</span>;
   const { id, status } = lastEpoch;
   return (
-    <span className="inline-flex flex-wrap items-center gap-x-3">
+    <span className="inline-flex flex-wrap items-center gap-x-3 lg:flex-nowrap lg:whitespace-nowrap">
       <Link className="text-link inline-flex min-h-11 min-w-11 items-center max-sm:justify-end" href={epochPage(address, id)} prefetch={false}>
         <span className="sr-only">Epoch </span>
         {id}
