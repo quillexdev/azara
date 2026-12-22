@@ -81,6 +81,30 @@ describe("a distributor", () => {
     expect(BigInt(totals.waiting) + BigInt(totals.available)).toBe(await chain.client.getBalance({ address }));
   });
 
+  it("counts nothing twice when an epoch is proposed at that very moment", async () => {
+    const { address, startAt } = await world.open(policy);
+    await chain.wait(PERIOD);
+    await world.index();
+    let isProposed = false;
+    let before: Promise<unknown> = Promise.resolve();
+    // Answers one request after the other. The proposal comes right after the first.
+    const client = rpc((method, params) => {
+      const answer = before.then(async () => {
+        const value: unknown = await chain.client.request({ method, params } as never);
+        if (!isProposed) {
+          isProposed = true;
+          await world.propose(address, policy, { id: 1, start: startAt, pool: ETHER });
+        }
+        return value;
+      });
+      before = answer;
+      return answer;
+    });
+    const { totals } = await get(world.another({ client }), distributorResponse, `/v1/distributors/${address}`);
+    expect(isProposed).toBe(true);
+    expect(totals).toEqual({ received: String(ETHER), claimed: "0", waiting: "0", available: String(ETHER) });
+  });
+
   it("shows its profile, its next owner and that its source can be read", async () => {
     const { address } = await world.open(policy);
     await world.index();

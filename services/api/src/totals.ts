@@ -12,6 +12,7 @@ export type Totals = {
 };
 
 const KEEP_MS = 5_000;
+/** viem puts up to 256 questions of this size into one request, and each distributor takes two. */
 const AT_ONCE = 50;
 
 /**
@@ -30,12 +31,14 @@ export function createTotals({ config, client, strangers }: Pick<ApiContext, "co
 }
 
 async function readTotals(client: PublicClient, addresses: readonly Address[]): Promise<Totals[]> {
-  const read = (functionName: "available" | "reserved") =>
-    client.multicall({ allowFailure: false, contracts: addresses.map((address) => ({ abi: distributorAbi, address, functionName }) as const) });
-  const [available, reserved] = await Promise.all([read("available"), read("reserved")]);
+  // A proposal moves funds from one amount to the other. Read at two blocks, they could be counted twice.
+  const amounts = await client.multicall({
+    allowFailure: false,
+    contracts: addresses.flatMap((address) => (["available", "reserved"] as const).map((functionName) => ({ abi: distributorAbi, address, functionName }))),
+  });
   return addresses.map((address, i) => {
-    const totals = { available: available[i], reserved: reserved[i] };
-    if (totals.available === undefined || totals.reserved === undefined) throw new Error(`the RPC left ${address} out`);
-    return { available: totals.available, reserved: totals.reserved };
+    const [available, reserved] = amounts.slice(2 * i);
+    if (available === undefined || reserved === undefined) throw new Error(`the RPC left ${address} out`);
+    return { available, reserved };
   });
 }
