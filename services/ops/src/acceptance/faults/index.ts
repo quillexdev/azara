@@ -2,17 +2,23 @@
 // them, and only there nobody is harmed when the database is lost.
 import type { Outcome } from "../../command.ts";
 import { shareWorld } from "../chain/shared.ts";
-import { runScenarios, stageOf } from "../runner.ts";
+import { runScenarios, Skipped, stageOf } from "../runner.ts";
 import { withWorld } from "../world.ts";
 import { LARGE } from "./large.ts";
 import { LIES } from "./lies.ts";
 import { LOSSES } from "./losses.ts";
 import { OUTAGES } from "./outages.ts";
 import { faultVariables, openPrivateChain } from "./shared.ts";
-import type { FaultRun } from "./shared.ts";
+import type { FaultRun, FaultScenario } from "./shared.ts";
+
+/** It has to begin with nothing, and this suite needs contracts. */
+const ELSEWHERE: FaultScenario = {
+  id: "F10", title: "Kill the autopilot at every step of the launch", environments: ["rehearsal"],
+  run: () => Promise.reject(new Skipped("this begins in an empty environment, so it is a suite of its own: acceptance launch")),
+};
 
 /** The database is lost when there is something to bring back, and before the largest epoch would make that slow. */
-const SCENARIOS = [...LIES, ...OUTAGES, ...LOSSES, ...LARGE];
+const SCENARIOS = [...LIES, ...OUTAGES, ...LOSSES, ELSEWHERE, ...LARGE];
 
 export const faultSuite = {
   environments: ["rehearsal"],

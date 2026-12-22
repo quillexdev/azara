@@ -6,8 +6,8 @@ import { asAdmin } from "../../database.ts";
 import type { DatabaseAdmin } from "../../database.ts";
 import { present } from "../check.ts";
 
-/** The API has no such lock, because any number of them may work at the same time. */
-export type Worker = "indexer" | "publisher" | "attester";
+/** The API has no such lock, because any number of them may work at the same time. The autopilot is `ops`. */
+export type Worker = "indexer" | "publisher" | "attester" | "ops";
 
 /** The connections of a service that have the lock or wait for it, as process IDs of Postgres. */
 export type Crew = { working: number | null; waiting: number[] };

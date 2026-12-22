@@ -5,6 +5,9 @@ import { z } from "zod";
 import { must, present } from "../check.ts";
 import { kindOf } from "./rules.ts";
 
+/** docs/08 section 2. The test networks have `/launch` as well. */
+export const PAGES = ["/", "/explore", "/claim", "/create", "/manage", "/verify", "/docs", "/security", "/status", "/terms", "/privacy"];
+
 const PAGES_AT_ONCE = 4;
 /** So many pages of the same kind stand for all of them. */
 const PER_KIND = 3;
@@ -25,6 +28,13 @@ export type SitePage = {
 };
 
 export type Crawl = { pages: SitePage[]; scripts: Map<string, string> };
+
+/** What is wrong with these pages, apart from what they say. */
+export const findBroken = (pages: readonly SitePage[]): string[] => pages.flatMap(({ path, status, language, headings }) => {
+  if (status !== 200) return [`${path} answers with ${status}`];
+  if (language !== "en") return [`${path} says that its language is "${language}"`];
+  return headings === 1 ? [] : [`${path} has ${headings} main headings`];
+});
 
 /** Runs in the page. */
 const READ_PAGE = `(() => {

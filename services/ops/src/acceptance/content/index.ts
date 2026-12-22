@@ -13,16 +13,13 @@ import { peerAccess, siteAccess } from "../../context.ts";
 import { must, mustEqual, present } from "../check.ts";
 import { EVERYWHERE, once, runScenarios, stageOf } from "../runner.ts";
 import type { Notes, Scenario } from "../runner.ts";
-import { crawl } from "./crawl.ts";
+import { crawl, findBroken, PAGES } from "./crawl.ts";
 import type { Crawl } from "./crawl.ts";
 import { findDoubtful, findForbidden, findOtherLanguages, findSecrets, kindOf } from "./rules.ts";
 import type { Passage } from "./rules.ts";
 
 const variables = { ...siteAccess, ...peerAccess };
 type ContentRun = Run<z.infer<z.ZodObject<typeof variables>> & { APP_ENV: AppEnv }>;
-
-/** docs/08 section 2. */
-const PAGES = ["/", "/explore", "/claim", "/create", "/manage", "/verify", "/docs", "/security", "/status", "/terms", "/privacy"];
 
 const ATTEMPTS = 3;
 const ANSWER_WITHIN_MS = 20_000;
@@ -59,12 +56,7 @@ async function readStrangers(db: Db): Promise<Set<string>> {
 
 async function openPages({ read }: Reader, { evidence }: Notes): Promise<void> {
   const { pages, scripts } = await read();
-  const broken = pages.flatMap(({ path, status, language, headings }) => {
-    if (status !== 200) return [`${path} answers with ${status}`];
-    if (language !== "en") return [`${path} says that its language is "${language}"`];
-    return headings === 1 ? [] : [`${path} has ${headings} main headings`];
-  });
-  mustEqual("the pages with a problem", broken, []);
+  mustEqual("the pages with a problem", findBroken(pages), []);
   evidence({ pages: pages.length, kinds: [...new Set(pages.map(({ path }) => kindOf(path.split("?")[0] ?? "")))], scripts: scripts.size });
 }
 
