@@ -1,0 +1,25 @@
+[package]
+name = "azara_engine"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+description = "Recomputes every payout of an epoch from its ledger"
+repository = "https://github.com/quillexdev/azara"
+publish = false
+
+# The calculation is a library without any input or output. It can be tested on
+# its own, and Rattle can compile the same files later (docs/05 section 3).
+[lib]
+name = "azara_core"
+
+[[bin]]
+name = "azara_engine"
+path = "src/main.rs"
+
+[profile.release]
+# Should a check ever be missing, the program has to stop. Without this, a number
+# would wrap around and could end up in a payout.
+overflow-checks = true
+codegen-units = 1
+lto = true
+strip = true
