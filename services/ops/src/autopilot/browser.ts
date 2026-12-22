@@ -1,5 +1,6 @@
 // Uses the website as a visitor does, with a wallet that this process holds. The key never enters
 // the page, which only gets addresses, answers of the RPC, and hashes of transactions.
+import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
 import type { Address, Hex } from "@azara/protocol";
@@ -20,11 +21,20 @@ const PATIENCE_MS = 90_000;
 export type Site = { url: string; secret: string; log: Logger; signal: AbortSignal };
 export type Claimer = { account: LocalAccount; chainId: number; client: PublicClient };
 
-/** Connects a wallet on the page for claims, and presses `Claim all`. Returns the transaction that this led to. */
+/**
+ * Connects a wallet on the page for claims, and presses `Claim all`. Returns the transaction that
+ * this led to. Fails with NeedsAgent when the page asks for any other transaction.
+ */
 export async function claimOnSite(site: Site, { account, chainId, client }: Claimer, distributor: Address): Promise<Hex> {
   const wallet = new Wallet(account, { chainId, client, signal: site.signal, pollMs: 1_000, height: 0n });
   const allowed = [distributor, lowercase(client.chain?.contracts?.multicall3?.address ?? "")];
-  const sent: Hex[] = [];
+  const claim = Promise.withResolvers<Hex>();
+  claim.promise.catch(() => undefined); // the page can fail before anybody waits for this
+  const sign = async (request: unknown): Promise<Hex> => {
+    const { to, data, value } = transaction.parse(request);
+    if (!allowed.includes(to) || BigInt(value) !== 0n) throw new NeedsAgent(`The website asked for a transaction to ${to} with ${BigInt(value)} wei.`);
+    return (await wallet.send({ to, data })).transactionHash;
+  };
   const answer = async (method: string, params: readonly unknown[]): Promise<unknown> => {
     switch (method) {
       case "eth_accounts":
@@ -33,26 +43,24 @@ export async function claimOnSite(site: Site, { account, chainId, client }: Clai
       case "eth_chainId":
         return toHex(chainId);
       case "eth_sendTransaction": {
-        const { to, data, value } = transaction.parse(params[0]);
-        // Whatever the page asks for, this wallet only signs claims.
-        if (!allowed.includes(to) || BigInt(value) !== 0n) throw new Error(`the site asked for a transaction to ${to} with ${value} wei`);
-        const { transactionHash } = await wallet.send({ to, data });
-        sent.push(transactionHash);
-        return transactionHash;
+        const signing = sign(params[0]);
+        signing.then(claim.resolve, claim.reject);
+        return await signing;
       }
       default:
         return await client.request({ method, params } as never);
     }
   };
-  await visit(site, "/claim", async (page) => {
+  return await visit(site, "/claim", async (page) => {
     await page.getByRole("button", { name: "Connect wallet" }).first().click();
     await page.getByRole("button", { name: WALLET_NAME }).click();
     await page.getByRole("button", { name: "Claim all" }).click();
+    // The page may show older payouts as claimed, so this one is known by its transaction.
+    const hash = await Promise.race([claim.promise, sleep(PATIENCE_MS, null, { ref: false })]);
+    if (hash === null) throw new Error("the site did not ask for a transaction");
     await page.getByText("Claimed", { exact: true }).first().waitFor();
+    return hash;
   }, answer);
-  const [hash] = sent;
-  if (hash === undefined) throw new Error("the site said that the payout was claimed, but asked for no transaction");
-  return hash;
 }
 
 /** Lets the browser compute an epoch again. Fails unless the page says that it matches the chain. */
@@ -83,8 +91,8 @@ const ANNOUNCE = `(() => {
 
 type AnswerWallet = (method: string, params: readonly unknown[]) => Promise<unknown>;
 
-async function visit(site: Site, path: string, use: (page: Page) => Promise<void>, answer?: AnswerWallet): Promise<void> {
-  await withBrowser(site, async (context) => {
+async function visit<T>(site: Site, path: string, use: (page: Page) => Promise<T>, answer?: AnswerWallet): Promise<T> {
+  return await withBrowser(site, async (context) => {
     if (answer !== undefined) {
       await context.exposeFunction("azaraWallet", answer);
       await context.addInitScript(ANNOUNCE);
@@ -92,7 +100,7 @@ async function visit(site: Site, path: string, use: (page: Page) => Promise<void
     const page = await context.newPage();
     await page.goto(path);
     try {
-      await use(page);
+      return await use(page);
     } catch (error) {
       const text = await page.innerText("body", { timeout: 1_000 }).catch(() => "nothing");
       site.log.warn({ path, text: text.slice(0, 2_000) }, "what the page showed when it did not go on");
