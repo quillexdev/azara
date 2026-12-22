@@ -23,12 +23,12 @@ type Props = { address: Address; asset: Asset; owner: Address; onChanged: () => 
 /** For whatever somebody has sent here by mistake. The payout asset isn't part of that. */
 export function TokensSection({ address, asset, owner, onChanged }: Props) {
   const { state, isBusy, send } = useTransaction();
-  const [entries, setEntries] = useState({ token: "", amount: "", to: owner as string });
+  const [entries, setEntries] = useState<{ token: string; amount: string; to: string }>({ token: "", amount: "", to: owner });
   const [isChecked, setIsChecked] = useState(false);
   const change = (changes: Partial<typeof entries>) => { setEntries({ ...entries, ...changes }); setIsChecked(false); };
 
   const token = readForeignToken(entries.token, asset.address);
-  const { data: held, error, refetch } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: ["held", address, token.address],
     queryFn: async () => {
       const [{ publicClient }, { readForeign }] = await Promise.all([import("@/lib/chain.ts"), loadCalls()]);
@@ -36,21 +36,24 @@ export function TokensSection({ address, asset, owner, onChanged }: Props) {
     },
     enabled: token.address !== null,
   });
+  // Null says that there is no token at this address. Nobody knows yet while it is undefined.
+  const isRefused = data === null;
+  const held = data ?? null;
   const amount = readPayment(entries.amount, held?.decimals ?? 18);
   const to = readRecipient(entries.to);
-  const isTooMuch = held != null && amount.amount !== null && amount.amount > held.balance;
+  const isTooMuch = held !== null && amount.amount !== null && amount.amount > held.balance;
   const problems = {
-    token: token.problem ?? (held === null ? PREFLIGHT_TEXT.NOT_ERC20 : held === undefined ? "Wait until this token has been read." : null),
+    token: token.problem ?? (isRefused ? PREFLIGHT_TEXT.NOT_ERC20 : held === null ? "Wait until this token has been read." : null),
     amount: isTooMuch ? "The distributor holds less than that." : amount.problem,
     to: to.address === address ? "This is the distributor itself. Enter another address." : to.problem,
   };
-  const shown = isChecked ? problems : { token: held === null ? problems.token : null, amount: null, to: null };
+  const shown = isChecked ? problems : { token: isRefused ? problems.token : null, amount: null, to: null };
 
   const giveBack = async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
     setIsChecked(true);
-    if (Object.values(problems).some((problem) => problem !== null) || token.address === null || amount.amount === null || to.address === null || held == null) {
+    if (Object.values(problems).some((problem) => problem !== null) || token.address === null || amount.amount === null || to.address === null || held === null) {
       requestAnimationFrame(() => { focusFirstError(form); });
       return;
     }
@@ -78,7 +81,7 @@ export function TokensSection({ address, asset, owner, onChanged }: Props) {
         {error !== null && <ErrorState onRetry={() => void refetch()} />}
         <Field
           error={shown.amount}
-          help={held == null ? undefined : `The distributor holds ${amountText(held.balance, held.decimals).exact} ${held.symbol}.`}
+          help={held === null ? undefined : `The distributor holds ${amountText(held.balance, held.decimals).exact} ${held.symbol}.`}
           label="Amount"
         >
           {(control) => <Input {...control} inputMode="decimal" onChange={(event) => { change({ amount: event.target.value }); }} value={entries.amount} />}

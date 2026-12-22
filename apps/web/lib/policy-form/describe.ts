@@ -46,7 +46,8 @@ function recipientsOf({ policy }: CreateEntries, check: CreateContext["check"]):
     const { shares } = readRecipients(policy.shares);
     return shares.length === 0 ? OPEN : countOf(shares.length, "address", "addresses");
   }
-  return check?.token == null ? "Token holders" : `Holders of ${check.token.symbol}`;
+  const token = check?.token ?? null;
+  return token === null ? "Token holders" : `Holders of ${token.symbol}`;
 }
 
 function splitterOf({ hasSplitter, sharePercent, beneficiary }: CreateEntries): string {

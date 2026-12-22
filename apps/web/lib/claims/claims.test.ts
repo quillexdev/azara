@@ -60,8 +60,9 @@ function network({ refusals = {}, roots = {}, answer }: { refusals?: Refusals; r
   };
   const call = ({ to, data }: { to: Address; data: Hex }): Hex => {
     if (to === settings.factory) {
-      const { args } = decodeFunctionData({ abi: factoryAbi, data });
-      return encodeFunctionResult({ abi: factoryAbi, functionName: "isDistributor", result: String(args[0]).toLowerCase() === DISTRIBUTOR });
+      const { functionName, args } = decodeFunctionData({ abi: factoryAbi, data });
+      if (functionName !== "isDistributor") throw new Error(`unexpected ${functionName}`);
+      return encodeFunctionResult({ abi: factoryAbi, functionName, result: args[0].toLowerCase() === DISTRIBUTOR });
     }
     if (to === MULTICALL) {
       const { args } = decodeFunctionData({ abi: multicallAbi, data });
@@ -69,7 +70,7 @@ function network({ refusals = {}, roots = {}, answer }: { refusals?: Refusals; r
       return encodeFunctionResult({ abi: multicallAbi, functionName: "aggregate3", result: args[0].map(({ callData }) => claimResult(callData)) });
     }
     const { args } = decodeFunctionData({ abi: distributorAbi, data });
-    const id = Number(args?.[0]);
+    const id = Number(args[0]);
     const zero = `0x${"00".repeat(32)}` as const;
     return encodeFunctionResult({
       abi: distributorAbi, functionName: "epoch",

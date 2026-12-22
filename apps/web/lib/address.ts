@@ -27,5 +27,5 @@ function isChecksumRight(digits: string): boolean {
   const lower = digits.toLowerCase();
   if (digits === lower || digits === digits.toUpperCase()) return true;
   const hash = keccak256Hex(new TextEncoder().encode(lower)).slice(2);
-  return [...lower].every((digit, index) => digits[index] === (Number.parseInt(hash[index] ?? "0", 16) >= 8 ? digit.toUpperCase() : digit));
+  return Array.from(lower).every((digit, index) => digits[index] === (Number.parseInt(hash[index] ?? "0", 16) >= 8 ? digit.toUpperCase() : digit));
 }

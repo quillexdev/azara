@@ -31,18 +31,18 @@ function network({ state = {}, token = {}, code, isSilent = false }: Network) {
     if (to === chain.contracts?.multicall3?.address) {
       if (isSilent) throw new HttpRequestError({ url: "http://node.example" });
       const { args } = decodeFunctionData({ abi: multicall3Abi, data });
-      const calls = args?.[0] as readonly { callData: Hex }[];
+      const calls = args[0] as readonly { callData: Hex }[];
       return encodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", result: calls.map(({ callData }) => askToken(callData)) });
     }
     const { functionName } = decodeFunctionData({ abi: distributorAbi, data });
-    return encodeFunctionResult({ abi: distributorAbi, functionName, result: answers[functionName] } as never);
+    return encodeFunctionResult({ abi: distributorAbi, functionName, result: answers[functionName] });
   };
   const askToken = (data: Hex) => {
     const { functionName } = decodeFunctionData({ abi: erc20Abi, data });
     if (functionName === "symbol" && token.symbol !== undefined) return { success: true, returnData: token.symbol };
     const result = { symbol: "ROSE", decimals: token.decimals, balanceOf: token.balance }[functionName as "symbol" | "decimals" | "balanceOf"];
     if (result === undefined) return { success: false, returnData: "0x" as const };
-    return { success: true, returnData: encodeFunctionResult({ abi: erc20Abi, functionName, result } as never) };
+    return { success: true, returnData: encodeFunctionResult({ abi: erc20Abi, functionName, result }) };
   };
   return createPublicClient({
     chain,
@@ -115,7 +115,5 @@ test.each([
   [onChain.returnToken(DISTRIBUTOR, TOKEN, OWNER, 5n), "rescue", [TOKEN, OWNER, 5n]],
 ])("transaction %# goes to the distributor and says what it should", (call, functionName, args) => {
   expect(call.to).toBe(DISTRIBUTOR);
-  const sent = decodeFunctionData({ abi: distributorAbi, data: encodeFunctionData(call as never) });
-  expect(sent.functionName).toBe(functionName);
-  expect(sent.args?.map((value) => (typeof value === "string" ? value.toLowerCase() : value))).toEqual(args);
+  expect(encodeFunctionData(call)).toBe(encodeFunctionData({ abi: distributorAbi, functionName, args } as never));
 });

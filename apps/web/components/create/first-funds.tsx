@@ -22,7 +22,7 @@ export function FirstFunds({ target, asset }: { target: Address; asset: Asset })
   const { state, isBusy, send } = useTransaction();
   const [text, setText] = useState("");
   const [isChecked, setIsChecked] = useState(false);
-  const { data: balance, refetch } = useQuery({
+  const { data, refetch } = useQuery({
     queryKey: ["balance", asset.address, wallet],
     queryFn: async () => {
       const [{ publicClient }, { balanceOf }] = await Promise.all([import("@/lib/chain.ts"), import("./funds.ts")]);
@@ -31,8 +31,9 @@ export function FirstFunds({ target, asset }: { target: Address; asset: Asset })
     enabled: wallet !== null && transactionsOff === null,
   });
 
+  const balance = data ?? null;
   const { amount, problem: typo } = readPayment(text, asset.decimals);
-  const isTooMuch = amount !== null && balance != null && amount > balance;
+  const isTooMuch = amount !== null && balance !== null && amount > balance;
   const problem = isTooMuch ? notEnoughText(amountText(amount, asset.decimals).exact, asset.symbol) : typo;
   const fund = async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -54,7 +55,7 @@ export function FirstFunds({ target, asset }: { target: Address; asset: Asset })
     <form className="grid max-w-measure gap-4" noValidate onSubmit={(event) => void fund(event)}>
       <Field
         error={isChecked ? problem : null}
-        help={balance == null ? "Try a small amount first." : `Try a small amount first. This wallet holds ${amountText(balance, asset.decimals).short} ${asset.symbol}.`}
+        help={balance === null ? "Try a small amount first." : `Try a small amount first. This wallet holds ${amountText(balance, asset.decimals).short} ${asset.symbol}.`}
         label="Amount"
       >
         {(control) => (

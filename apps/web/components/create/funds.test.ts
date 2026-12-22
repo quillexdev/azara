@@ -31,6 +31,6 @@ describe("the payout asset", () => {
     expect(call.to).toBe(USDG);
     if (call.abi === undefined) throw new Error("a token needs a call");
     const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: encodeFunctionData(call) });
-    expect([functionName, ...(args ?? [])].map((value) => String(value).toLowerCase())).toEqual(["transfer", TARGET, "5"]);
+    expect([functionName, ...args].map((value) => String(value).toLowerCase())).toEqual(["transfer", TARGET, "5"]);
   });
 });

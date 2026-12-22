@@ -54,7 +54,7 @@ describe("the transaction", () => {
   test("makes the splitter at the same time when there is one", () => {
     const { functionName, args } = decodeFunctionData({ abi: factoryAbi, data: encodeFunctionData(createCall(FACTORY, split, HASH, SALT)) });
     expect(functionName).toBe("createDistributorWithSplitter");
-    expect(args?.slice(1)).toEqual([BENEFICIARY, 1_250]);
+    expect(args.slice(1)).toEqual([BENEFICIARY, 1_250]);
   });
 });
 

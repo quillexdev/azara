@@ -19,7 +19,7 @@ describe("a list of shares", () => {
 
   test("names every line that can't be used, by its number in the text", () => {
     const text = [
-      `${A}, 60`, "", "0x12, 5", `${B}`, `${C}, 1,000`, `${B}, 33.5`, `${C}, 0`, `${C}, -1`, `${A.toUpperCase().replace("X", "x")}, 7`,
+      `${A}, 60`, "", "0x12, 5", B, `${C}, 1,000`, `${B}, 33.5`, `${C}, 0`, `${C}, -1`, `${A.toUpperCase().replace("X", "x")}, 7`,
       "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD, 5", `0x${"00".repeat(20)}, 5`,
     ].join("\n");
     expect(linesWith(text)).toEqual([
@@ -45,7 +45,7 @@ describe("a list of shares", () => {
   });
 
   test("a first line with an address in it is never taken for a title", () => {
-    expect(readShares(`${A}`).problems).toHaveLength(1);
+    expect(readShares(A).problems).toHaveLength(1);
     expect(linesWith("azara.eth, 5")).toHaveLength(1);
   });
 

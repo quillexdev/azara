@@ -71,7 +71,7 @@ describe("rules that exist", () => {
 
   test("name the token of the holders once it has been checked", () => {
     const [rules, shares] = [holders, list].map((entries) => readPolicy(entries, context).value);
-    if (rules == null || shares == null) throw new Error("these rules are valid");
+    if (!rules || !shares) throw new Error("these rules are valid");
     expect(recipientsOf(rules, ROSE_CHECK)).toEqual({ kind: "holders", token: ROSE_CHECK.token });
     expect(recipientsOf(rules, null)).toEqual({ kind: "unknown" });
     expect(recipientsOf(shares, null)).toEqual({ kind: "fixed", count: 2 });

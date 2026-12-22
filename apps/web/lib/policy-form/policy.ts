@@ -164,7 +164,8 @@ export function entriesOf(policy: Policy, asset: Asset, check: PreflightResponse
 /** Whom rules pay that the API hasn't seen yet, for the components that put them into words. */
 export function recipientsOf(policy: Policy, check: PreflightResponse | null): Recipients {
   if (policy.mode === "fixed-split") return { kind: "fixed", count: policy.shares.length };
-  return check?.token == null ? { kind: "unknown" } : { kind: "holders", token: check.token };
+  const token = check?.token ?? null;
+  return token === null ? { kind: "unknown" } : { kind: "holders", token };
 }
 
 /** How many transfers a period of this length would have. Undefined while nobody knows. */
