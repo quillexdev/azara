@@ -41,6 +41,9 @@ async function findServices({ run: { env, database: { db }, signal }, api }: Ear
   const beats = await readBeats(db);
   mustEqual("what is wrong with the services", [...WAITING, "ops"].flatMap((name) => whyNotAlive(beats, name, env.APP_COMMIT) ?? []), []);
   mustEqual("what the services do", WAITING.map((name) => beats.get(name)?.detail.state), WAITING.map(() => "awaiting_contracts"));
+  // The factory names both for good, so they have to hold the keys of the addresses that it gets.
+  const { publisher, attester } = operatorsOf(env);
+  mustEqual("the wallets of the operators", ["publisher", "attester"].map((name) => beats.get(name)?.detail.wallet), [publisher, attester]);
 
   const status = await api.get("/v1/status", statusResponse);
   mustEqual("the contracts on the status page", status.contractsReady, false);
@@ -48,7 +51,7 @@ async function findServices({ run: { env, database: { db }, signal }, api }: Ear
     api: "ok", ...Object.fromEntries(WAITING.map((name) => [name, "waiting"])),
   });
   mustEqual("the versions of the services", [...new Set(status.services.map(({ version }) => version))], [env.APP_COMMIT]);
-  evidence({ version: env.APP_COMMIT, overall: status.overall });
+  evidence({ version: env.APP_COMMIT, overall: status.overall, publisher, attester });
 }
 
 /** The address follows from the first transaction of the Treasury, so the Treasury must not have sent any. */
@@ -56,7 +59,6 @@ async function announceFactory({ run: { env }, api, treasury, rpcs }: Early, { e
   const [factory] = planContracts(env.APP_ENV, treasury);
   const [config, { items }] = await Promise.all([api.get("/v1/config", configResponse), api.get("/v1/distributors", distributorsResponse)]);
   mustEqual("the factory that everybody is told about", config.factory, factory.address);
-  mustEqual("the operators that everybody is told about", config.operators, operatorsOf(env));
   mustEqual("whether the contracts are ready, and how many distributors there are", [config.contractsReady, items.length], [false, 0]);
   for (const { host, client } of rpcs) {
     const [code, sent] = await Promise.all([client.getCode({ address: factory.address }), client.getTransactionCount({ address: treasury })]);
