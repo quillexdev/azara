@@ -105,7 +105,8 @@ export async function startService<Shape extends z.ZodRawShape, Prepared>(
   const detail: HeartbeatDetail = { state: "working" };
   /** Answers whether there was no heartbeat of this service yet. */
   const beat = async (): Promise<boolean> => {
-    const values = { version: base.APP_COMMIT, detail: { ...detail, alerts: alerts.recent }, at: sql`now()` };
+    const peakMemoryMb = Math.ceil(process.resourceUsage().maxRSS / 1_024); // the most that this process has ever used
+    const values = { version: base.APP_COMMIT, detail: { ...detail, alerts: alerts.recent, peakMemoryMb }, at: sql`now()` };
     const [row] = await database.db
       .insert(heartbeats)
       .values({ service: name, ...values })
