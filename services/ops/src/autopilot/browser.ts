@@ -10,6 +10,7 @@ import type { LocalAccount, PublicClient } from "viem";
 import { z } from "zod";
 import { PREVIEW_COOKIE, signPreview } from "../../../../apps/web/lib/preview.ts";
 import { Wallet } from "../acceptance/wallets.ts";
+import { untilAlive } from "../acceptance/web/visits.ts";
 import { lowercase } from "../context.ts";
 import { NeedsAgent } from "./steps.ts";
 
@@ -101,6 +102,7 @@ async function visit<T>(site: Site, path: string, use: (page: Page) => Promise<T
     const page = await context.newPage();
     await page.goto(path);
     try {
+      await untilAlive(page, site.signal);
       return await use(page);
     } catch (error) {
       const text = await page.innerText("body", { timeout: 1_000 }).catch(() => "nothing");

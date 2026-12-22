@@ -20,15 +20,19 @@ import { NeedsAgent } from "./steps.ts";
 const RECIPIENT = 5;
 const HASH: Hex = `0x${"11".repeat(32)}`;
 
+/** React brings a page to life a moment after it has loaded. It leaves a mark on every button, and a click before that gets lost. */
+const COME_TO_LIFE = "const bringToLife = (id, onclick) => setTimeout(() => Object.assign(document.getElementById(id), { onclick, __reactProps$test: {} }), 500);";
+
 /** Finds wallets as a real site does, and shows what was claimed before from the start. */
 const claimPage = (call: { to: Address; data: Hex; value?: Hex }) => `<!DOCTYPE html>
 <button id="connect">Connect wallet</button> <div id="wallets"></div> <h2>Claimed</h2> <div id="payouts"></div>
 <script>
+  ${COME_TO_LIFE}
   const [payouts, list, found] = [document.getElementById("payouts"), document.getElementById("wallets"), new Map()];
   addEventListener("eip6963:announceProvider", ({ detail }) => found.set(detail.info.uuid, detail));
   dispatchEvent(new Event("eip6963:requestProvider"));
   const button = (place, text, onclick) => place.append(Object.assign(document.createElement("button"), { textContent: text, onclick }));
-  document.getElementById("connect").onclick = () => {
+  bringToLife("connect", () => {
     for (const { info, provider } of found.values()) button(list, info.name, async () => {
       const [from] = await provider.request({ method: "eth_requestAccounts" });
       const chainId = await provider.request({ method: "eth_chainId" });
@@ -38,15 +42,16 @@ const claimPage = (call: { to: Address; data: Hex; value?: Hex }) => `<!DOCTYPE 
         await provider.request({ method: "eth_sendTransaction", params: [{ from, ...${JSON.stringify(call)} }] });
       });
     });
-  };
+  });
 </script>`;
 
 /** Computes for a moment, and then says what the test wants to hear, once in words and once in a drawing, as the site does. */
 const epochPage = (answer: string) => `<!DOCTYPE html>
 <button id="recompute">Recompute</button> <p class="result"></p> <svg><text class="result" y="20"></text></svg>
 <script>
+  ${COME_TO_LIFE}
   const show = () => document.querySelectorAll(".result").forEach((place) => { place.textContent = ${JSON.stringify(answer)}; });
-  document.getElementById("recompute").onclick = () => setTimeout(show, 300);
+  bringToLife("recompute", () => setTimeout(show, 300));
 </script>`;
 
 let chain: TestChain;
