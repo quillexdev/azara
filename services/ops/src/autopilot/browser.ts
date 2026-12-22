@@ -1,0 +1,112 @@
+// Uses the website as a visitor does, with a wallet that this process holds. The key never enters
+// the page, which only gets addresses, answers of the RPC, and hashes of transactions.
+import { chromium } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import type { Address, Hex } from "@azara/protocol";
+import type { Logger } from "@azara/shared";
+import { toHex } from "viem";
+import type { LocalAccount, PublicClient } from "viem";
+import { z } from "zod";
+import { PREVIEW_COOKIE, signPreview } from "../../../../apps/web/lib/preview.ts";
+import { Wallet } from "../acceptance/wallets.ts";
+import { lowercase } from "../context.ts";
+import { NeedsAgent } from "./steps.ts";
+
+const WALLET_NAME = "Azara test wallet";
+/** The site looks for new payouts on its own, and the indexer may be a little behind. */
+const PATIENCE_MS = 90_000;
+
+/** The secret opens the site while it is still closed. */
+export type Site = { url: string; secret: string; log: Logger; signal: AbortSignal };
+export type Claimer = { account: LocalAccount; chainId: number; client: PublicClient };
+
+/** Connects a wallet on the page for claims, and presses `Claim all`. Returns the transaction that this led to. */
+export async function claimOnSite(site: Site, { account, chainId, client }: Claimer, distributor: Address): Promise<Hex> {
+  const wallet = new Wallet(account, { chainId, client, signal: site.signal, pollMs: 1_000, height: 0n });
+  const allowed = [distributor, lowercase(client.chain?.contracts?.multicall3?.address ?? "")];
+  const sent: Hex[] = [];
+  const answer = async (method: string, params: readonly unknown[]): Promise<unknown> => {
+    switch (method) {
+      case "eth_accounts":
+      case "eth_requestAccounts":
+        return [wallet.address];
+      case "eth_chainId":
+        return toHex(chainId);
+      case "eth_sendTransaction": {
+        const { to, data, value } = transaction.parse(params[0]);
+        // Whatever the page asks for, this wallet only signs claims.
+        if (!allowed.includes(to) || BigInt(value) !== 0n) throw new Error(`the site asked for a transaction to ${to} with ${value} wei`);
+        const { transactionHash } = await wallet.send({ to, data });
+        sent.push(transactionHash);
+        return transactionHash;
+      }
+      default:
+        return await client.request({ method, params } as never);
+    }
+  };
+  await visit(site, "/claim", async (page) => {
+    await page.getByRole("button", { name: "Connect wallet" }).first().click();
+    await page.getByRole("button", { name: WALLET_NAME }).click();
+    await page.getByRole("button", { name: "Claim all" }).click();
+    await page.getByText("Claimed", { exact: true }).first().waitFor();
+  }, answer);
+  const [hash] = sent;
+  if (hash === undefined) throw new Error("the site said that the payout was claimed, but asked for no transaction");
+  return hash;
+}
+
+/** Lets the browser compute an epoch again. Fails unless the page says that it matches the chain. */
+export async function recomputeOnSite(site: Site, distributor: Address, epoch: bigint): Promise<void> {
+  await visit(site, `/d/${distributor}/epochs/${epoch}`, async (page) => {
+    await page.getByRole("button", { name: "Recompute" }).first().click();
+    const [match, noMatch] = [page.getByText("Match", { exact: true }), page.getByText("No match", { exact: true })];
+    await match.or(noMatch).first().waitFor();
+    if (await noMatch.isVisible()) throw new NeedsAgent(`The website reached another root for epoch ${epoch} of ${distributor}.`);
+  });
+}
+
+const transaction = z.object({
+  to: z.string().regex(/^0x[0-9a-fA-F]{40}$/).transform(lowercase),
+  data: z.string().regex(/^0x[0-9a-fA-F]*$/).transform((data) => data as Hex).default("0x"),
+  value: z.string().default("0x0"),
+});
+
+/** Announces a wallet as EIP-6963 asks, and hands every request to this process. Runs in the page before anything else. */
+const ANNOUNCE = `(() => {
+  const provider = { on() {}, removeListener() {}, request: ({ method, params }) => window.azaraWallet(method, params ?? []) };
+  const icon = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/%3E";
+  const detail = Object.freeze({ info: { uuid: crypto.randomUUID(), name: ${JSON.stringify(WALLET_NAME)}, icon, rdns: "azara.test" }, provider });
+  const announce = () => window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail }));
+  window.addEventListener("eip6963:requestProvider", announce);
+  announce();
+})();`;
+
+type AnswerWallet = (method: string, params: readonly unknown[]) => Promise<unknown>;
+
+async function visit({ url, secret, log, signal }: Site, path: string, use: (page: Page) => Promise<void>, answer?: AnswerWallet): Promise<void> {
+  signal.throwIfAborted();
+  const browser = await chromium.launch();
+  const close = () => void browser.close();
+  signal.addEventListener("abort", close, { once: true });
+  try {
+    const context = await browser.newContext({ baseURL: url });
+    context.setDefaultTimeout(PATIENCE_MS);
+    await context.addCookies([{ name: PREVIEW_COOKIE, value: signPreview(secret), url, httpOnly: true }]);
+    if (answer !== undefined) {
+      await context.exposeFunction("azaraWallet", answer);
+      await context.addInitScript(ANNOUNCE);
+    }
+    const page = await context.newPage();
+    await page.goto(path);
+    try {
+      await use(page);
+    } catch (error) {
+      const text = await page.innerText("body", { timeout: 1_000 }).catch(() => "nothing");
+      log.warn({ path, text: text.slice(0, 2_000) }, "what the page showed when it did not go on");
+      throw error;
+    }
+  } finally {
+    signal.removeEventListener("abort", close);
+    await browser.close();
+  }
+}

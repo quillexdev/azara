@@ -52,8 +52,8 @@ export async function lockServices(env: DatabaseAdmin, isLocked: boolean): Promi
   });
 }
 
-/** Removes every table and creates them again, empty. */
-export async function rebuildDatabase(env: DatabaseAdmin): Promise<string[]> {
+/** Removes every table. */
+export async function emptyDatabase(env: DatabaseAdmin): Promise<void> {
   await asAdmin(env, async (client) => {
     await client.query("begin");
     await client.query("drop schema if exists attester cascade");
@@ -61,5 +61,10 @@ export async function rebuildDatabase(env: DatabaseAdmin): Promise<string[]> {
     await client.query("create schema public authorization azara_migrator");
     await client.query("commit");
   });
+}
+
+/** Removes every table and creates them again, empty. */
+export async function rebuildDatabase(env: DatabaseAdmin): Promise<string[]> {
+  await emptyDatabase(env);
   return await migrateDatabase(env);
 }
