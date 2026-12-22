@@ -1,5 +1,6 @@
-// The contract interfaces from docs/17 section 4. A contract test compares them
-// with the compiled artifacts.
+// The contract interfaces from docs/17 section 4, with the errors that the
+// contracts inherit from OpenZeppelin. `contracts/check-abi.ts` compares them with
+// the compiled contracts.
 import { parseAbi } from "viem";
 
 export const factoryAbi = parseAbi([
@@ -101,6 +102,9 @@ export const distributorAbi = parseAbi([
   "event OwnershipTransferStarted(address indexed previousOwner, address indexed newOwner)",
   "event OwnershipTransferred(address indexed previousOwner, address indexed newOwner)",
   "error OwnableUnauthorizedAccount(address account)",
+  "error OwnableInvalidOwner(address owner)",
+  "error ReentrancyGuardReentrantCall()",
+  "error SafeERC20FailedOperation(address token)",
   "receive() external payable",
 ]);
 
@@ -131,6 +135,8 @@ export const splitterAbi = parseAbi([
   "error NotBeneficiary()",
   "error TransferFailed()",
   "error CannotRescueAsset()",
+  "error ReentrancyGuardReentrantCall()",
+  "error SafeERC20FailedOperation(address token)",
   "receive() external payable",
 ]);
 

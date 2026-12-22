@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.30;
 
+import {VmSafe} from "forge-std/Vm.sol";
 import {AzaraDistributor} from "../src/AzaraDistributor.sol";
 import {AzaraFactory} from "../src/AzaraFactory.sol";
 import {RevenueSplitter} from "../src/RevenueSplitter.sol";
@@ -183,7 +184,8 @@ contract FactoryTest is AzaraTest {
     }
 
     /// The common limit for contract code is 24,576 bytes, although this chain allows more.
-    function test_fitsOnEveryChain() public view {
+    function test_fitsOnEveryChain() public {
+        vm.skip(vm.isContext(VmSafe.ForgeContext.Coverage), "coverage builds without the optimizer");
         assertLt(address(factory).code.length, 24_576);
         assertLt(address(distributor).code.length, 24_576);
     }
