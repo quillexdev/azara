@@ -1,15 +1,19 @@
 import { TEST_SETTINGS } from "./settings.ts";
 import { computeEpoch, hashLeaf, verifyProof, writeResult } from "@azara/protocol";
 import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
-import { epochStatusSchema, payoutStatusSchema, preflightReasonSchema } from "@azara/protocol/api";
+import {
+  accountPayoutsResponse, configResponse, distributorResponse, distributorsResponse, epochResponse, epochsResponse,
+  fundingsResponse, launchResponse, payoutsResponse, payoutStatusSchema, preflightReasonSchema, preflightResponse,
+  statsResponse, statusResponse,
+} from "@azara/protocol/api";
 import type { DistributorResponse, EpochResponse } from "@azara/protocol/api";
-import { HOLD_CODES } from "@azara/protocol/errors";
 import { createPublicClient, http } from "viem";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { z } from "zod";
 import { createApi } from "@/lib/api.ts";
 import type { Api } from "@/lib/api.ts";
 import { chain } from "@/lib/chain.ts";
-import { startFixture, UNUSABLE_TOKENS, VISITOR } from "./fixture-api.mjs";
+import { SCENARIOS, startFixture, UNUSABLE_TOKENS, VISITOR } from "./fixture-api.mjs";
 import type { Fixture } from "./fixture-api.mjs";
 
 type Page<T> = { items: T[]; nextCursor: string | null };
@@ -25,6 +29,8 @@ async function everyItem<T>(load: (cursor: string | undefined) => Promise<Page<T
   return items;
 }
 
+const raw = async (url: string): Promise<unknown> => (await fetch(url)).json();
+
 describe("the live scenario", () => {
   let fixture: Fixture;
   let api: Api;
@@ -35,7 +41,9 @@ describe("the live scenario", () => {
   beforeAll(async () => {
     fixture = await startFixture();
     api = createApi(fixture.url);
-    const list = await everyItem((cursor) => api.distributors({ cursor }));
+    const directory = await everyItem((cursor) => api.distributors({ cursor }));
+    const own = (await api.distributors({ owner: VISITOR })).items;
+    const list = [...directory, ...own.filter(({ address }) => !directory.some((item) => item.address === address))];
     distributors = await Promise.all(list.map(({ address }) => api.distributor(address)));
     epochs = (
       await Promise.all(
@@ -49,32 +57,36 @@ describe("the live scenario", () => {
   afterEach(() => vi.restoreAllMocks());
   afterAll(() => fixture.close());
 
-  test("covers every state a page has to show", () => {
-    expect(new Set(epochs.map(({ status }) => status))).toEqual(new Set(epochStatusSchema.options));
-    expect(new Set(distributors.map(({ hold }) => hold?.code))).toEqual(new Set([undefined, ...HOLD_CODES]));
-    expect(new Set(distributors.map(({ recipients }) => recipients.kind))).toEqual(new Set(["holders", "fixed", "unknown"]));
-    expect(distributors.some(({ pendingPolicy, pendingOperators }) => pendingPolicy !== null && pendingOperators !== null)).toBe(true);
-    expect(distributors.some(({ indexing }) => indexing !== null)).toBe(true);
-    expect(distributors.some(({ operators }) => !operators.azara)).toBe(true);
-    expect(distributors.some(({ profile }) => profile === null)).toBe(true);
-    expect(distributors.some(({ profile }) => profile?.name.length === 40)).toBe(true);
+  test("has the longest names and symbols, one recipient and more than a thousand", () => {
+    expect(distributors.some(({ profile }) => /^\w{40}$/.test(profile?.name ?? ""))).toBe(true);
+    expect(distributors.some(({ asset }) => /^\w{40}$/.test(asset.symbol))).toBe(true);
+    expect(distributors.some(({ recipients }) => recipients.kind === "holders" && /^\w{40}$/.test(recipients.token.symbol))).toBe(true);
     expect(epochs.some(({ recipients }) => recipients === 1)).toBe(true);
     expect(epochs.some(({ recipients }) => recipients > 1_000)).toBe(true);
+  });
+
+  test("lists only assets that Azara checked, unless somebody asks for an owner", async () => {
+    const checked = (await api.config()).assets.map(({ address }) => address);
+    const directory = await everyItem((cursor) => api.distributors({ cursor }));
+    expect(directory.every(({ asset }) => checked.includes(asset.address))).toBe(true);
+    const own = (await api.distributors({ owner: VISITOR })).items;
+    expect(own.some(({ asset }) => !checked.includes(asset.address))).toBe(true);
+    expect((await api.stats()).distributors).toBe(directory.length);
   });
 
   test("sends nothing that the schemas don't know", async () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.now()); // or the two answers could name different seconds
     const address = distributors[0]?.address ?? VISITOR;
-    const raw = async (path: string): Promise<unknown> => (await fetch(`${fixture.url}/v1${path}`)).json();
-    expect(await raw("/config")).toEqual(await api.config());
-    expect(await raw("/launch")).toEqual(await api.launch());
-    expect(await raw("/stats")).toEqual(await api.stats());
-    expect(await raw(`/distributors/${address}`)).toEqual(await api.distributor(address));
-    expect(await raw(`/accounts/${VISITOR}/payouts`)).toEqual(await api.accountPayouts(VISITOR));
+    const root = `${fixture.url}/v1`;
+    expect(await raw(`${root}/config`)).toEqual(await api.config());
+    expect(await raw(`${root}/launch`)).toEqual(await api.launch());
+    expect(await raw(`${root}/stats`)).toEqual(await api.stats());
+    expect(await raw(`${root}/distributors/${address}`)).toEqual(await api.distributor(address));
+    expect(await raw(`${root}/accounts/${VISITOR}/payouts`)).toEqual(await api.accountPayouts(VISITOR));
   });
 
   test("has epochs that can be recomputed, with proofs that verify", async () => {
-    for (const epoch of epochs.filter(({ id }) => id < 7)) {
+    for (const epoch of epochs.filter(({ id, ledgerBytes }) => id < 7 && ledgerBytes !== null)) {
       const result = computeEpoch(await api.ledger(epoch.dataHash));
       expect(result.root).toBe(epoch.root);
       expect(result.dataHash).toBe(epoch.dataHash);
@@ -127,6 +139,9 @@ describe("the live scenario", () => {
     await expect(api.distributor(VISITOR)).rejects.toMatchObject({ code: "DISTRIBUTOR_NOT_FOUND" });
     await expect(api.epoch(first?.address ?? VISITOR, 999)).rejects.toMatchObject({ code: "EPOCH_NOT_FOUND" });
     await expect(api.ledger(`0x${"00".repeat(32)}`)).rejects.toMatchObject({ code: "LEDGER_NOT_FOUND" });
+    // Other operators computed this one, so Azara knows only what is on chain.
+    const foreign = epochs.find(({ ledgerBytes }) => ledgerBytes === null);
+    await expect(api.ledger(foreign?.dataHash ?? "0x")).rejects.toMatchObject({ code: "LEDGER_NOT_FOUND" });
   });
 
   test("has an RPC that agrees with the API", async () => {
@@ -191,4 +206,66 @@ describe("the other scenarios", () => {
     await expect(createApi(fixture.url).config()).rejects.toMatchObject({ code: "UNREACHABLE" });
     await fixture.close();
   });
+});
+
+describe("all scenarios together", () => {
+  /** Names every state that a page has to show: null or not, each choice, yes and no. */
+  function statesOf(schema: z.core.$ZodType, path: string): string[] {
+    if (schema instanceof z.ZodNullable) return [`${path} is null`, `${path} is given`, ...statesOf(schema.unwrap(), path)];
+    if (schema instanceof z.ZodArray) return statesOf(schema.element, `${path}[]`);
+    if (schema instanceof z.ZodUnion) return schema.options.flatMap((option) => statesOf(option, path));
+    if (schema instanceof z.ZodEnum) return schema.options.map((option) => `${path} is ${option}`);
+    if (schema instanceof z.ZodLiteral) return [...schema.values].map((value) => `${path} is ${String(value)}`);
+    if (schema instanceof z.ZodBoolean) return [`${path} is true`, `${path} is false`];
+    if (!(schema instanceof z.ZodObject)) return [];
+    return Object.entries(schema.shape).flatMap(([name, part]) => statesOf(part, `${path}.${name}`));
+  }
+
+  function statesIn(value: unknown, path: string): string[] {
+    if (value === null) return [`${path} is null`];
+    const parts = Array.isArray(value)
+      ? value.flatMap((item) => statesIn(item, `${path}[]`))
+      : typeof value === "object"
+        ? Object.entries(value).flatMap(([name, part]) => statesIn(part, `${path}.${name}`))
+        : [`${path} is ${String(value)}`];
+    return [`${path} is given`, ...parts];
+  }
+
+  test("show every state that an answer can have", async () => {
+    const seen = new Set<string>();
+    for (const scenario of SCENARIOS.filter((name) => name !== "down")) {
+      const fixture = await startFixture({ scenario });
+      const root = `${fixture.url}/v1`;
+      const note = async (name: string, path: string) => {
+        for (const state of statesIn(await raw(`${root}${path}`), name)) seen.add(state);
+      };
+      const api = createApi(fixture.url);
+      const list = [...(await everyItem((cursor) => api.distributors({ cursor }))), ...(await api.distributors({ owner: VISITOR })).items];
+      await Promise.all([
+        note("config", "/config"), note("stats", "/stats"), note("status", "/status"), note("launch", "/launch"),
+        note("distributors", "/distributors?limit=100"), note("accountPayouts", `/accounts/${VISITOR}/payouts?limit=100`),
+        ...Object.values(UNUSABLE_TOKENS).map((token) => note("preflight", `/tokens/${token}/preflight`)),
+      ]);
+      for (const { address, recipients } of list) {
+        const { items } = await api.epochs(address);
+        await Promise.all([
+          note("distributor", `/distributors/${address}`), note("fundings", `/distributors/${address}/fundings`),
+          note("epochs", `/distributors/${address}/epochs?limit=100`),
+          ...(recipients.kind === "holders" ? [note("preflight", `/tokens/${recipients.token.address}/preflight`)] : []),
+          ...items.flatMap(({ id }) => [
+            note("epoch", `/distributors/${address}/epochs/${id}`), note("payouts", `/distributors/${address}/epochs/${id}/payouts`),
+          ]),
+        ]);
+      }
+      await fixture.close();
+    }
+    const wanted = [
+      ...statesOf(configResponse, "config"), ...statesOf(statsResponse, "stats"), ...statesOf(statusResponse, "status"),
+      ...statesOf(launchResponse, "launch"), ...statesOf(distributorsResponse, "distributors"), ...statesOf(distributorResponse, "distributor"),
+      ...statesOf(fundingsResponse, "fundings"), ...statesOf(epochsResponse, "epochs"), ...statesOf(epochResponse, "epoch"),
+      ...statesOf(payoutsResponse, "payouts"), ...statesOf(accountPayoutsResponse, "accountPayouts"), ...statesOf(preflightResponse, "preflight"),
+    ];
+    const missing = [...new Set(wanted)].filter((state) => !seen.has(state));
+    expect(missing).toEqual([]);
+  }, 60_000);
 });

@@ -55,21 +55,22 @@ async function branchFor({ distributor, id }: EpochResponse) {
 }
 
 async function load() {
-  const { items } = await api.distributors({ limit: 100 });
-  const named = async (name: string) => {
-    const found = items.find((item) => item.name === name);
-    if (found === undefined) throw new Error(`the fixture has no ${name}`);
+  const [{ items }, { items: own }] = await Promise.all([api.distributors({ limit: 100 }), api.distributors({ owner: VISITOR })]);
+  const named = async (start: string) => {
+    const found = [...items, ...own].find((item) => item.name?.startsWith(start));
+    if (found === undefined) throw new Error(`the fixture has no ${start}`);
     return await api.distributor(found.address);
   };
-  const [rose, fern, sage, solo] = await Promise.all([
-    named("Rose Garden"), named("The Fern and Bracken Exchange Fee Return"), named("Sage Collective"), named("Solo"),
+  const [rose, fern, sage, solo, giant] = await Promise.all([
+    named("Rose Garden"), named("The Fern"), named("Sage Collective"), named("Solo"), named("Giantsequoia"),
   ]);
   const epochs = await Promise.all([
     api.epoch(rose.address, 6), api.epoch(rose.address, 7), api.epoch(fern.address, 1), api.epoch(sage.address, 38), api.epoch(solo.address, 1),
+    api.epoch(giant.address, 1),
   ]);
   const open = (await api.accountPayouts(VISITOR, { limit: 100 })).items.filter(({ expiresAt }) => (expiresAt ?? 0) > Date.now() / 1_000);
   return {
-    items, rose, fern, sage, epochs, branches: await Promise.all(epochs.map(branchFor)),
+    rows: [...items.slice(0, 12), ...own.filter(({ name }) => name?.length === 40)], rose, fern, sage, epochs, branches: await Promise.all(epochs.map(branchFor)),
     claimable: open.find(({ status }) => status === "claimable"), claimed: open.find(({ status }) => status === "claimed"),
   };
 }
@@ -78,10 +79,10 @@ export default async function Gallery({ searchParams }: { searchParams: Promise<
   const { show } = await searchParams;
   if (show === "missing") notFound();
   if (show === "broken") throw new Error("a page that breaks");
-  const { items, rose, fern, sage, epochs, branches, claimable, claimed } = await load();
-  const [roseEpoch, , fernEpoch] = epochs;
-  const [full, review, medium, small, single] = branches;
-  if (full === undefined || review === undefined || medium === undefined || small === undefined || single === undefined) return null;
+  const { rows, rose, fern, sage, epochs, branches, claimable, claimed } = await load();
+  const [roseEpoch, , fernEpoch, , , giantEpoch] = epochs;
+  const [full, review, medium, small, single, giant] = branches;
+  if (full === undefined || review === undefined || medium === undefined || small === undefined || single === undefined || giant === undefined) return null;
   const { H2, H3, P, Ul, A, Table, Thead, Tr, Th, Td, Code } = {
     H2: elements.h2, H3: elements.h3, P: elements.p, Ul: elements.ul, A: elements.a, Table: elements.table,
     Thead: elements.thead, Tr: elements.tr, Th: elements.th, Td: elements.td, Code: elements.code,
@@ -134,6 +135,7 @@ export default async function Gallery({ searchParams }: { searchParams: Promise<
         <div className="grid gap-12 md:grid-cols-2">
           <EpochPlate branch={full} epoch={roseEpoch} />
           <HowItWorks />
+          <EpochPlate branch={giant} epoch={giantEpoch} />
           <BranchView branch={full} visitor={VISITOR} />
           <BranchView branch={full} recompute={{ leaves: 0.4, tree: 0, isMatch: null }} />
           <BranchView branch={full} recompute={{ leaves: 1, tree: 1, isMatch: true }} />
@@ -178,12 +180,12 @@ export default async function Gallery({ searchParams }: { searchParams: Promise<
             { header: "Next epoch", isNumber: true, cell: ({ nextPeriodEnd }) => (nextPeriodEnd === null ? "Unknown" : dayText(nextPeriodEnd)) },
           ]}
           rowKey={({ address }) => address}
-          rows={items.slice(0, 12)}
+          rows={rows}
         />
       </Show>
 
       <Show title="PolicySentence and PolicyDiff">
-        {[rose, sage].map(({ address, policy, recipients, asset }) => (
+        {[rose, sage, fern].map(({ address, policy, recipients, asset }) => (
           <PolicySentence asset={asset} key={address} policy={policy} recipients={recipients} />
         ))}
         <PolicySentence asset={rose.asset} policy={null} recipients={{ kind: "unknown" }} />

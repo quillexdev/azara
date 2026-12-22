@@ -4,7 +4,7 @@ import { cx } from "@/lib/classes.ts";
 export type Column<Row> = {
   header: string;
   cell: (row: Row) => ReactNode;
-  /** Numbers line up at the right edge. */
+  /** Numbers and dates line up at the right edge, and stay on one line. */
   isNumber?: boolean;
   /** On a phone this cell heads its entry and shows no label. Usually the first column. */
   isTitle?: boolean;
@@ -20,7 +20,8 @@ type Props<Row> = {
 
 /**
  * A real table that turns into a list of entries on screens below 640 px. The roles are written
- * out because browsers forget them once a table is no longer laid out as one.
+ * out because browsers forget them once a table is no longer laid out as one. A long name breaks
+ * anywhere, or it would make the table wider than the page.
  */
 export function DataTable<Row>({ caption, columns, rows, rowKey }: Props<Row>) {
   return (
@@ -46,8 +47,8 @@ export function DataTable<Row>({ caption, columns, rows, rowKey }: Props<Row>) {
             {columns.map(({ header, cell, isNumber = false, isTitle = false }) => (
               <td
                 className={cx(
-                  "h-13 py-1 pr-6 last:pr-0 max-sm:flex max-sm:h-auto max-sm:min-h-8 max-sm:items-center max-sm:justify-between max-sm:gap-4 max-sm:p-0",
-                  isNumber && "sm:text-right",
+                  "h-13 py-1 pr-6 wrap-anywhere last:pr-0 max-sm:flex max-sm:h-auto max-sm:min-h-8 max-sm:items-center max-sm:justify-between max-sm:gap-4 max-sm:p-0",
+                  isNumber && "sm:text-right sm:whitespace-nowrap",
                 )}
                 key={header}
                 role="cell"

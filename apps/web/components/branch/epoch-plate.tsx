@@ -14,7 +14,7 @@ export function EpochPlate({ epoch, branch }: { epoch: EpochResponse; branch: Br
     <Plate
       label={
         <>
-          <Link className="text-link font-medium" href={epochPage(distributor, id)}>
+          <Link className="text-link font-medium wrap-anywhere" href={epochPage(distributor, id)}>
             {`Epoch ${id} of ${distributorName ?? shortHex(distributor)}`}
           </Link>
           <dl className="mt-2 flex flex-wrap gap-x-8 gap-y-2 text-15 [&_dt]:text-muted">

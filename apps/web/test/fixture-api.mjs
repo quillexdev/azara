@@ -6,15 +6,17 @@
 //   node apps/web/test/fixture-api.mjs --port 4010 --scenario live
 //
 //   live      distributors, epochs and payouts in every state there is
-//   empty     the contracts exist, but nobody has created a distributor
+//   empty     the contracts exist, but nobody has created a distributor. The launch waits for mainnet funds
 //   waiting   the contracts don't exist yet
 //   closed    production before its opening
-//   mismatch  like live, but the API belongs to another factory than the site
+//   mismatch  like live, but the API belongs to another factory than the site, and services have trouble
 //   down      the API doesn't answer, the RPC does
 import { createServer } from "node:http";
 import { parseArgs } from "node:util";
-import { canonicalizePolicy, computeEpoch, hashPolicy, parsePolicy, writeResult } from "@azara/protocol";
+import { canonicalizePolicy, computeEpoch, hashPolicy, MAX_EXCLUDED, MAX_SHARES, parsePolicy, writeResult } from "@azara/protocol";
 import { MAINNET_STEPS, TESTNET_STEPS } from "@azara/protocol/launch";
+import allLimits from "../../../contracts/limits.json" with { type: "json" };
+import engine from "../../../engine/verdict.json" with { type: "json" };
 import { answerRpc } from "./fixture-rpc.mjs";
 import { address, blockAt, CHAIN_ID, createWorld, ETH, FACTORY, hash, OPERATORS, preflight, USDG, WETH } from "./fixture-world.mjs";
 
@@ -25,6 +27,8 @@ export const SCENARIOS = ["live", "empty", "waiting", "closed", "mismatch", "dow
 const HOUR = 3_600;
 const DAY = 24 * HOUR;
 const EXPLORER = "https://explorer.testnet.chain.robinhood.com";
+const COMMIT = "3f0c1d5e7a9b2468ace013579bdf02468ace1357";
+const ASSETS = [{ ...ETH, maxPool: "2000000000000000000" }, { ...WETH, maxPool: "2000000000000000000" }, { ...USDG, maxPool: "5000000000" }];
 
 class Refusal extends Error {
   constructor(status, code, reason) {
@@ -36,18 +40,16 @@ const missing = (code) => new Refusal(404, code);
 
 function configOf(scenario) {
   const contractsReady = ["live", "empty", "mismatch"].includes(scenario);
+  const env = scenario === "closed" ? "production" : "staging";
   return {
-    env: scenario === "closed" ? "production" : "staging", chainId: CHAIN_ID,
+    env, chainId: CHAIN_ID,
     factory: scenario === "mismatch" ? address("another factory") : FACTORY, contractsReady,
     siteOpen: scenario !== "closed", explorerUrl: EXPLORER, operators: contractsReady ? OPERATORS : null,
-    assets: [{ ...ETH, maxPool: "2000000000000000000" }, { ...WETH, maxPool: "2000000000000000000" }, { ...USDG, maxPool: "5000000000" }],
-    periods: [DAY, 7 * DAY, 14 * DAY, 30 * DAY],
+    assets: ASSETS, periods: [DAY, 7 * DAY, 14 * DAY, 30 * DAY],
     limits: {
-      roleDelay: 3 * HOUR, staleAfter: 2 * HOUR, minReviewPeriod: 2 * HOUR, maxReviewPeriod: 7 * DAY,
-      minClaimWindow: DAY, maxClaimWindow: 365 * DAY, startRange: 90 * DAY, maxShares: 500, maxExcluded: 200,
-      maxTransfers: 500_000, maxRecipients: 100_000,
+      ...allLimits[env], startRange: 31 * DAY, maxShares: MAX_SHARES, maxExcluded: MAX_EXCLUDED, maxTransfers: 500_000, maxRecipients: 100_000,
     },
-    version: "1.0.0", commit: "3f0c1d5e7a9b2468ace013579bdf02468ace1357",
+    version: "1.0.0", commit: COMMIT,
   };
 }
 
@@ -68,15 +70,19 @@ function summaryOf({ of, epochs }) {
   };
 }
 
+/** The directory and the statistics leave out assets that Azara didn't check. */
+const isListed = ({ of }) => ASSETS.some((asset) => asset.address === of.asset.address);
+
 function listDistributors(entries, query) {
   const text = (query.get("q") ?? "").toLowerCase();
-  const matches = ({ of }) =>
-    [of.address, of.owner, of.profile?.name, of.asset.symbol, of.recipients.token?.symbol].some((value) =>
-      value?.toLowerCase().includes(text),
-    );
+  const [asset, owner] = [query.get("asset"), query.get("owner")];
+  const isFound = ({ of }) =>
+    [of.profile?.name, of.asset.symbol, of.recipients.token?.symbol].some((name) => name?.toLowerCase().includes(text)) ||
+    [of.address, of.owner, of.recipients.token?.address].some((at) => at?.startsWith(text));
   const byAmount = (a, b) => (BigInt(b.claimed) > BigInt(a.claimed) ? 1 : -1);
   return entries
-    .filter((entry) => (query.get("asset") ?? entry.of.asset.address) === entry.of.asset.address && matches(entry))
+    .filter((entry) => (owner === null ? isListed(entry) : entry.of.owner === owner))
+    .filter((entry) => (asset === null || entry.of.asset.address === asset) && isFound(entry))
     .map(summaryOf)
     .sort(query.get("sort") === "claimed" ? byAmount : (a, b) => b.createdAt - a.createdAt);
 }
@@ -128,54 +134,66 @@ function fundingsOf({ of }, now) {
   });
 }
 
+/** What the status says once the attester's engine has a proof. See docs/05 section 7. */
+const PROVED_ENGINE = {
+  ...engine, level: "rattle-proved", rattleCommit: COMMIT, provedAt: "2026-12-20T12:00:00Z",
+  properties: engine.properties.map((property) => ({ ...property, status: property.id === "P6" ? "tested" : "proved" })),
+};
+
 function statusOfSystem(scenario, now) {
   const isWaiting = scenario === "waiting" || scenario === "closed";
-  const service = (name, waits) => ({ name, state: waits && isWaiting ? "waiting" : "ok", lastSeen: now - 12, version: "1.0.0" });
+  const hasTrouble = scenario === "mismatch";
+  const service = (name) => ({ name, state: isWaiting && name !== "api" ? "waiting" : "ok", lastSeen: now - 12, version: COMMIT });
+  const services = ["api", "indexer", "publisher", "attester"].map(service);
+  const [api, indexer, publisher] = services;
+  // The attester has never reported.
+  const inTrouble = [api, { ...indexer, state: "delayed" }, publisher, { name: "attester", state: "down", lastSeen: 0, version: "" }];
   return {
-    overall: "operational", contractsReady: !isWaiting, chainId: CHAIN_ID, latestBlock: String(blockAt(now)),
-    safeBlock: String(blockAt(now - 900)), services: [service("api", false), service("indexer", true), service("publisher", true), service("attester", true)],
-    indexerLagSeconds: 4, heldEpochs: scenario === "live" ? 6 : 0, attesterRpcIndependent: true,
-    engine: {
-      level: "rust", engineSha256: "994aee8fa3454844667a114406a2cb6bc0a001721e533244679def21db468341",
-      sourceCommit: "aa194d74be747d162e5a25310d0f754e7e8de62e", rattleCommit: null, axioms: [], provedAt: null,
-      properties: [
-        { id: "P1", statement: "Payouts never exceed the pool", status: "tested" },
-        { id: "P5", statement: "Every proof verifies against the root", status: "tested" },
-      ],
-    },
+    overall: hasTrouble ? "down" : "operational", contractsReady: !isWaiting, chainId: CHAIN_ID, latestBlock: String(blockAt(now)),
+    safeBlock: String(blockAt(now - 900)), services: hasTrouble ? inTrouble : services,
+    indexerLagSeconds: hasTrouble ? 640 : 4, heldEpochs: scenario === "live" ? 6 : 0, attesterRpcIndependent: !hasTrouble,
+    engine: scenario === "empty" ? PROVED_ENGINE : engine,
     metrics: scenario === "live"
       ? { recomputeMatches: 52, recomputeChecks: 53, onTimeEpochs: 50, totalEpochs: 53 }
       : { recomputeMatches: 0, recomputeChecks: 0, onTimeEpochs: 0, totalEpochs: 0 },
   };
 }
 
-function launchOf(scenario, now) {
-  const isWaiting = scenario === "waiting";
-  const step = (doneUntil) => ({ id, label }, index) => {
-    const state = index < doneUntil ? "done" : index === doneUntil ? (isWaiting ? "waiting" : "running") : "pending";
+/** The steps of a launch that has come to the one at `current`. */
+function stepsUntil(all, now, current, stateThere, detailThere = null) {
+  return all.map(({ id, label }, index) => {
+    const state = index < current ? "done" : index === current ? stateThere : "pending";
     return {
       id, label, state, startedAt: state === "pending" ? null : now - (12 - index) * HOUR,
       finishedAt: state === "done" ? now - (11 - index) * HOUR : null, transactions: state === "done" && index > 0 ? [hash(`launch ${id}`)] : [],
-      detail: state === "running" ? "No alarm so far." : null,
+      detail: index === current ? detailThere : null,
     };
-  };
+  });
+}
+
+function launchOf(scenario, now) {
+  const hasPassed = scenario === "empty";
+  const testnet = {
+    waiting: { state: "waiting_for_funds", balanceWei: "0", soakEndsAt: null, steps: stepsUntil(TESTNET_STEPS, now, 0, "waiting") },
+    mismatch: {
+      state: "needs_agent", balanceWei: "31000000000000000", soakEndsAt: null,
+      steps: stepsUntil(TESTNET_STEPS, now, 4, "needs_agent", "The explorer refused the source code three times."),
+    },
+    live: { state: "soaking", balanceWei: "31000000000000000", soakEndsAt: now + 41 * HOUR, steps: stepsUntil(TESTNET_STEPS, now, 6, "running", "No alarm so far.") },
+    empty: { state: "done", balanceWei: "31000000000000000", soakEndsAt: now - 2 * HOUR, steps: stepsUntil(TESTNET_STEPS, now, TESTNET_STEPS.length) },
+  }[scenario];
+  const items = [
+    { id: "G1", label: "All acceptance tests pass", passed: true, detail: "54 of 54" },
+    { id: "G2", label: "72 hours without an alarm", passed: hasPassed, detail: hasPassed ? "72 of 72 hours" : "41 hours left" },
+  ];
   return {
-    commit: "3f0c1d5e7a9b2468ace013579bdf02468ace1357",
-    testnet: {
-      state: isWaiting ? "waiting_for_funds" : "soaking", chainId: CHAIN_ID, address: address("treasury"),
-      requiredWei: "50000000000000000", balanceWei: isWaiting ? "0" : "31000000000000000",
-      soakEndsAt: isWaiting ? null : now + 41 * HOUR, steps: TESTNET_STEPS.map(step(isWaiting ? 0 : 6)),
-    },
-    gate: {
-      passed: false, checkedAt: isWaiting ? null : now - HOUR,
-      items: isWaiting ? [] : [
-        { id: "G1", label: "All acceptance tests pass", passed: true, detail: "54 of 54" },
-        { id: "G2", label: "72 hours without an alarm", passed: false, detail: "41 hours left" },
-      ],
-    },
+    commit: COMMIT,
+    testnet: { chainId: CHAIN_ID, address: address("treasury"), requiredWei: "50000000000000000", ...testnet },
+    gate: scenario === "live" || hasPassed ? { passed: hasPassed, checkedAt: now - HOUR, items } : { passed: false, checkedAt: null, items: [] },
     mainnet: {
-      state: "locked", address: null, requiredWei: null, balanceWei: null, siteUrl: null,
-      steps: MAINNET_STEPS.map(({ id, label }) => ({ id, label, state: "pending", startedAt: null, finishedAt: null, transactions: [], detail: null })),
+      state: hasPassed ? "waiting_for_funds" : "locked", address: hasPassed ? address("mainnet treasury") : null,
+      requiredWei: hasPassed ? "12000000000000000" : null, balanceWei: hasPassed ? "5000000000000000" : null, siteUrl: null,
+      steps: hasPassed ? stepsUntil(MAINNET_STEPS, now, 1, "waiting") : stepsUntil(MAINNET_STEPS, now, 0, "pending"),
     },
   };
 }
@@ -219,12 +237,12 @@ function createRoutes(scenario, world) {
   const entryOf = (at) => entries.find(({ of }) => of.address === at) ?? raise(missing("DISTRIBUTOR_NOT_FOUND"));
   const epochOf = (at, id) => entryOf(at).epochs.find(({ summary }) => summary.id === Number(id)) ?? raise(missing("EPOCH_NOT_FOUND"));
   const ledgerOf = (dataHash) =>
-    entries.flatMap(({ epochs }) => epochs).find(({ detail }) => detail.dataHash === dataHash) ?? raise(missing("LEDGER_NOT_FOUND"));
+    entries.flatMap(({ epochs }) => epochs).find(({ detail, ledger }) => detail.dataHash === dataHash && ledger !== null) ?? raise(missing("LEDGER_NOT_FOUND"));
   const policies = entries.flatMap(({ of }) => [of.policy, of.pendingPolicy?.policy ?? null]).filter((policy) => policy !== null);
 
   return [
     ["GET", "/config", () => configOf(scenario)],
-    ["GET", "/stats", () => ({ ...statsOf(entries), ...asOf() })],
+    ["GET", "/stats", () => ({ ...statsOf(entries.filter(isListed)), ...asOf() })],
     ["GET", "/status", () => statusOfSystem(scenario, now())],
     ["GET", "/launch", () => (scenario === "closed" ? raise(missing("NOT_FOUND")) : launchOf(scenario, now()))],
     ["GET", "/distributors", (query) => pageOf(listDistributors(entries, query), query, asOf())],
@@ -238,8 +256,8 @@ function createRoutes(scenario, world) {
       return pageOf(epochOf(at, id).payouts.filter((payout) => account === null || payout.account === account), query, asOf());
     }],
     ["GET", `/distributors/${ADDRESS}/epochs/(\\d+)/proof/${ADDRESS}`, (_query, at, id, account) => {
-      const { payouts, proof } = epochOf(at, id);
-      const payout = payouts.find((item) => item.account === account) ?? raise(missing("PAYOUT_NOT_FOUND"));
+      const { payouts, proof, ledger } = epochOf(at, id);
+      const payout = payouts.find((item) => item.account === account) ?? raise(missing(ledger === null ? "LEDGER_NOT_FOUND" : "PAYOUT_NOT_FOUND"));
       return { account, amount: payout.amount, proof: proof(payout.treeIndex) };
     }],
     ["GET", `/accounts/${ADDRESS}/payouts`, (query, account) => {

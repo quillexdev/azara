@@ -27,8 +27,9 @@ export const ETH = asset("ETH", "Ether", 18, ZERO_ADDRESS);
 export const WETH = asset("WETH", "Wrapped Ether", 18, "0x7943e237c7f95da44e0301572d358911207852fa");
 export const USDG = asset("USDG", "Global Dollar", 6);
 const ROSE = asset("ROSE", "Rose", 18);
-const FERN = asset("BRACKENFERN", "Bracken and Fern Exchange", 18);
-const GIANT = asset("GIANT", "A token without decimals", 0);
+// Strangers choose names and symbols. The API passes on up to 40 letters, and they need no space.
+const FERN = asset("BRACKENFERNLADYFERNHARTSTONGUEMAIDENHAIR", "Bracken and Fern Exchange", 18);
+const GIANT = asset("GIANTSEQUOIAREDWOODCYPRESSHEMLOCKJUNIPER", "A token without decimals", 0);
 
 const PUBLISHER = address("publisher");
 const ATTESTER = address("attester");
@@ -89,8 +90,32 @@ const fixed = (shares) => ({
   recipients: { kind: "fixed", count: shares.length },
 });
 
-/** One epoch with its ledger, its payouts and its proofs. */
-function makeEpoch(of, { id, index, status, pool, covered = 1, opening, claimed = 0, isVisitorClaimed = false, cancelledBy = null }) {
+/** What the attester says about every point it checks, in its own words. */
+function checksOf({ mode }, wrongRoot) {
+  const details = [
+    `The factory ${FACTORY} created this distributor, and it names this attester.`,
+    "The ledger has the hash that the contract stores.",
+    "The header of the ledger says the same as the contract.",
+    "The ledger follows the policy that the contract applied to this period.",
+    "The blocks of the period are the same through this service's own RPC, and final.",
+    "The rows are the same as those from this service's own RPC.",
+    "The pool is within the limit and what the distributor holds.",
+    "The pool pays out what was there.",
+    wrongRoot ?? "The second engine computes the same root, total and number of recipients.",
+    mode === "fixed-split" ? "The shares come from the policy, so there are no balances to compare." : "The total supply and the compared balances match what the token itself says.",
+  ];
+  return details.map((detail, index) => ({ id: `A${index + 1}`, passed: detail !== wrongRoot, detail }));
+}
+
+/**
+ * One epoch with its ledger, its payouts and its proofs. As in the contract, the time decides the
+ * status, unless somebody cancelled or closed the epoch. `verdict` is null while the attester
+ * hasn't looked at it.
+ */
+function makeEpoch(now, of, {
+  id, index, covered = 1, pool, opening, claimed = 0, isVisitorClaimed = false, cancelledBy = null, isClosed = false, delay = 95,
+  verdict = cancelledBy === "attester" ? "cancelled" : cancelledBy === null || cancelledBy === "issuer" ? "attested" : null,
+}) {
   const { policy, policyHash, asset: payout } = of;
   const period = Number(policy.periodSeconds);
   const periodStart = of.startAt + index * period;
@@ -110,16 +135,20 @@ function makeEpoch(of, { id, index, status, pool, covered = 1, opening, claimed 
   );
   const result = computeEpoch(ledger);
   const label = `${of.address} ${id}`;
-  const proposedAt = periodEnd + 95;
-  const attestedAt = proposedAt + 140;
-  const isAttested = !["proposed", "stale"].includes(status) && cancelledBy !== "attester";
-  const claimableAt = isAttested ? attestedAt + of.reviewPeriod : null;
+  const proposedAt = periodEnd + delay;
+  const checkedAt = proposedAt + 140;
+  const claimableAt = verdict === "attested" ? checkedAt + of.reviewPeriod : null;
   const expiresAt = claimableAt === null ? null : claimableAt + of.claimWindow;
+  const status =
+    cancelledBy !== null ? "cancelled"
+    : isClosed ? "closed"
+    : claimableAt === null ? (now > proposedAt + of.staleAfter ? "stale" : "proposed")
+    : now < claimableAt ? "review" : now < expiresAt ? "open" : "ended";
   const wasOpen = ["open", "ended", "closed"].includes(status);
   const payouts = result.payouts
     .map(({ account, weight, amount, treeIndex }) => {
       const isClaimed = account === VISITOR ? isVisitorClaimed : chance(`${label} ${account}`) < claimed;
-      const claim = { txHash: hash(`claim ${label} ${account}`), sentTo: account, at: (claimableAt ?? 0) + 5 * HOUR };
+      const claim = { txHash: hash(`claim ${label} ${account}`), sentTo: account, at: Math.min(now, (claimableAt ?? now) + 5 * HOUR) };
       return { account, weight, amount, treeIndex, claim: wasOpen && isClaimed ? claim : null };
     })
     .sort((a, b) => (a.amount === b.amount ? (a.account < b.account ? -1 : 1) : a.amount > b.amount ? -1 : 1));
@@ -129,12 +158,7 @@ function makeEpoch(of, { id, index, status, pool, covered = 1, opening, claimed 
     claimed: String(taken.reduce((sum, { amount }) => sum + amount, 0n)), recipients: payouts.length,
     claimedCount: taken.length, proposedAt, claimableAt, expiresAt,
   };
-  const cancelTx = cancelledBy === null ? null : hash(`cancel ${label}`);
-  const checks = [
-    { id: "policy", passed: true, detail: "The policy hash matches the distributor" },
-    { id: "ledger", passed: true, detail: "Rebuilt from another data source, byte for byte the same" },
-    { id: "root", passed: cancelledBy !== "attester", detail: cancelledBy === "attester" ? "The second engine reached another root" : "The second engine reached the same root" },
-  ];
+  const wrongRoot = verdict === null || verdict === "attested" ? null : `The root is ${result.root}, and should be ${hash(`other root ${label}`)}.`;
   return {
     summary: overview,
     detail: {
@@ -142,19 +166,22 @@ function makeEpoch(of, { id, index, status, pool, covered = 1, opening, claimed 
       dataHash: result.dataHash, policyHash, policy, dust: String(result.dust), startBlock: String(startBlock),
       endBlock: String(endBlock), dataUri: `https://api.example/v1/ledgers/${result.dataHash}`, ledgerBytes: ledger.length,
       tx: {
-        propose: hash(`propose ${label}`), attest: isAttested ? hash(`attest ${label}`) : null, cancel: cancelTx,
-        close: status === "closed" ? hash(`close ${label}`) : null,
+        propose: hash(`propose ${label}`), attest: verdict === "attested" ? hash(`attest ${label}`) : null,
+        cancel: cancelledBy === null ? null : hash(`cancel ${label}`), close: isClosed ? hash(`close ${label}`) : null,
       },
-      cancelledBy, cancelledAt: cancelledBy === null ? null : attestedAt + 600,
-      review: status === "proposed" || status === "stale" ? null : {
-        verdict: cancelledBy === "attester" ? "cancelled" : "attested", checks, checkedAt: attestedAt,
-      },
-      engines: { publisher: "azara-protocol 1.0.0", attester: "azara-engine 1.0.0", attesterLevel: "rust" },
+      cancelledBy, cancelledAt: cancelledBy === null ? null : checkedAt + (cancelledBy === "anyone" ? of.staleAfter : 600),
+      review: verdict === null ? null : { verdict, checks: checksOf(policy, wrongRoot), checkedAt },
+      engines: { publisher: "TypeScript", attester: "Rust", attesterLevel: "rust" },
     },
     payouts: payouts.map((payout) => ({ ...payout, weight: String(payout.weight), amount: String(payout.amount) })),
     proof: (treeIndex) => proofAt(result.tree, treeIndex),
     ledger,
   };
+}
+
+/** What Azara knows about an epoch of other operators: only what is on chain. */
+function madeByOthers({ summary, detail }, changes) {
+  return { summary, detail: { ...detail, ledgerBytes: null, review: null, ...changes }, payouts: [], ledger: null };
 }
 
 /** Adds up what the list and the detail page say about money. */
@@ -178,10 +205,11 @@ function settle(now, of, epochs, available) {
 export function createWorld(now) {
   const entries = [];
   const add = (of, epochs = [], available = 0n) => entries.push(settle(now, of, epochs, available));
+  const epoch = (of, given) => makeEpoch(now, of, given);
 
   // Every status an epoch can have after its proposal, and enough recipients for a full branch.
   const rose = makeDistributor(now, {
-    name: "Rose Garden", periods: 8, changes: { owner: VISITOR },
+    name: "Rose Garden", periods: 8, changes: { owner: VISITOR, claimWindow: 40 * DAY },
     ...holdersOf(ROSE, [address("rose pool"), address("rose treasury"), BURN], { minAmount: String(units("0.00001", ETH)) }),
   });
   rose.profile = {
@@ -189,19 +217,19 @@ export function createWorld(now) {
   };
   const roses = holders(ROSE, 1_260);
   add(rose, [
-    makeEpoch(rose, { id: 1, index: 0, status: "closed", pool: units("4.2", ETH), opening: roses, claimed: 0.93, isVisitorClaimed: true }),
-    makeEpoch(rose, { id: 2, index: 1, status: "ended", pool: units("3.75", ETH), opening: roses, claimed: 0.88 }),
-    makeEpoch(rose, { id: 3, index: 2, status: "cancelled", pool: units("9", ETH), opening: roses, cancelledBy: "issuer" }),
-    makeEpoch(rose, { id: 4, index: 2, status: "open", pool: units("9", ETH), opening: roses, claimed: 1, isVisitorClaimed: true }),
-    makeEpoch(rose, { id: 5, index: 3, status: "cancelled", pool: units("5.1", ETH), opening: roses, cancelledBy: "attester" }),
-    makeEpoch(rose, { id: 6, index: 3, status: "open", covered: 3, pool: units("16.8", ETH), opening: roses, claimed: 0.62 }),
-    makeEpoch(rose, { id: 7, index: 6, status: "review", pool: units("6.4", ETH), opening: roses }),
+    epoch(rose, { id: 1, index: 0, isClosed: true, pool: units("4.2", ETH), opening: roses, claimed: 0.93, isVisitorClaimed: true }),
+    epoch(rose, { id: 2, index: 1, pool: units("3.75", ETH), opening: roses, claimed: 0.88 }),
+    epoch(rose, { id: 3, index: 2, pool: units("9", ETH), opening: roses, cancelledBy: "issuer" }),
+    epoch(rose, { id: 4, index: 2, delay: 5 * HOUR, pool: units("9", ETH), opening: roses, claimed: 1, isVisitorClaimed: true }),
+    epoch(rose, { id: 5, index: 3, pool: units("5.1", ETH), opening: roses, cancelledBy: "attester" }),
+    epoch(rose, { id: 6, index: 3, covered: 3, pool: units("16.8", ETH), opening: roses, claimed: 0.62 }),
+    epoch(rose, { id: 7, index: 6, covered: 2, pool: units("6.4", ETH), opening: roses }),
   ], units("2.318845120093711", ETH));
 
   // A long name, a long symbol, a scheduled change of everything, and two splitters.
   const fern = makeDistributor(now, {
     name: "The Fern and Bracken Exchange Fee Return", asset: WETH, periodSeconds: MONTH, periods: 3,
-    ...holdersOf(FERN, [address("fern pool"), BURN]), changes: { owner: VISITOR },
+    ...holdersOf(FERN, [address("fern pool"), BURN]), changes: { owner: VISITOR, pendingOwner: address("new owner"), claimWindow: 3 * MONTH },
   });
   const nextPolicy = { ...fern.policy, periodSeconds: String(WEEK), minPool: String(units("0.5", WETH)), exclude: [address("fern pool"), address("fern vault"), BURN].sort() };
   fern.pendingPolicy = { policyHash: hashPolicy(nextPolicy), effectiveAt: now + 3 * DAY, policy: nextPolicy, recipients: fern.recipients };
@@ -212,26 +240,33 @@ export function createWorld(now) {
     createdTx: hash(`splitter ${shareBps}`),
   }));
   const ferns = holders(FERN, 31);
-  add(fern, [makeEpoch(fern, { id: 1, index: 0, status: "open", pool: units("48.123456789012345678", WETH), opening: ferns, claimed: 0.3 })], units("0.000000000000000001", WETH));
+  add(fern, [epoch(fern, { id: 1, index: 0, pool: units("48.123456789012345678", WETH), opening: ferns, claimed: 0.3 })], units("0.000000000000000001", WETH));
 
-  // A fixed list that pays every day, long enough for a second page of epochs.
+  // A fixed list that pays every day, long enough for a second page of epochs. The last one was proposed four minutes ago.
   const sage = makeDistributor(now, {
-    name: "Sage Collective", asset: USDG, periodSeconds: DAY, periods: 41,
+    name: "Sage Collective", asset: USDG, periodSeconds: DAY, periods: 40, changes: { reviewPeriod: 2 * DAY },
     ...fixed([[VISITOR, "5000"], [address("sage a"), "3500"], [address("sage b"), "1500"]]),
   });
   add(sage, Array.from({ length: 40 }, (_, index) => {
-    const status = index === 39 ? "proposed" : index === 38 ? "review" : index < 9 ? "ended" : "open";
     const pool = units(String(180 + Math.floor(chance(`sage ${index}`) * 900)), USDG);
-    return makeEpoch(sage, { id: index + 1, index, status, pool, claimed: 0.8, isVisitorClaimed: index < 36 && index > 4 });
+    const isNew = index === 39 ? { verdict: null, delay: now - 240 - (sage.startAt + 40 * DAY) } : {};
+    return epoch(sage, { id: index + 1, index, pool, claimed: 0.8, isVisitorClaimed: index < 36 && index > 4, ...isNew });
   }), units("412.5", USDG));
 
   // One recipient, the smallest amounts there are, and the largest.
   const solo = makeDistributor(now, { name: "Solo", ...fixed([[address("solo"), "1"]]) });
-  add(solo, [makeEpoch(solo, { id: 1, index: 6, status: "open", pool: units("0.25", ETH) })]);
+  add(solo, [epoch(solo, { id: 1, index: 6, pool: units("0.25", ETH) })]);
   const moss = makeDistributor(now, { name: "Moss", ...fixed([[VISITOR, "1"], [address("moss a"), "1"], [address("moss b"), "2"]]) });
-  add(moss, [makeEpoch(moss, { id: 1, index: 6, status: "open", pool: 5n })], 3n);
-  const giant = makeDistributor(now, { name: "Giant Sequoia", asset: GIANT, ...fixed([[VISITOR, "3"], [address("giant a"), "4"]]) });
-  add(giant, [makeEpoch(giant, { id: 1, index: 6, status: "open", pool: 7n * 10n ** 30n, claimed: 1 })], 123_456_789_012n);
+  add(moss, [epoch(moss, { id: 1, index: 6, pool: 5n })], 3n);
+  // Azara hasn't checked this asset, so the directory leaves the distributor out. Only its owner and its recipients find it.
+  const giant = makeDistributor(now, {
+    name: "Giantsequoiaredwoodcypresshemlockjuniper", asset: GIANT, ...fixed([[VISITOR, "3"], [address("giant a"), "4"]]), changes: { owner: VISITOR },
+  });
+  add(giant, [epoch(giant, { id: 1, index: 6, pool: 7n * 10n ** 30n, claimed: 1 })], 123_456_789_012n);
+
+  // Its issuer hasn't given it a name.
+  const nameless = makeDistributor(now, { label: "nameless", ...fixed([[VISITOR, "1"], [address("nameless a"), "1"]]) });
+  add(nameless, [epoch(nameless, { id: 1, index: 6, pool: units("0.031", ETH) })]);
 
   // Nothing can be computed, for one reason after the other.
   add(makeDistributor(now, { label: "unnamed", changes: { hold: { code: "POLICY_UNKNOWN", periodStart: now - WEEK, epochId: null } } }), [], units("1.5", ETH));
@@ -242,21 +277,34 @@ export function createWorld(now) {
   }
   for (const [name, code, cancelledBy] of [["Sorrel", "ATTESTER_REJECTED", "attester"], ["Yarrow", "CANCELLED_BY_ISSUER", "issuer"]]) {
     const held = makeDistributor(now, { name, ...holdersOf(ROSE) });
-    const epoch = makeEpoch(held, { id: 1, index: 7, status: "cancelled", pool: units("2", ETH), opening: roses.slice(0, 60), cancelledBy });
-    held.hold = { code, periodStart: epoch.summary.periodStart, epochId: 1 };
-    add(held, [epoch], units("2", ETH));
+    const stopped = epoch(held, { id: 1, index: 7, pool: units("2", ETH), opening: roses.slice(0, 60), cancelledBy });
+    held.hold = { code, periodStart: stopped.summary.periodStart, epochId: 1 };
+    add(held, [stopped], units("2", ETH));
   }
+  // Three proposals for one period. Two are cancelled, and the attester is in doubt about the last.
   const thistle = makeDistributor(now, { name: "Thistle", ...holdersOf(ROSE) });
-  add(thistle, [makeEpoch(thistle, { id: 1, index: 7, status: "stale", pool: units("1", ETH), opening: roses.slice(0, 12) })], units("1", ETH));
+  const few = { index: 7, pool: units("1", ETH), opening: roses.slice(0, 12) };
+  add(thistle, [
+    epoch(thistle, { ...few, id: 1, cancelledBy: "publisher" }),
+    epoch(thistle, { ...few, id: 2, delay: HOUR, cancelledBy: "anyone" }),
+    epoch(thistle, { ...few, id: 3, delay: 2 * HOUR, verdict: "rechecking" }),
+  ], units("1", ETH));
 
   add(makeDistributor(now, {
     name: "Juniper", ...holdersOf(FERN, [], { minPool: String(units("1", ETH)) }),
-    changes: { indexing: { token: FERN.address, percent: 42 } },
+    changes: { indexing: { token: FERN.address, percent: 42 }, pendingOwner: VISITOR },
   }), [], units("0.4", ETH));
-  add(makeDistributor(now, {
-    name: "Oxalis", ...holdersOf(ROSE),
-    changes: { operators: { publisher: address("p2"), attester: address("a2"), azara: false }, sourceVerified: false },
-  }));
+
+  // Issuers with operators of their own. The second one never published its rules, and an address of a file can be anything.
+  const others = { operators: { publisher: address("p2"), attester: address("a2"), azara: false }, sourceVerified: false };
+  const oxalis = makeDistributor(now, { name: "Oxalis", ...holdersOf(ROSE), changes: others });
+  add(oxalis, [madeByOthers(epoch(oxalis, { ...few, id: 1, claimed: 0.5 }), { dataUri: "https://ledgers.example/oxalis/1" })]);
+  const foxglove = makeDistributor(now, { name: "Foxglove", ...holdersOf(ROSE), changes: others });
+  const unknown = { policy: null, recipients: { kind: "unknown" } };
+  add({
+    ...foxglove, ...unknown, pendingPolicy: { policyHash: hash("another unknown policy"), effectiveAt: now + 2 * DAY, ...unknown },
+  }, [madeByOthers(epoch(foxglove, { ...few, id: 1, index: 8 }), { policy: null, dataUri: "javascript:alert(document.domain)" })]);
+
   // Enough others for a second page of the directory.
   for (let index = 1; index <= 18; index++) add(makeDistributor(now, { name: `Meadow ${index}`, periods: 9 + index, ...holdersOf(ROSE) }));
 

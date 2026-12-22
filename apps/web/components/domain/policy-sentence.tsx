@@ -18,9 +18,11 @@ type Props = {
 export function PolicySentence({ policy, recipients, asset }: Props) {
   if (policy === null) return <p className="max-w-measure">{HOLD_TEXT.POLICY_UNKNOWN}</p>;
   const hasExcluded = policy.mode === "holders-twab" && policy.exclude.length > 0;
+  // A number stays on the line of what it counts.
+  const text = policySentences(policy, recipients, asset).join(" ").replace(/(\d) /g, "$1\u00a0");
   return (
     <div className="grid gap-2">
-      <p className="max-w-measure text-21">{policySentences(policy, recipients, asset).join(" ")}</p>
+      <p className="max-w-measure text-21 wrap-anywhere">{text}</p>
       {hasExcluded && (
         <Disclosure summary="Show excluded addresses">
           <ul className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">

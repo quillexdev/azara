@@ -102,7 +102,7 @@ function Choices({ wallets }: { wallets: Wallets }) {
               {wallet.icon !== undefined && (
                 <img alt="" className="size-7 rounded-control" height={28} src={wallet.icon.trim()} width={28} />
               )}
-              <span className="flex-1">{wallet.name}</span>
+              <span className="min-w-0 flex-1">{wallet.name}</span>
               {waitingFor === wallet.uid && <Spinner />}
             </button>
           </li>

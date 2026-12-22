@@ -74,8 +74,14 @@ export function createApi(baseUrl: string) {
     /** Fails with NOT_FOUND in production. */
     launch: (options?: CallOptions) => call(launchResponse, "/launch", options),
 
+    /** The directory. With an `owner` also what it leaves out, such as distributors of an asset that Azara didn't check. */
     distributors: (
-      query: Page & { sort?: "recent" | "claimed"; asset?: Address | undefined; q?: string | undefined } = {},
+      query: Page & {
+        sort?: "recent" | "claimed";
+        asset?: Address | undefined;
+        owner?: Address | undefined;
+        q?: string | undefined;
+      } = {},
       options?: CallOptions,
     ) => call(distributorsResponse, withQuery("/distributors", query), options),
     distributor: (address: Address, options?: CallOptions) =>

@@ -46,7 +46,7 @@ export function DiffTable({ caption, beforeLabel = "Now", afterLabel = "After th
 
 function DiffCell({ label, isMuted, children }: { label: string; isMuted: boolean; children: ReactNode }) {
   return (
-    <td className={cx("py-3 pr-6 last:pr-0 max-sm:flex max-sm:gap-4 max-sm:p-0", isMuted && "text-muted")} role="cell">
+    <td className={cx("py-3 pr-6 wrap-anywhere last:pr-0 max-sm:flex max-sm:gap-4 max-sm:p-0", isMuted && "text-muted")} role="cell">
       <span aria-hidden="true" className="w-32 shrink-0 text-muted sm:hidden">
         {label}
       </span>
