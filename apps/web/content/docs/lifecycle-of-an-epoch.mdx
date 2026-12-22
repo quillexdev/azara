@@ -55,7 +55,7 @@ Sometimes a period can't be paid out yet. The distributor's page then shows one 
 | Balances computed from transfers don't match the token contract. The payout is on hold. | Azara keeps trying, because its data source may have been incomplete. If the token really changes balances without a transfer, only other operators can help |
 | The two engines didn't agree, so nothing was paid. The pool is still in the distributor. | Azara has to find the reason and then propose the period again |
 | The issuer stopped this epoch. | The issuer asks for a new proposal on the [Manage](/manage) page |
-| This period has more transfers than one epoch can hold. | If Azara only ran out of [space](/docs/roles-and-limits#tokens-that-can-decide-the-shares), it makes room and goes on. If the period itself is too large, only other operators can help, see below |
+| This period has more transfers than one epoch can hold. | If Azara only ran out of [space](/docs/roles-and-limits#tokens-that-can-decide-the-shares), it has to make room and release the token. If the period itself is too large, only other operators can help, see below |
 
 New rules don't solve a period that is on hold. They only apply to a period that starts after the delay, and the next period can't start before this one is settled. The issuer can [schedule other operators](/docs/roles-and-limits#new-operators) instead. They take over after the delay and decide how the period is paid out.
 
