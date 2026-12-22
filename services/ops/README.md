@@ -56,7 +56,7 @@ A step that fails is tried again after 1, 2, 4, 8 and then every 10 minutes:
 | T4, M4 | 6 | never |
 | T5 | no limit | never, and nothing waits for it |
 | T6 | 3 | never |
-| T7 | 5 | an epoch is held or cancelled, a comparison with the chain finds a difference, or a distributor has not paid for 12 hours. The next try watches three new distributors for the whole time |
+| T7 | 5 | an epoch is held or rejected, a comparison with the chain finds a difference, or a distributor has not paid for 12 hours. A proposal that was only late is replaced and stops nothing. The next try watches three new distributors for the whole time |
 | T8 | no limit | never. It is `done` whether the gate has passed or not, and the gate is checked again every 10 minutes |
 | M5 | 5 | the first epoch is cancelled or has the wrong amount, the website asks for a transaction that is no claim, or it computes another root |
 | M6 | 3 | never. The site stays open when one of its tests fails |
@@ -74,9 +74,10 @@ with it.
 The alarm `LAUNCH_STOPPED` names the step and the reason. No transaction is sent in this state, so
 there is no hurry.
 
-1. Read the message of the step in `GET /v1/launch`, or run `status`. The log of `ops` has the
-   whole error in the line with `"a step has given up"` and the fields `step` and `err`. After T6 or
-   M6, the table `ops_runs` says which scenarios failed and why, in the newest row of the suite.
+1. Read the message of the step in `GET /v1/launch` of staging, which shows both environments, or run
+   `status`. The log of `ops` has the whole error in the line with `"a step has given up"` and the
+   fields `step` and `err`. After T6 or M6, the table `ops_runs` says which scenarios failed and why,
+   in the newest row of the suite.
 2. Find the cause, and decide where it is.
 
 **The cause was outside of the code**: an RPC, the explorer or Railway was down, a variable was
