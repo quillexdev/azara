@@ -12,10 +12,10 @@ import { timingSafeEqual } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import http from "node:http";
 
-const STATE = "/data/state.json";
+const STATE = process.env.CHAIN_STATE_FILE ?? "/data/state.json";
 const PORT = Number(process.env.PORT ?? 8545);
 const SECRET = process.env.CHAIN_ADMIN_SECRET ?? "";
-const INNER = 18545;
+const INNER = Number(process.env.CHAIN_INNER_PORT ?? 18545);
 const ORDINARY = /^(eth|net|web3)_/;
 
 if (SECRET.length < 32) throw new Error("CHAIN_ADMIN_SECRET is missing or too short");

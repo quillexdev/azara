@@ -95,7 +95,7 @@ export async function startService<Shape extends z.ZodRawShape, Prepared>(
     },
   });
   const alerts = new Alerts({ log, webhook: base.ALERT_WEBHOOK_URL || null, origin: `${base.APP_ENV} ${name}` });
-  const detail: HeartbeatDetail = { state: "working" };
+  const detail: HeartbeatDetail = { state: "working", startedAt: new Date().toISOString() };
   const beat = async () => {
     const values = { version: base.APP_COMMIT, detail: { ...detail, alerts: alerts.recent }, at: sql`now()` };
     await database.db
