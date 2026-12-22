@@ -1,0 +1,19 @@
+import type { Address } from "@azara/protocol";
+import type { PreflightReason } from "@azara/protocol/api";
+
+export type Scenario = "live" | "empty" | "waiting" | "closed" | "down";
+export const SCENARIOS: readonly Scenario[];
+
+export type Fixture = {
+  /** The base address of the API. The RPC is at `/rpc` below it. */
+  url: string;
+  close: () => Promise<void>;
+};
+
+export function startFixture(options?: { port?: number; scenario?: Scenario }): Promise<Fixture>;
+
+/** Has payouts in every state, and is the issuer of the first distributors. */
+export const VISITOR: Address;
+
+/** Tokens that the preflight refuses, by the reason it gives. */
+export const UNUSABLE_TOKENS: Record<PreflightReason, Address>;

@@ -10,6 +10,7 @@ import type { Connector } from "wagmi";
 import { settings } from "./config.ts";
 import { explainWallet, WALLET_TEXT, WalletError } from "./errors.ts";
 import type { Outgoing } from "./transaction.ts";
+import type * as WagmiModule from "./wagmi.ts";
 import type { Connected } from "./wagmi.ts";
 
 type State = {
@@ -38,7 +39,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-type Wagmi = typeof import("./wagmi.ts");
+type Wagmi = typeof WagmiModule;
 let loading: Promise<Wagmi> | null = null;
 
 function loadWagmi(): Promise<Wagmi> {

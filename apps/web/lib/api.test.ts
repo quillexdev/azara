@@ -14,7 +14,7 @@ const json = (body: unknown, init?: ResponseInit) => new Response(JSON.stringify
 
 /** Stands in for the network and remembers what was asked. */
 function answer(reply: (url: string, init: RequestInit) => Response | Promise<Response>) {
-  const fetch = vi.fn((url: string, init: RequestInit) => Promise.resolve(reply(url, init)));
+  const fetch = vi.fn(async (url: string, init: RequestInit) => await reply(url, init));
   vi.stubGlobal("fetch", fetch);
   return fetch;
 }
@@ -27,6 +27,7 @@ async function errorOf(call: Promise<unknown>): Promise<ApiError> {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -116,7 +117,6 @@ test("a server that stays silent is given up on", async () => {
     return json(page);
   });
   expect((await errorOf(api.config())).code).toBe("UNREACHABLE");
-  vi.restoreAllMocks();
 });
 
 test("a cancelled call fails with the reason of its caller", async () => {

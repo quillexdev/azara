@@ -3,7 +3,8 @@ import { preflightReasonSchema } from "@azara/protocol/api";
 import { API_CODES, HOLD_CODES } from "@azara/protocol/errors";
 import { describe, expect, test } from "vitest";
 import {
-  ApiError, CANNOT_LOAD, explainError, explainRevert, gasText, HOLD_TEXT, PREFLIGHT_TEXT, REVERT_TEXT, WALLET_TEXT,
+  ApiError, CANNOT_LOAD, explainError, explainRevert, explainWallet, gasText, HOLD_TEXT, notEnoughText, PREFLIGHT_TEXT,
+  REVERT_TEXT, WALLET_TEXT, WalletError,
 } from "./errors.ts";
 
 const FORBIDDEN = /audit|guarantee|trustless|risk-free|100%|\bbeta\b|dividend|yield|\bapy\b|investment|profit share/i;
@@ -70,10 +71,36 @@ describe("contract errors", () => {
   });
 });
 
+describe("wallet errors", () => {
+  const named = (name: string) => Object.assign(new Error("x"), { name });
+
+  test.each([
+    ["the code of EIP-1193", { code: 4001, message: "denied" }, WALLET_TEXT.declined],
+    ["the name viem gives it", named("UserRejectedRequestError"), WALLET_TEXT.declined],
+    ["another network", named("ChainMismatchError"), WALLET_TEXT.wrongNetwork],
+    ["no connection", named("ConnectorNotConnectedError"), WALLET_TEXT.noWallet],
+    ["anything else", new Error("nonce too low"), WALLET_TEXT.walletFailed],
+    ["nothing at all", undefined, WALLET_TEXT.walletFailed],
+  ])("%s is recognised, also deep inside other errors", (_name, error, text) => {
+    expect(explainWallet(error).text).toBe(text);
+    expect(explainWallet(new Error("outer", { cause: new Error("inner", { cause: error }) })).text).toBe(text);
+  });
+
+  test("a wrong network can be switched", () => {
+    expect(explainWallet(named("ConnectorChainMismatchError")).action).toBe("switch-network");
+  });
+
+  test("words that were already found are kept", () => {
+    const error = new WalletError({ text: "This payout was already claimed." });
+    expect(explainWallet(error)).toBe(error.explanation);
+    expect(explainError(error)).toBe(error.explanation);
+  });
+});
+
 test("no text promises too much", () => {
   const texts = [
     ...Object.values(HOLD_TEXT), ...Object.values(PREFLIGHT_TEXT), ...Object.values(REVERT_TEXT),
-    ...Object.values(WALLET_TEXT), gasText("0.01"), CANNOT_LOAD,
+    ...Object.values(WALLET_TEXT), gasText("0.01"), notEnoughText("1"), CANNOT_LOAD,
   ];
   for (const text of texts) expect(text).not.toMatch(FORBIDDEN);
 });

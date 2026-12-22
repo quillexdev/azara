@@ -1,0 +1,284 @@
+// Only for checks on the workbench: this server makes up every answer. Nothing bundles or deploys it.
+//
+// It plays the API of docs/07 with data in the shape of @azara/protocol/api, and the public RPC at
+// /rpc. fixture-api.test.ts checks every answer against the schemas.
+//
+//   node apps/web/test/fixture-api.mjs --port 4010 --scenario live
+//
+//   live      distributors, epochs and payouts in every state there is
+//   empty     the contracts exist, but nobody has created a distributor
+//   waiting   the contracts don't exist yet
+//   closed    production before its opening
+//   down      the API doesn't answer, the RPC does
+import { createServer } from "node:http";
+import { parseArgs } from "node:util";
+import { canonicalizePolicy, hashPolicy, parsePolicy } from "@azara/protocol";
+import { MAINNET_STEPS, TESTNET_STEPS } from "@azara/protocol/launch";
+import { answerRpc } from "./fixture-rpc.mjs";
+import { address, blockAt, CHAIN_ID, createWorld, ETH, FACTORY, hash, OPERATORS, preflight, USDG, WETH } from "./fixture-world.mjs";
+
+export { UNUSABLE_TOKENS, VISITOR } from "./fixture-world.mjs";
+
+export const SCENARIOS = ["live", "empty", "waiting", "closed", "down"];
+
+const HOUR = 3_600;
+const DAY = 24 * HOUR;
+const EXPLORER = "https://explorer.testnet.chain.robinhood.com";
+
+class Refusal extends Error {
+  constructor(status, code, reason) {
+    super(code);
+    Object.assign(this, { status, code, reason });
+  }
+}
+const missing = (code) => new Refusal(404, code);
+
+function configOf(scenario) {
+  const contractsReady = scenario === "live" || scenario === "empty";
+  return {
+    env: scenario === "closed" ? "production" : "staging", chainId: CHAIN_ID, factory: FACTORY, contractsReady,
+    siteOpen: scenario !== "closed", explorerUrl: EXPLORER, operators: contractsReady ? OPERATORS : null,
+    assets: [{ ...ETH, maxPool: "2000000000000000000" }, { ...WETH, maxPool: "2000000000000000000" }, { ...USDG, maxPool: "5000000000" }],
+    periods: [DAY, 7 * DAY, 14 * DAY, 30 * DAY],
+    limits: {
+      roleDelay: 3 * HOUR, staleAfter: 2 * HOUR, minReviewPeriod: 2 * HOUR, maxReviewPeriod: 7 * DAY,
+      minClaimWindow: DAY, maxClaimWindow: 365 * DAY, startRange: 90 * DAY, maxShares: 500, maxExcluded: 200,
+      maxTransfers: 500_000, maxRecipients: 100_000,
+    },
+    version: "1.0.0", commit: "3f0c1d5e7a9b2468ace013579bdf02468ace1357",
+  };
+}
+
+/** One page of a list. The cursor is the position of the next item. */
+function pageOf(items, query, asOf) {
+  const limit = Math.min(Number(query.get("limit") ?? 25), 100);
+  const from = Number(query.get("cursor") ?? 0);
+  const next = from + limit;
+  return { items: items.slice(from, next), nextCursor: next < items.length ? String(next) : null, ...asOf };
+}
+
+function summaryOf({ of, epochs }) {
+  const last = epochs.at(-1)?.summary;
+  return {
+    address: of.address, name: of.profile?.name ?? null, asset: of.asset, recipients: of.recipients, claimed: of.totals.claimed,
+    lastEpoch: last === undefined ? null : { id: last.id, status: last.status, periodEnd: last.periodEnd },
+    nextPeriodEnd: of.nextEpoch?.periodEnd ?? null, createdAt: of.createdAt,
+  };
+}
+
+function listDistributors(entries, query) {
+  const text = (query.get("q") ?? "").toLowerCase();
+  const matches = ({ of }) =>
+    [of.address, of.owner, of.profile?.name, of.asset.symbol, of.recipients.token?.symbol].some((value) =>
+      value?.toLowerCase().includes(text),
+    );
+  const byAmount = (a, b) => (BigInt(b.claimed) > BigInt(a.claimed) ? 1 : -1);
+  return entries
+    .filter((entry) => (query.get("asset") ?? entry.of.asset.address) === entry.of.asset.address && matches(entry))
+    .map(summaryOf)
+    .sort(query.get("sort") === "claimed" ? byAmount : (a, b) => b.createdAt - a.createdAt);
+}
+
+function statsOf(entries) {
+  const opened = entries.flatMap(({ epochs }) => epochs).filter(({ summary }) => ["open", "ended", "closed"].includes(summary.status));
+  const claimed = new Map();
+  for (const { detail } of opened) {
+    const sum = claimed.get(detail.asset.address)?.amount ?? 0n;
+    claimed.set(detail.asset.address, { asset: detail.asset, amount: sum + BigInt(detail.claimed) });
+  }
+  const latest = entries[0]?.epochs.findLast(({ summary }) => summary.status === "open")?.detail;
+  return {
+    distributors: entries.length, epochsOpened: opened.length,
+    claimed: [...claimed.values()].map(({ asset, amount }) => ({ asset, amount: String(amount) })),
+    latestOpenEpoch: latest === undefined ? null : { distributor: latest.distributor, epochId: latest.id },
+  };
+}
+
+function payoutsOf(entries, account) {
+  const statusOf = ({ status }, claim) =>
+    ({ review: "upcoming", open: claim === null ? "claimable" : "claimed" })[status] ?? (claim === null ? "expired" : "claimed");
+  return entries.flatMap(({ epochs }) =>
+    epochs
+      .filter(({ summary }) => ["review", "open", "ended", "closed"].includes(summary.status))
+      .flatMap(({ detail, payouts, proof }) => {
+        const payout = payouts.find((item) => item.account === account);
+        if (payout === undefined) return [];
+        const status = statusOf(detail, payout.claim);
+        return [{
+          distributor: detail.distributor, distributorName: detail.distributorName, asset: detail.asset, epochId: detail.id, status,
+          amount: payout.amount, claimableAt: detail.claimableAt, expiresAt: detail.expiresAt,
+          proof: status === "claimable" ? proof(payout.treeIndex) : null, claim: payout.claim,
+        }];
+      }),
+  ).reverse();
+}
+
+function fundingsOf({ of }, now) {
+  return Array.from({ length: 30 }, (_, index) => {
+    const splitter = index % 3 === 1 ? of.splitters[0] : undefined;
+    const at = now - index * 9 * HOUR;
+    return {
+      txHash: hash(`funding ${of.address} ${index}`), logIndex: index, from: address(`payer ${index % 4}`),
+      amount: String((BigInt(index + 1) * 10n ** BigInt(of.asset.decimals)) / 7n + 1n),
+      splitter: splitter === undefined ? null : { address: splitter.address, shareBps: splitter.shareBps },
+      blockNumber: String(blockAt(at)), at,
+    };
+  });
+}
+
+function statusOfSystem(scenario, now) {
+  const isWaiting = scenario === "waiting" || scenario === "closed";
+  const service = (name, waits) => ({ name, state: waits && isWaiting ? "waiting" : "ok", lastSeen: now - 12, version: "1.0.0" });
+  return {
+    overall: "operational", contractsReady: !isWaiting, chainId: CHAIN_ID, latestBlock: String(blockAt(now)),
+    safeBlock: String(blockAt(now - 900)), services: [service("api", false), service("indexer", true), service("publisher", true), service("attester", true)],
+    indexerLagSeconds: 4, heldEpochs: scenario === "live" ? 6 : 0, attesterRpcIndependent: true,
+    engine: {
+      level: "rust", engineSha256: "994aee8fa3454844667a114406a2cb6bc0a001721e533244679def21db468341",
+      sourceCommit: "aa194d74be747d162e5a25310d0f754e7e8de62e", rattleCommit: null, axioms: [], provedAt: null,
+      properties: [
+        { id: "P1", statement: "Payouts never exceed the pool", status: "tested" },
+        { id: "P5", statement: "Every proof verifies against the root", status: "tested" },
+      ],
+    },
+    metrics: scenario === "live"
+      ? { recomputeMatches: 52, recomputeChecks: 53, onTimeEpochs: 50, totalEpochs: 53 }
+      : { recomputeMatches: 0, recomputeChecks: 0, onTimeEpochs: 0, totalEpochs: 0 },
+  };
+}
+
+function launchOf(scenario, now) {
+  const isWaiting = scenario === "waiting";
+  const step = (doneUntil) => ({ id, label }, index) => {
+    const state = index < doneUntil ? "done" : index === doneUntil ? (isWaiting ? "waiting" : "running") : "pending";
+    return {
+      id, label, state, startedAt: state === "pending" ? null : now - (12 - index) * HOUR,
+      finishedAt: state === "done" ? now - (11 - index) * HOUR : null, transactions: state === "done" && index > 0 ? [hash(`launch ${id}`)] : [],
+      detail: state === "running" ? "No alarm so far." : null,
+    };
+  };
+  return {
+    commit: "3f0c1d5e7a9b2468ace013579bdf02468ace1357",
+    testnet: {
+      state: isWaiting ? "waiting_for_funds" : "soaking", chainId: CHAIN_ID, address: address("treasury"),
+      requiredWei: "50000000000000000", balanceWei: isWaiting ? "0" : "31000000000000000",
+      soakEndsAt: isWaiting ? null : now + 41 * HOUR, steps: TESTNET_STEPS.map(step(isWaiting ? 0 : 6)),
+    },
+    gate: {
+      passed: false, checkedAt: isWaiting ? null : now - HOUR,
+      items: isWaiting ? [] : [
+        { id: "G1", label: "All acceptance tests pass", passed: true, detail: "54 of 54" },
+        { id: "G2", label: "72 hours without an alarm", passed: false, detail: "41 hours left" },
+      ],
+    },
+    mainnet: {
+      state: "locked", address: null, requiredWei: null, balanceWei: null, siteUrl: null,
+      steps: MAINNET_STEPS.map(({ id, label }) => ({ id, label, state: "pending", startedAt: null, finishedAt: null, transactions: [], detail: null })),
+    },
+  };
+}
+
+const ADDRESS = "(0x[0-9a-f]{40})";
+const HASH = "(0x[0-9a-f]{64})";
+
+function createRoutes(scenario, world) {
+  const entries = scenario === "live" ? world.entries : [];
+  const now = () => Math.floor(Date.now() / 1_000);
+  const asOf = () => ({ asOfBlock: String(blockAt(now() - 900)), asOfTime: now() - 900 });
+  const entryOf = (at) => entries.find(({ of }) => of.address === at) ?? raise(missing("DISTRIBUTOR_NOT_FOUND"));
+  const epochOf = (at, id) => entryOf(at).epochs.find(({ summary }) => summary.id === Number(id)) ?? raise(missing("EPOCH_NOT_FOUND"));
+  const ledgerOf = (dataHash) =>
+    entries.flatMap(({ epochs }) => epochs).find(({ detail }) => detail.dataHash === dataHash) ?? raise(missing("LEDGER_NOT_FOUND"));
+  const policies = entries.flatMap(({ of }) => [of.policy, of.pendingPolicy?.policy ?? null]).filter((policy) => policy !== null);
+
+  return [
+    ["GET", "/config", () => configOf(scenario)],
+    ["GET", "/stats", () => ({ ...statsOf(entries), ...asOf() })],
+    ["GET", "/status", () => statusOfSystem(scenario, now())],
+    ["GET", "/launch", () => (scenario === "closed" ? raise(missing("NOT_FOUND")) : launchOf(scenario, now()))],
+    ["GET", "/distributors", (query) => pageOf(listDistributors(entries, query), query, asOf())],
+    ["GET", `/distributors/${ADDRESS}`, (_query, at) => ({ ...entryOf(at).of, ...asOf() })],
+    ["GET", `/distributors/${ADDRESS}/fundings`, (query, at) => pageOf(fundingsOf(entryOf(at), now()), query, asOf())],
+    ["GET", `/distributors/${ADDRESS}/epochs`, (query, at) =>
+      pageOf(entryOf(at).epochs.map(({ summary }) => summary).reverse(), query, asOf())],
+    ["GET", `/distributors/${ADDRESS}/epochs/(\\d+)`, (_query, at, id) => ({ ...epochOf(at, id).detail, ...asOf() })],
+    ["GET", `/distributors/${ADDRESS}/epochs/(\\d+)/payouts`, (query, at, id) => {
+      const account = query.get("account");
+      return pageOf(epochOf(at, id).payouts.filter((payout) => account === null || payout.account === account), query, asOf());
+    }],
+    ["GET", `/distributors/${ADDRESS}/epochs/(\\d+)/proof/${ADDRESS}`, (_query, at, id, account) => {
+      const { payouts, proof } = epochOf(at, id);
+      const payout = payouts.find((item) => item.account === account) ?? raise(missing("PAYOUT_NOT_FOUND"));
+      return { account, amount: payout.amount, proof: proof(payout.treeIndex) };
+    }],
+    ["GET", `/accounts/${ADDRESS}/payouts`, (query, account) => {
+      const status = query.get("status");
+      return pageOf(payoutsOf(entries, account).filter((payout) => status === null || payout.status === status), query, asOf());
+    }],
+    ["GET", `/ledgers/${HASH}`, (_query, dataHash) => Buffer.from(ledgerOf(dataHash).ledger)],
+    ["GET", `/policies/${HASH}`, (_query, policyHash) =>
+      Buffer.from(canonicalizePolicy(policies.find((policy) => hashPolicy(policy) === policyHash) ?? raise(missing("NOT_FOUND"))))],
+    ["GET", `/tokens/${ADDRESS}/preflight`, (_query, token) => ({ ...preflight(token, world), ...asOf() })],
+    ["POST", "/policies", (_query, body) => ({ policyHash: hashPolicy(parsePolicy(body)) })],
+    ["POST", `/distributors/${ADDRESS}/profile`, (_query, at) => entryOf(at) && { ok: true }],
+    ["POST", `/distributors/${ADDRESS}/retry`, (_query, at) =>
+      entryOf(at).of.hold?.code === "CANCELLED_BY_ISSUER" ? { ok: true } : raise(new Refusal(409, "RETRY_NOT_ALLOWED"))],
+  ].map(([method, path, reply]) => ({ method, path: new RegExp(`^/v1${path}$`), reply }));
+}
+
+function raise(error) {
+  throw error;
+}
+
+async function readBody(request) {
+  let text = "";
+  for await (const chunk of request) text += chunk;
+  return text === "" ? undefined : JSON.parse(text);
+}
+
+/** Listens on a free port when `port` is 0. */
+export async function startFixture({ port = 0, scenario = "live" } = {}) {
+  if (!SCENARIOS.includes(scenario)) throw new Error(`there is no scenario ${scenario}`);
+  const world = createWorld(Math.floor(Date.now() / 60_000) * 60);
+  const routes = createRoutes(scenario, world);
+
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url, "http://fixture");
+    const send = (status, body) => {
+      const isRaw = Buffer.isBuffer(body);
+      response.writeHead(status, {
+        "access-control-allow-origin": "*", "access-control-allow-headers": "content-type",
+        "content-type": isRaw ? "text/plain; charset=utf-8" : "application/json",
+      });
+      response.end(isRaw ? body : JSON.stringify(body));
+    };
+    try {
+      if (request.method === "OPTIONS") return send(204, {});
+      const body = request.method === "POST" ? await readBody(request) : undefined;
+      if (url.pathname === "/rpc") return send(200, answerRpc(body, world));
+      if (scenario === "down") return request.socket.destroy();
+      const route = routes.find(({ method, path }) => method === request.method && path.test(url.pathname)) ?? raise(missing("NOT_FOUND"));
+      const parts = route.path.exec(url.pathname).slice(1);
+      return send(200, route.reply(url.searchParams, ...parts, body));
+    } catch (error) {
+      const { status = 400, code = "BAD_REQUEST", reason } = error;
+      const known = error instanceof Refusal ? code : "BAD_REQUEST";
+      return send(status, { error: { code: known, message: String(error.message), ...(reason ? { reason } : {}), requestId: "req_fixture" } });
+    }
+  });
+  await new Promise((resolve) => server.listen(port, resolve));
+  return {
+    url: `http://localhost:${server.address().port}`,
+    world,
+    close: () => new Promise((resolve) => {
+      server.closeAllConnections();
+      server.close(resolve);
+    }),
+  };
+}
+
+if (import.meta.filename === process.argv[1]) {
+  const { values } = parseArgs({ options: { port: { type: "string", default: "4010" }, scenario: { type: "string", default: "live" } } });
+  const { url } = await startFixture({ port: Number(values.port), scenario: values.scenario });
+  console.log(`fixture ${values.scenario} at ${url}`);
+}

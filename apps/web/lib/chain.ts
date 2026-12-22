@@ -1,13 +1,14 @@
 // The chain of this build, and a client that reads it straight from the visitor's browser. What
 // is meant to catch a wrong answer of Azara's own server has to use this client, never the API.
 import { createPublicClient, defineChain, http } from "viem";
+import type { Chain } from "viem";
 import { robinhood, robinhoodTestnet } from "viem/chains";
 import { settings } from "./config.ts";
 
 const known = settings.chainId === robinhood.id ? robinhood : robinhoodTestnet;
 
 /** The endpoints come from the settings, because the private chain shares its ID with the test network. */
-export const chain = defineChain({
+export const chain: Chain = defineChain({
   id: known.id,
   name: known.name,
   nativeCurrency: known.nativeCurrency,

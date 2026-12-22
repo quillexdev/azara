@@ -33,7 +33,8 @@ export type Transfer = { to: Address; value: bigint };
 
 export type AnyCall =
   | Transfer
-  | { to: Address; abi: Abi; functionName: string; args: readonly unknown[]; value?: bigint };
+  /** Any ContractCall. Its arguments have been checked against the ABI where it was written. */
+  | { to: Address; abi: Abi; functionName: string; args: unknown; value?: bigint };
 
 /** Better words for a contract error than the usual ones, where a call means something special by it. */
 export type RevertTexts = Partial<Record<RevertName, string>>;
@@ -86,7 +87,8 @@ type Request = { account: Address; to: Address; data: Hex; value: bigint };
 function encode(call: AnyCall): Omit<Request, "account"> {
   const { to, value = 0n } = call;
   if (!("abi" in call)) return { to, value, data: "0x" };
-  return { to, value, data: encodeFunctionData({ abi: call.abi, functionName: call.functionName, args: call.args }) };
+  const { abi, functionName, args } = call;
+  return { to, value, data: encodeFunctionData({ abi, functionName, args: args as readonly unknown[] }) };
 }
 
 /** Returns how much gas to offer. Fails when the transaction would fail, or can't be paid for. */
@@ -116,7 +118,8 @@ async function explainFailure(
   texts: RevertTexts | undefined,
 ): Promise<Explanation> {
   const revert = await client.call(request).then(() => null, findRevert);
-  return revert?.name == null ? { text: WALLET_TEXT.failedOnChain } : explainRevert(revert.name, texts);
+  const name = revert?.name ?? null;
+  return name === null ? { text: WALLET_TEXT.failedOnChain } : explainRevert(name, texts);
 }
 
 /** A node that fails in between must not make a transaction look lost, so it is asked until time is up. */
