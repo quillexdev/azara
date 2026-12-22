@@ -10,8 +10,8 @@ export type Settings = {
   site_open: { open: boolean };
   /** Distributors that the directory and the statistics leave out, such as those of the test suites. */
   hidden_distributors: { addresses: Address[] };
-  /** The last check of everything that mainnet requires. Written by `ops`. */
-  gate: Gate;
+  /** The last check of everything that mainnet requires. It counts only for `commit`. Written by `ops`. */
+  gate: Gate & { commit: string };
   /** What the Treasury has and needs. Written by `ops` every minute until the contracts exist. */
   funding: { address: Address; requiredWei: string; balanceWei: string; checkedAt: number };
   /** What the other environment said last. Written by `ops`. */
