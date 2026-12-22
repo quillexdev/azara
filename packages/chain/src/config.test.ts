@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { chainVariables, maxPoolOf, readChainConfig } from "./config.ts";
+import { chainVariables, listMaxPools, maxPoolOf, readChainConfig } from "./config.ts";
 
 const USD = "0x00000000000000000000000000000000000000aa";
 
@@ -43,6 +43,7 @@ describe("readChainConfig", () => {
     expect(config.assets[1]).toEqual({ address: USD, symbol: "SUSD", name: "Staging USD", decimals: 6, maxPool: 5_000_000_000n });
     expect(config.safeMode).toEqual({ kind: "age", seconds: 5n });
     expect(maxPoolOf(config, USD)).toBe(5_000_000_000n);
+    expect(listMaxPools(config)).toEqual({ ETH: "2000000000000000000", SUSD: "5000000000" });
   });
 
   it.each([

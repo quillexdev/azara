@@ -7,7 +7,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { safeBlock } from "@azara/chain/blocks";
-import { chainVariables, optionalUrl, privateKey, readChainConfig, urlList, weiAmount } from "@azara/chain/config";
+import { chainVariables, listMaxPools, optionalUrl, privateKey, readChainConfig, urlList, weiAmount } from "@azara/chain/config";
 import type { DistributorState } from "@azara/chain/distributor";
 import { Explorer } from "@azara/chain/explorer";
 import { Outbox } from "@azara/chain/tx";
@@ -52,6 +52,9 @@ await startService({
     return { config, client, explorer: config.explorerApiUrl === null ? null : new Explorer(config.explorerApiUrl) };
   },
   run: async ({ env, database: { db }, log, signal, report, alert }, { config, client, explorer }) => {
+    const account = privateKeyToAccount(env.ATTESTER_PRIVATE_KEY);
+    // `ops` reads both before it deploys a factory, which names this wallet for good.
+    report({ wallet: account.address.toLowerCase(), maxPools: listMaxPools(config) });
     const engine = await prepareEngine();
     const verdict = await readVerdict(env.ENGINE_DIR, engine.sha256);
     report({ engine: verdict ?? { engineSha256: engine.sha256 }, rpcIndependent: env.ATTESTER_RPC_INDEPENDENT });
@@ -62,7 +65,7 @@ await startService({
     const outbox = new Outbox({
       store: createOutboxStore(db),
       client,
-      account: privateKeyToAccount(env.ATTESTER_PRIVATE_KEY),
+      account,
       maxFee: env.MAX_TX_FEE_WEI,
       onEvent: (event) => {
         log.info(event, `transaction ${event.type}`);

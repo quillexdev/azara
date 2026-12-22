@@ -1,5 +1,5 @@
 // Computes the payouts when a period ends, and proposes them. See docs/06 section 5.
-import { chainVariables, privateKey, readChainConfig, urlList, weiAmount } from "@azara/chain/config";
+import { chainVariables, listMaxPools, privateKey, readChainConfig, urlList, weiAmount } from "@azara/chain/config";
 import { Outbox } from "@azara/chain/tx";
 import { createOutboxStore } from "@azara/db";
 import { factoryAbi } from "@azara/protocol/abi";
@@ -27,11 +27,14 @@ await startService({
     return { config, client };
   },
   run: async ({ env, database: { db }, log, signal, report, alert }, { config, client }) => {
+    const account = privateKeyToAccount(env.PUBLISHER_PRIVATE_KEY);
+    // `ops` reads both before it deploys a factory, which names this wallet for good.
+    report({ wallet: account.address.toLowerCase(), maxPools: listMaxPools(config) });
     await waitForFactory({ log, signal, report }, client, config.factory);
     const outbox = new Outbox({
       store: createOutboxStore(db),
       client,
-      account: privateKeyToAccount(env.PUBLISHER_PRIVATE_KEY),
+      account,
       maxFee: env.MAX_TX_FEE_WEI,
       onEvent: (event) => {
         log.info(event, `transaction ${event.type}`);
