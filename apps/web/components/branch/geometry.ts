@@ -27,6 +27,8 @@ export type BranchLayout = {
   /** The outline of the stem, thicker where it carries more leaves. */
   stem: string;
   twigs: { path: string; width: number }[];
+  /** Short lines that hold the leaves. */
+  stalks: string;
   /** The middle of the stem from the tip to the base, for the line that grows during a recompute. */
   spine: string;
   base: { x: number; y: number };
@@ -37,7 +39,10 @@ export type BranchLayout = {
 export const VIEW = { width: 600, height: 560 };
 /** Outline of a leaf that is one unit long, attached at the origin and pointing along the x axis. */
 export const LEAF_PATH = "M0 0C.14-.3.56-.4 1 0 .6.33.2.29 0 0Z";
-export const VEINS_PATH = "M0 0C.3-.02.6-.02.9 0M.2-.01.36-.17M.4-.02.58-.2M.6-.02.74-.14M.3 0 .48.15M.5 0 .66.13";
+const MIDRIB = "M0 0C.3-.02.6-.02.94 0";
+export const VEINS_PATH = `${MIDRIB}M.16-.01Q.2-.12.31-.19M.38-.01Q.42-.13.54-.2M.6-.01Q.64-.09.74-.14M.2 0Q.24.11.36.18M.42 0Q.46.1.58.16M.64 0Q.68.07.78.11`;
+/** For large leaves, which would look empty with so few veins. */
+export const FINE_VEINS_PATH = `${MIDRIB}M.1-.01Q.13-.11.22-.17M.22-.01Q.25-.13.36-.21M.35-.01Q.39-.13.51-.21M.48-.01Q.52-.11.64-.18M.61-.01Q.65-.09.75-.14M.74-.01Q.77-.06.855-.09M.14 0Q.17.1.27.16M.27 0Q.3.11.42.18M.4 0Q.44.11.56.175M.53 0Q.57.09.68.145M.66 0Q.7.07.79.11M.78 0Q.81.04.88.065`;
 
 /** Room for the texts at the base and at the tip. */
 const MARGIN = { top: 34, side: 16, bottom: 46 };
@@ -57,7 +62,8 @@ const LEAF_ANGLE = 50;
 type Point = { x: number; y: number };
 type Circle = Point & { r: number };
 type Leaf = { account: Address; length: number };
-type Placed = Leaf & Point & { angle: number };
+/** `foot` is where the stalk of the leaf leaves the twig. */
+type Placed = Leaf & Point & { angle: number; foot: Point };
 type Tree = { size: number; leaf: Leaf } | { size: number; parts: Tree[] };
 type Twig = { leaves: Placed[]; length: number };
 type Random = () => number;
@@ -181,12 +187,12 @@ function findRoom(from: number, taken: readonly Circle[], place: (at: number) =>
 
 /** A short stalk keeps the leaf off the twig. */
 function attach(leaf: Leaf, at: number, angle: number): Placed {
-  const stalk = 0.05 + 0.05 * leaf.length;
-  return { ...leaf, ...endOf({ x: at, y: 0 }, angle, stalk), angle };
+  const foot = { x: at, y: 0 };
+  return { ...leaf, ...endOf(foot, angle, 0.05 + 0.05 * leaf.length), angle, foot };
 }
 
 function moveLeaf(leaf: Placed, to: Point, turn: number): Placed {
-  return { ...leaf, ...move(leaf, to, turn), angle: leaf.angle + turn };
+  return { ...leaf, ...move(leaf, to, turn), angle: leaf.angle + turn, foot: move(leaf.foot, to, turn) };
 }
 
 // --------------------------------------------------------------- stem
@@ -271,24 +277,27 @@ function fit({ spine, end, placed, hasBud }: Drawing): BranchLayout {
       account: leaf.account, x: round(place(leaf).x), y: round(place(leaf).y), angle: round(leaf.angle + turn),
       length: round(Math.max(SHORTEST_LEAF, leaf.length * scale)),
     })),
-    stem: taper(middle, placed),
+    stem: taper(middle, placed, scale),
     twigs: placed.flatMap(({ from, to, leaves: own }) =>
-      to === null ? [] : [{ path: line([place(pointAt(spine, from)), place(to)]), width: round(1 + 0.35 * Math.sqrt(own.length)) }],
+      to === null ? [] : [{ path: line([place(pointAt(spine, from)), place(to)]), width: round(2 * thickness(own, scale)) }],
     ),
+    stalks: leaves.map((leaf) => line([place(leaf.foot), place(leaf)])).join(""),
     spine: line(middle.filter((_, index) => index % 4 === 0 || index === middle.length - 1).toReversed()),
     base: { x: round(base.x), y: round(base.y) },
     bud: hasBud ? { x: round(tip.x), y: round(tip.y), angle: round(tip.angle) } : null,
   };
 }
 
-/** The outline of the stem. Like in a real tree, its cross-section follows what it carries. */
-function taper(middle: readonly (Point & { angle: number })[], placed: Drawing["placed"]): string {
+/** Half the width of wood. Like in a real plant, its cross-section follows the leaves it carries. */
+function thickness(leaves: readonly Leaf[], scale: number): number {
+  return 0.7 + 0.007 * scale * Math.sqrt(leaves.reduce((sum, { length }) => sum + length ** 2, 0));
+}
+
+/** The outline of the stem. */
+function taper(middle: readonly (Point & { angle: number })[], placed: Drawing["placed"], scale: number): string {
   const points = middle.filter((_, index) => index % 4 === 0 || index === middle.length - 1);
-  const halfWidth = (index: number) => {
-    const at = index * 4 * STEP;
-    const carried = placed.reduce((sum, { from, leaves }) => sum + (from >= at ? leaves.length : 0), 0);
-    return 0.6 + 0.32 * Math.sqrt(carried);
-  };
+  const halfWidth = (index: number) =>
+    thickness(placed.flatMap(({ from, leaves }) => (from >= index * 4 * STEP ? leaves : [])), scale);
   const edge = (sign: 1 | -1) => points.map((point, index) => endOf(point, point.angle + sign * 90, halfWidth(index)));
   return `${line([...edge(1), ...edge(-1).toReversed()])}Z`;
 }

@@ -7,7 +7,7 @@ import { LeafGlyph } from "@/components/ui/leaf-glyph.tsx";
 import { cx } from "@/lib/classes.ts";
 import { amountText, countOf, countText, shortHex } from "@/lib/format.ts";
 import type { Branch, BranchLeaf, Recompute } from "./branch.ts";
-import { LEAF_PATH, VEINS_PATH, VIEW } from "./geometry.ts";
+import { FINE_VEINS_PATH, LEAF_PATH, VEINS_PATH, VIEW } from "./geometry.ts";
 
 type Props = {
   /** From `branchOf`, made on the server. */
@@ -31,6 +31,7 @@ const LOOKS: Record<Look, { leaf: string; veins: string }> = {
 
 /** Shorter leaves have no veins, and get a larger area for the pointer. Both in units of the view box. */
 const VEINS_FROM = 36;
+const FINE_VEINS_FROM = 110;
 const EASY_TO_HIT = 24;
 
 /**
@@ -146,7 +147,7 @@ function Leaf({ leaf, look, isPointed, onPoint }: { leaf: BranchLeaf; look: Look
       {length >= VEINS_FROM && (
         <path
           className={cx("fill-none opacity-50 transition-colors [vector-effect:non-scaling-stroke]", veins)}
-          d={VEINS_PATH}
+          d={length >= FINE_VEINS_FROM ? FINE_VEINS_PATH : VEINS_PATH}
           strokeWidth={1}
         />
       )}
@@ -158,7 +159,7 @@ function Leaf({ leaf, look, isPointed, onPoint }: { leaf: BranchLeaf; look: Look
 const SHORT_OF_BASE = 0.93;
 
 function Wood({ branch, progress, isMatch }: { branch: Branch; progress: number | null; isMatch: boolean | null }) {
-  const { stem, twigs, spine, bud } = branch;
+  const { stem, twigs, stalks, spine, bud } = branch;
   const isTreeBuilt = progress !== null && progress > 1;
   const wood = isMatch === false ? "danger" : isTreeBuilt ? "leaf" : progress === null ? "muted" : "line-strong";
   const fill = { danger: "fill-danger", leaf: "fill-leaf", muted: "fill-muted", "line-strong": "fill-line-strong" }[wood];
@@ -169,6 +170,7 @@ function Wood({ branch, progress, isMatch }: { branch: Branch; progress: number 
       {twigs.map(({ path, width }) => (
         <path className={cx("transition-colors", stroke)} d={path} key={path} strokeWidth={width} />
       ))}
+      <path className={cx("transition-colors", stroke)} d={stalks} strokeWidth={1.5} />
       <path className={cx("transition-colors", isTreeBuilt ? "fill-line-strong" : fill)} d={stem} />
       {bud !== null && (
         <path

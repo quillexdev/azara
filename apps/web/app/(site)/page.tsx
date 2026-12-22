@@ -73,21 +73,26 @@ const getStats = cache(async () => {
   }
 });
 
-/** The branch of the latest open epoch. Until there is one, the drawing explains how it works. */
-async function LatestEpoch() {
+async function getLatestEpoch() {
   const latest = (await getStats())?.latestOpenEpoch ?? null;
-  if (latest === null) return <HowItWorks />;
+  if (latest === null) return null;
   const { distributor, epochId } = latest;
   try {
     const [epoch, payouts] = await Promise.all([
       api.epoch(distributor, epochId, CACHED),
       api.payouts(distributor, epochId, { limit: DRAWN_PAYOUTS }, CACHED),
     ]);
-    return <EpochPlate branch={branchOf(epoch, payouts.items)} epoch={epoch} />;
+    return { epoch, branch: branchOf(epoch, payouts.items) };
   } catch (error) {
     console.error("the latest epoch could not be loaded:", error);
-    return <HowItWorks />;
+    return null;
   }
+}
+
+/** The branch of the latest open epoch. Until there is one, the drawing explains how it works. */
+async function LatestEpoch() {
+  const latest = await getLatestEpoch();
+  return latest === null ? <HowItWorks /> : <EpochPlate {...latest} />;
 }
 
 async function LiveNumbers() {
