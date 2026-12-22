@@ -5,6 +5,7 @@ export { startHealthServer } from "./health.ts";
 export type { Health } from "./health.ts";
 export { censor, createLogger } from "./log.ts";
 export type { Logger } from "./log.ts";
+export { isSignedRequest, SIGNATURE_HEADER, signRequest } from "./peer.ts";
 export { pause, repeat } from "./repeat.ts";
 export { startService } from "./service.ts";
 export type { Service, ServiceName } from "./service.ts";

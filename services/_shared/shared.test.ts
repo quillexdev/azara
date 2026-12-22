@@ -5,6 +5,7 @@ import { Alerts } from "./alerts.ts";
 import { readEnv } from "./env.ts";
 import { startHealthServer } from "./health.ts";
 import { censor, createLogger } from "./log.ts";
+import { isSignedRequest, signRequest } from "./peer.ts";
 import { repeat } from "./repeat.ts";
 
 const log = createLogger("test", "test", "0000000");
@@ -51,6 +52,25 @@ describe("health server", () => {
     expect(await status("/readyz")).toBe(200);
     expect(await status("/other")).toBe(404);
     await health.close();
+  });
+});
+
+describe("signed requests between staging and production", () => {
+  const request = { method: "GET", path: "/v1/internal/launch" };
+  const signature = signRequest("secret", request, 1_000);
+
+  it.each<[string, string, typeof request, string | undefined, number, boolean]>([
+    ["the right secret", "secret", request, signature, 1_059, true],
+    ["another secret", "other", request, signature, 1_000, false],
+    ["another path", "secret", { ...request, path: "/v1/internal/other" }, signature, 1_000, false],
+    ["another method", "secret", { ...request, method: "POST" }, signature, 1_000, false],
+    ["an old signature", "secret", request, signature, 1_061, false],
+    ["a signature from the future", "secret", request, signature, 939, false],
+    ["another time with the same code", "secret", request, signature.replace("1000.", "1001."), 1_000, false],
+    ["no signature", "secret", request, undefined, 1_000, false],
+    ["nonsense", "secret", request, "1000.zz", 1_000, false],
+  ])("%s", (_, secret, asked, given, now, expected) => {
+    expect(isSignedRequest(secret, asked, given, now)).toBe(expected);
   });
 });
 
