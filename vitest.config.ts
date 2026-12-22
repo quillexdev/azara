@@ -23,7 +23,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "live",
-          include: [`packages/*/src/${LIVE}`, `services/*/src/${LIVE}`],
+          include: [`packages/*/src/${LIVE}`, `services/*/src/${LIVE}`, `services/_shared/${LIVE}`],
           globalSetup: "./packages/db/src/testing/global-setup.ts",
           testTimeout: 60_000,
           hookTimeout: 60_000,

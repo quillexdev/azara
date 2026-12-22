@@ -13,7 +13,6 @@ import { createLogger } from "./log.ts";
 import type { Logger } from "./log.ts";
 import { pause } from "./repeat.ts";
 
-const HEARTBEAT_MS = 30_000;
 const STOP_WITHIN_MS = 25_000;
 const WAIT_FOR_SCHEMA_MS = 5 * 60_000;
 
@@ -65,22 +64,30 @@ async function waitForSchema(database: Database, signal: AbortSignal): Promise<v
   }
 }
 
-/** Runs a service until it is told to stop, and ends the process. */
+/**
+ * Runs a service until it is told to stop, and ends the process. Losing the lock, or finding
+ * that somebody built the database anew, ends the process with an error, so that Railway
+ * starts one that remembers nothing.
+ */
 export async function startService<Shape extends z.ZodRawShape, Prepared>(
   options: ServiceOptions<Shape, Prepared>,
 ): Promise<never> {
   const { name } = options;
   const base = readEnv(common);
   const log = createLogger(name, base.APP_ENV, base.APP_COMMIT.slice(0, 7));
+  const heartbeatMs = base.APP_ENV === "rehearsal" ? 5_000 : 30_000;
+  const leaveSoon = () => {
+    setTimeout(() => {
+      log.warn("the work did not stop in time");
+      process.exit(1);
+    }, STOP_WITHIN_MS).unref();
+  };
   const stop = new AbortController();
   for (const reason of ["SIGTERM", "SIGINT"] as const) {
     process.once(reason, () => {
       log.info({ reason }, "stopping");
       stop.abort(new Error(`received ${reason}`));
-      setTimeout(() => {
-        log.warn("the work did not stop in time");
-        process.exit(1);
-      }, STOP_WITHIN_MS).unref();
+      leaveSoon();
     });
   }
 
@@ -96,12 +103,15 @@ export async function startService<Shape extends z.ZodRawShape, Prepared>(
   });
   const alerts = new Alerts({ log, webhook: base.ALERT_WEBHOOK_URL || null, origin: `${base.APP_ENV} ${name}` });
   const detail: HeartbeatDetail = { state: "working", startedAt: new Date().toISOString() };
-  const beat = async () => {
+  /** Answers whether there was no heartbeat of this service yet. */
+  const beat = async (): Promise<boolean> => {
     const values = { version: base.APP_COMMIT, detail: { ...detail, alerts: alerts.recent }, at: sql`now()` };
-    await database.db
+    const [row] = await database.db
       .insert(heartbeats)
       .values({ service: name, ...values })
-      .onConflictDoUpdate({ target: heartbeats.service, set: values });
+      .onConflictDoUpdate({ target: heartbeats.service, set: values })
+      .returning({ isNew: sql<boolean>`xmax = 0` }); // Postgres notes there which transaction replaced a row
+    return row?.isNew === true;
   };
 
   try {
@@ -111,15 +121,22 @@ export async function startService<Shape extends z.ZodRawShape, Prepared>(
     const prepared = await options.prepare(env, { log, signal: stop.signal });
     health?.set("setup", true);
 
-    const work = async (signal: AbortSignal) => {
+    const work = async (mayWork: AbortSignal) => {
+      const rebuilt = new AbortController();
+      const signal = AbortSignal.any([mayWork, rebuilt.signal]);
+      signal.addEventListener("abort", leaveSoon, { once: true });
       const report = (change: Partial<HeartbeatDetail>) => void Object.assign(detail, change);
+      let hasBeaten = false;
       const send = () => {
-        beat().catch((error: unknown) => {
+        beat().then((isNew) => {
+          if (isNew && hasBeaten) rebuilt.abort(new Error("the database was built anew while this service was running"));
+          hasBeaten = true;
+        }, (error: unknown) => {
           log.warn({ err: error }, "the heartbeat was not stored");
         });
       };
       send();
-      const pulse = setInterval(send, HEARTBEAT_MS);
+      const pulse = setInterval(send, heartbeatMs);
       try {
         log.info("started");
         await options.run({
@@ -131,6 +148,9 @@ export async function startService<Shape extends z.ZodRawShape, Prepared>(
       } finally {
         clearInterval(pulse);
       }
+      if (stop.signal.aborted) return;
+      signal.throwIfAborted();
+      throw new Error("the work ended although nothing had told it to");
     };
     if (options.singleton) {
       await database.withSingleton(name, work, {
