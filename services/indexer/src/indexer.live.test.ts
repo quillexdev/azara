@@ -285,52 +285,55 @@ describe("money that arrives before the contract exists", () => {
     await chain.client.revert({ id });
     return address;
   }
+  const paidTo = async (db: Db, address: Address) =>
+    (await contents(db)).fundings.filter(({ distributor }) => distributor === address).map(({ amount }) => amount);
 
-  it("counts for it later, however many steps lie between", async () => {
-    const [db, whole] = [await newDatabase(), await newDatabase()];
-    await start(db);
-    await start(whole);
+  it("is not listed, and holds nobody up, however it is read", async () => {
+    const [db, late, whole] = [await newDatabase(), await newDatabase(), await newDatabase()];
+    for (const each of [db, late, whole]) await start(each);
     const policyHash = hashPolicy(fixedPolicy(people(2), usd));
     const params = { policyHash, startAt: await chain.now(), asset: usd, salt: 1_000n };
     const address = await foretell(() => azara.createDistributor(params));
     for (let i = 1n; i <= 7n; i++) await azara.mint(usd, address, i);
     const other = await azara.createDistributor({ policyHash, startAt: await chain.now() });
-
-    // Nobody else has to wait for a contract that may never come.
-    await sync(db, chain.reader, 0n, { eventBlocksPerStep: 3 });
-    const before = await contents(db);
-    expect(before.distributors.map((row) => row.address)).toContain(other.address);
-    expect(before.fundings.filter(({ distributor }) => distributor === address)).toEqual([]);
+    await sync(db);
+    expect((await contents(db)).distributors.map((row) => row.address)).toContain(other.address);
 
     expect((await azara.createDistributor(params)).address).toBe(address);
     await azara.mint(usd, address, 8n);
-    await sync(db, chain.reader, 0n, { eventBlocksPerStep: 3 });
-    await sync(whole);
-    const after = await contents(db);
-    expect(after.fundings.filter(({ distributor }) => distributor === address).map(({ amount }) => amount)).toEqual([1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n]);
-    expect(after).toEqual(await contents(whole));
+    // Small steps, so that one of them ends between the early payments and the creation.
+    await sync(late, chain.reader, 0n, { eventBlocksPerStep: 3 });
+    await Promise.all([sync(db), sync(whole)]);
+    expect(await paidTo(whole, address)).toEqual([8n]);
+    expect(await contents(late)).toEqual(await contents(whole));
+    expect(await contents(db)).toEqual(await contents(whole));
     expect(alarms).toEqual([]);
   });
 
-  it("waits again when a reorganisation takes the contract away", async () => {
-    const db = await newDatabase();
+  it("is not listed either when a reorganisation has taken the contract away", async () => {
+    const [db, whole] = [await newDatabase(), await newDatabase()];
     await start(db);
+    await start(whole);
     const params = { policyHash: hashPolicy(fixedPolicy(people(2), usd)), startAt: await chain.now(), asset: usd, salt: 1_001n };
-    const address = await foretell(() => azara.createDistributor(params));
+    const { address } = await azara.createDistributor(params);
     await azara.mint(usd, address, 5n);
-    await azara.createDistributor(params);
     await sync(db, chain.reader, HOUR);
-    expect((await contents(db)).fundings.filter(({ distributor }) => distributor === address)).toHaveLength(1);
+    expect(await paidTo(db, address)).toEqual([5n]);
 
-    await chain.client.request({ method: "anvil_reorg" as never, params: [1, []] as never });
-    await sync(db, chain.reader, HOUR);
-    const without = await contents(db);
-    expect(without.distributors.map((row) => row.address)).not.toContain(address);
-    expect(without.fundings.filter(({ distributor }) => distributor === address)).toEqual([]);
+    await chain.client.request({ method: "anvil_reorg" as never, params: [2, []] as never });
+    await azara.mint(usd, address, 6n);
+    for (let round = 0; round < 2; round++) {
+      await sync(db, chain.reader, HOUR);
+      expect((await contents(db)).distributors.map((row) => row.address)).not.toContain(address);
+      expect(await paidTo(db, address)).toEqual([]);
+    }
 
-    await azara.createDistributor(params);
+    expect((await azara.createDistributor(params)).address).toBe(address);
+    await azara.mint(usd, address, 7n);
     await sync(db, chain.reader, HOUR);
-    expect((await contents(db)).fundings.filter(({ distributor }) => distributor === address)).toMatchObject([{ amount: 5n }]);
+    await sync(whole, chain.reader, HOUR);
+    expect(await paidTo(db, address)).toEqual([7n]);
+    expect(await contents(db)).toEqual(await contents(whole));
   });
 });
 

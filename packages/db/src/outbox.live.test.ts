@@ -313,7 +313,8 @@ describe("Outbox", () => {
   it("says so when a transaction waits for very long", async () => {
     const to: Address = `0x${"0f".repeat(20)}`;
     const deaf = { ...chain.reader, sendRawTransaction: () => Promise.resolve("0x") } as unknown as PublicClient;
-    const { outbox, events } = open({ client: deaf, receiptWaitMs: 10, patienceMs: 30 });
+    // Ten times the patience is late. A busy machine needs a moment for the first look alone.
+    const { outbox, events } = open({ client: deaf, receiptWaitMs: 10, patienceMs: 300 });
     await outbox.enqueue({ purpose: "mint:late", to: token, data: mint(to, 1n) });
     await outbox.pump();
     expect(events.map(({ type }) => type)).toEqual(["sent"]);

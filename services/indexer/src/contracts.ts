@@ -13,7 +13,7 @@ import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { factoryAbi } from "@azara/protocol/abi";
 import type { Logger, Watch } from "@azara/shared";
-import { and, asc, eq, gte, lte, max, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, lte, max, sql } from "drizzle-orm";
 import { BlockNotFoundError, decodeEventLog } from "viem";
 import type { Hex, PublicClient } from "viem";
 import { applyEvents, rebuild } from "./events.ts";
@@ -128,10 +128,9 @@ async function bringUpToDate(tx: Tx, distributor: Address, gone: readonly ChainE
     .from(chainEvents)
     .where(eq(chainEvents.distributor, distributor));
   for (const part of chunk(fresh, 2_000)) await tx.insert(chainEvents).values(part);
-  const [known] = await tx.select({ address: distributors.address }).from(distributors).where(eq(distributors.address, distributor));
   // An event that turns up late belongs before some that were already applied.
   const isLate = fresh[0] !== undefined && fresh[0].blockNumber <= (newest?.block ?? -1n);
-  if (known === undefined || gone.length > 0 || isLate) await rebuild(tx, distributor);
+  if (gone.length > 0 || isLate) await rebuild(tx, distributor);
   else await applyEvents(tx, fresh);
 }
 
@@ -147,8 +146,13 @@ async function readRange({ db, client, config, signal }: SyncContext, fromBlock:
     });
     return logs;
   };
-  const known = await db.select({ address: distributors.address, asset: distributors.asset }).from(distributors);
+  // What was created in this range shows up below, unless a reorganisation has undone it.
+  const known = await db
+    .select({ address: distributors.address, asset: distributors.asset })
+    .from(distributors)
+    .where(lt(distributors.createdBlock, fromBlock));
   const assetOf = new Map(known.map(({ address, asset }) => [address, asset]));
+  const createdIn = new Map<Address, bigint>();
   const ownerOf = new Map<Address, Address>(known.map(({ address }) => [address, address]));
   for (const row of await db.select({ address: splitters.address, distributor: splitters.distributor }).from(splitters)) {
     ownerOf.set(row.address, row.distributor);
@@ -161,6 +165,7 @@ async function readRange({ db, client, config, signal }: SyncContext, fromBlock:
     const { eventName, args } = decodeEventLog({ abi: factoryAbi, topics: log.topics as [Hex, ...Hex[]], data: log.data });
     const distributor = args.distributor.toLowerCase() as Address;
     if (eventName === "DistributorCreated") {
+      createdIn.set(distributor, log.blockNumber);
       assetOf.set(distributor, args.asset.toLowerCase() as Address);
       ownerOf.set(distributor, distributor);
     } else {
@@ -176,16 +181,16 @@ async function readRange({ db, client, config, signal }: SyncContext, fromBlock:
     }
   }
 
-  // ETH announces itself with `Funded`. A token only leaves its own Transfer event.
+  // ETH announces itself with `Funded`. A token only leaves its own Transfer event, even at an
+  // address that has no contract yet. ETH leaves nothing there, so neither is listed.
   const supported = new Set(config.assets.map(({ address }) => address));
   const inTokens = [...assetOf].filter(([, asset]) => asset !== ZERO_ADDRESS && supported.has(asset));
   const tokens = [...new Set(inTokens.map(([, asset]) => asset))];
   for (const part of chunk(inTokens.map(([address]) => address), ADDRESSES_PER_QUERY)) {
     for (const log of await read({ address: tokens, topics: transferTopics(part) })) {
       const distributor = part.find((address) => addressToTopic(address) === log.topics[2]);
-      if (distributor !== undefined && assetOf.get(distributor) === log.address && BigInt(log.data) > 0n) {
-        events.push(toEvent(log, distributor));
-      }
+      if (distributor === undefined || log.blockNumber < (createdIn.get(distributor) ?? 0n)) continue;
+      if (assetOf.get(distributor) === log.address && BigInt(log.data) > 0n) events.push(toEvent(log, distributor));
     }
   }
   return events.sort((a, b) =>

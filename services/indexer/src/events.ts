@@ -17,7 +17,6 @@ type FundingRow = typeof fundings.$inferInsert;
 const eventTopics = (abi: Abi) => new Set(abi.filter((item) => item.type === "event").map((event) => toEventSelector(event)));
 const FACTORY_TOPICS = eventTopics(factoryAbi);
 const [TRANSFER] = eventTopics(erc20Abi.filter((item) => item.type === "event" && item.name === "Transfer"));
-const [CREATED] = eventTopics(factoryAbi.filter((item) => item.type === "event" && item.name === "DistributorCreated"));
 
 /** Anybody can be a publisher and write a whole book there. */
 const LONGEST_URI = 2_000;
@@ -48,10 +47,7 @@ export async function applyEvents(tx: Tx, events: readonly ChainEvent[]): Promis
   await storeFundings(tx, funded);
 }
 
-/**
- * Computes every row of a distributor again from its stored events. Its address is known in
- * advance, so money can arrive before the contract exists. Until then its events only wait.
- */
+/** Computes every row of a distributor again from its stored events. */
 export async function rebuild(tx: Tx, distributor: Address): Promise<void> {
   for (const table of [claims, fundings, epochs, splitters]) {
     await tx.delete(table).where(eq(table.distributor, distributor));
@@ -62,7 +58,7 @@ export async function rebuild(tx: Tx, distributor: Address): Promise<void> {
     .from(chainEvents)
     .where(eq(chainEvents.distributor, distributor))
     .orderBy(asc(chainEvents.blockNumber), asc(chainEvents.logIndex));
-  if (events.some(({ topics }) => topics[0] === CREATED)) await applyEvents(tx, events);
+  await applyEvents(tx, events);
 }
 
 function fundingOf(event: ChainEvent, from: string, amount: bigint): FundingRow {
