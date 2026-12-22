@@ -198,7 +198,8 @@ describe("singleton lock", () => {
     const outcome = expect(work).rejects.toThrow();
     await expect.poll(async () => {
       const { rows } = await database.app.db.execute<{ pid: number }>(sql`
-        select pg_terminate_backend(pid) from pg_locks where locktype = 'advisory' and pid <> pg_backend_pid()`);
+        select pg_terminate_backend(pid) from pg_locks where locktype = 'advisory' and pid <> pg_backend_pid()
+          and database = (select oid from pg_database where datname = current_database())`);
       return rows.length;
     }).toBeGreaterThan(0);
     await outcome;
