@@ -5,7 +5,9 @@ import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { CodeBlock } from "@/components/ui/code-block.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { cx } from "@/lib/classes.ts";
+import { opensWhileClosed } from "@/lib/gate.ts";
 import { to } from "@/lib/pages.ts";
+import { isClosed } from "@/lib/site.ts";
 
 /** GFM aligns columns with a style attribute, which the CSP blocks. The class does the same. */
 function alignmentOf(style: ComponentPropsWithoutRef<"td">["style"]): string {
@@ -26,8 +28,23 @@ function Fence({ children }: { children?: ReactNode }) {
   );
 }
 
-function TextLink({ href = "", children }: ComponentPropsWithoutRef<"a">) {
+/** A heading leads to itself, so that somebody can send its address. The sign in front of it says so. */
+function SelfLink({ id, children }: { id?: string | undefined; children?: ReactNode }) {
+  if (id === undefined) return children;
+  return (
+    <a
+      className="before:absolute before:-ml-6 before:font-normal before:text-line-strong lg:hover:before:content-['#'_/_''] lg:focus-visible:before:content-['#'_/_'']"
+      href={`#${id}`}
+    >
+      {children}
+    </a>
+  );
+}
+
+async function TextLink({ href = "", children }: ComponentPropsWithoutRef<"a">) {
   if (href.startsWith("https://")) return <ExternalLink href={href}>{children}</ExternalLink>;
+  // Until the site opens, the other pages would only lead back to the opening page.
+  if ((await isClosed()) && !opensWhileClosed(href.split("#")[0] ?? "")) return children;
   // A test of the texts checks that each of these leads somewhere.
   return (
     <Link className="text-link" href={to(href)}>
@@ -40,14 +57,23 @@ const LIST = "my-4 pl-6 [&_li]:my-2 [&_li]:pl-1";
 const CELL = "pr-6 last:pr-0";
 
 export const elements = {
-  h2: (props: ComponentPropsWithoutRef<"h2">) => <h2 {...props} className="mt-18 mb-4 scroll-mt-6 text-28 first:mt-0" />,
-  h3: (props: ComponentPropsWithoutRef<"h3">) => <h3 {...props} className="mt-12 mb-3 scroll-mt-6 text-21" />,
+  h2: ({ id, children }: ComponentPropsWithoutRef<"h2">) => (
+    <h2 className="mt-18 mb-4 scroll-mt-6 text-28 first:mt-0" id={id}>
+      <SelfLink id={id}>{children}</SelfLink>
+    </h2>
+  ),
+  h3: ({ id, children }: ComponentPropsWithoutRef<"h3">) => (
+    <h3 className="mt-12 mb-3 scroll-mt-6 text-21" id={id}>
+      <SelfLink id={id}>{children}</SelfLink>
+    </h3>
+  ),
   p: (props: ComponentPropsWithoutRef<"p">) => <p {...props} className="my-4" />,
   ul: (props: ComponentPropsWithoutRef<"ul">) => <ul {...props} className={cx(LIST, "list-disc marker:text-line-strong")} />,
   ol: (props: ComponentPropsWithoutRef<"ol">) => <ol {...props} className={cx(LIST, "list-decimal marker:text-muted")} />,
   a: TextLink,
   table: (props: ComponentPropsWithoutRef<"table">) => (
-    <div aria-label="Table" className="my-6 overflow-x-auto" role="group" tabIndex={0}>
+    // Whatever is hidden inside of a link would otherwise make the page wider than the screen.
+    <div aria-label="Table" className="relative my-6 overflow-x-auto" role="group" tabIndex={0}>
       <table {...props} className="w-full border-collapse text-15" />
     </div>
   ),
