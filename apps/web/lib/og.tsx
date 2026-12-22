@@ -8,6 +8,8 @@
 //   export default async function Image({ params }: …) {
 //     return drawOgImage({ title, facts: [{ label: "Pool", value: "16.8 ETH" }], branch: branchOf(epoch, payouts.items) });
 //   }
+//
+// A text of somebody else has to pass `isDrawable` of lib/og/cards.ts first.
 import "server-only";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -17,6 +19,10 @@ import { LEAF_PATH, VEINS_PATH, VIEW } from "@/components/branch/geometry.ts";
 import { MARK, NAME } from "@/components/ui/logo-paths.ts";
 
 export const OG_SIZE = { width: 1_200, height: 630 };
+/** What the sheet leaves for the text beside it. */
+const TEXT_WIDTH = 544;
+/** Many servers ask for the image of a popular link at the same time. They can share one for some minutes. */
+const CACHING = "public, max-age=0, s-maxage=300";
 
 /** The light theme of app/globals.css. */
 const COLOUR = { bg: "#f2f6f3", surface: "#ffffff", ink: "#10231b", muted: "#4c6157", line: "#d5e0d9", leaf: "#17603d" };
@@ -50,7 +56,7 @@ export function drawOgImage({ title, facts = [], branch = null }: Props): ImageR
               {facts.map(({ label, value }) => (
                 <div key={label} style={{ display: "flex", flexDirection: "column" }}>
                   <div style={{ fontSize: 22, color: COLOUR.muted }}>{label}</div>
-                  <div style={{ fontSize: 28 }}>{value}</div>
+                  <div style={{ maxWidth: TEXT_WIDTH, fontSize: 28, wordBreak: "break-word" }}>{value}</div>
                 </div>
               ))}
             </div>
@@ -72,6 +78,7 @@ export function drawOgImage({ title, facts = [], branch = null }: Props): ImageR
     ),
     {
       ...OG_SIZE,
+      headers: { "cache-control": CACHING },
       fonts: [
         { name: "Schibsted Grotesk", data: regular, weight: 400 },
         { name: "Schibsted Grotesk", data: bold, weight: 700 },
