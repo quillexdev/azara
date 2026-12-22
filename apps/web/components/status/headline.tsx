@@ -59,9 +59,10 @@ export function Freshness({ contact, answeredAt }: { contact: Contact; answeredA
     loading: "Loading.",
     none: "This page keeps asking.",
     ok: "This page refreshes by itself.",
-    late: `The server didn't answer just now. This is from ${dateText(answeredAt)}, and the page keeps asking.`,
+    late: `No answer just now. This is from ${dateText(answeredAt)}.`,
     lost: `The last answer came on ${dateText(answeredAt)}. This page keeps asking.`,
     offline: answeredAt === 0 ? "Your device is offline." : `Your device is offline. This is from ${dateText(answeredAt)}.`,
   };
-  return <p className="text-15 text-muted">{texts[contact]}</p>;
+  // On a phone the longest of them has two lines, and the page may not jump when one round gets no answer.
+  return <p className="min-h-12 text-15 text-muted sm:min-h-6">{texts[contact]}</p>;
 }

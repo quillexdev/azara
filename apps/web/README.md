@@ -37,6 +37,8 @@ green.
 sideways scrolling, errors in the console, failed requests and violations of accessibility rules. It fails when there
 is any.
 
+`test/flows/` uses the pages like a visitor. Each file begins with the command that runs it.
+
 For a site that is already deployed, call the tool underneath:
 `node services/ops/scripts/shots.mjs https://… --out <folder> <path>…`
 

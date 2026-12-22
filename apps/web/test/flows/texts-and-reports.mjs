@@ -1,0 +1,241 @@
+// Only for checks on the workbench: reads Docs, Security and the legal pages, and watches /status and
+// /launch, in a real browser against the made-up API.
+//
+//   pnpm --filter @azara/web run pictures --scenarios live,closed --then "node --input-type=module - < ../../apps/web/test/flows/texts-and-reports.mjs"
+import { chromium, expect as base } from "@playwright/test";
+import { opensWhileClosed } from "../../apps/web/lib/gate.ts";
+import { launchOf } from "../../apps/web/test/fixture-launch.mjs";
+import { address, FACTORY } from "../../apps/web/test/fixture-world.mjs";
+
+const { SITE_URL, SCENARIO } = process.env;
+const browser = await chromium.launch();
+/** The workbench is slow while others use it. */
+const expect = base.configure({ timeout: 30_000 });
+
+const PHONE = { viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true };
+const TEXTS = ["/docs", "/docs/how-shares-are-calculated", "/docs/api", "/docs/contracts-and-addresses", "/docs/faq", "/security", "/terms", "/privacy"];
+/** The time between two rounds of asking, and a little more. */
+const ROUND_MS = 16_000;
+
+async function open(path, { hasClock = false, ...options } = {}) {
+  const context = await browser.newContext({ baseURL: SITE_URL, viewport: { width: 1280, height: 900 }, ...options });
+  context.setDefaultTimeout(30_000);
+  await context.addInitScript(() => {
+    // The browser is silent about some of them.
+    document.addEventListener("securitypolicyviolation", ({ effectiveDirective, blockedURI }) => {
+      console.error(`${effectiveDirective} blocks ${blockedURI}`);
+    });
+    window.shift = 0;
+    new PerformanceObserver((list) => {
+      for (const { value } of list.getEntries()) window.shift += value;
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+  const page = await context.newPage();
+  page.problems = [];
+  page.on("pageerror", (error) => page.problems.push(String(error)));
+  page.on("console", (message) => {
+    if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) page.problems.push(message.text());
+  });
+  if (hasClock) await page.clock.install();
+  page.answer = await page.goto(path);
+  return page;
+}
+
+const says = (page, text) => expect(page.getByText(text).first()).toBeVisible();
+const title = (page) => page.getByRole("heading", { level: 1 });
+const shiftOf = (page) => page.evaluate(() => window.shift);
+
+/** Lets time pass, round after round, until the page says this. */
+async function waitUntil(page, text) {
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(ROUND_MS);
+      return await page.getByRole("main").innerText();
+    })
+    .toContain(text);
+}
+
+const openFlows = {
+  async "goes through a guide with the keyboard"() {
+    const page = await open("/docs/how-shares-are-calculated");
+    const stops = [];
+    while (stops.length < 120 && stops.at(-1)?.text !== "Dark") {
+      await page.keyboard.press("Tab");
+      stops.push(
+        await page.evaluate(() => {
+          const { activeElement } = document;
+          const { outlineStyle, outlineWidth } = getComputedStyle(activeElement);
+          return {
+            text: (activeElement.getAttribute("aria-label") ?? activeElement.innerText).replace(/\s+/g, " ").trim(),
+            isVisible: outlineStyle !== "none" && Number.parseFloat(outlineWidth) >= 2,
+            isHere: activeElement.getAttribute("aria-current") === "page",
+          };
+        }),
+      );
+    }
+    expect(stops.filter(({ isVisible }) => !isVisible)).toEqual([]);
+    expect(stops[0].text).toBe("Skip to content");
+    expect(stops.filter(({ isHere }) => isHere).map(({ text }) => text)).toEqual(["Docs", "How shares are calculated"]);
+    for (const text of ["Worked example", "Copy", "Table", "Next Lifecycle of an epoch"]) expect(stops.map((stop) => stop.text)).toContain(text);
+    return page;
+  },
+  async "finds its way through the guides on a phone"() {
+    const page = await open("/docs", PHONE);
+    const guides = page.getByRole("navigation", { name: "Guides" });
+    await page.getByText("All guides").tap();
+    const guide = guides.getByRole("link", { name: "Fund from a contract or launchpad" });
+    expect((await guide.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await guide.tap();
+    await expect(page).toHaveURL(/\/docs\/fund-from-a-contract-or-launchpad$/);
+    await expect(title(page)).toHaveText("Fund from a contract or launchpad");
+    await expect(guides).toBeHidden();
+    await page.getByText("On this page").tap();
+    const last = page.getByRole("navigation", { name: "On this page" }).getByRole("link").last();
+    const name = await last.innerText();
+    await last.tap();
+    await expect(page.getByRole("heading", { level: 2, name })).toBeInViewport();
+    await page.getByRole("navigation", { name: "Previous and next guide" }).getByRole("link", { name: /^Next/ }).tap();
+    await expect(title(page)).toHaveText("Recompute from the command line");
+    return page;
+  },
+  async "copies code, and gives every heading an address"() {
+    const page = await open("/docs/contracts-and-addresses", { permissions: ["clipboard-read", "clipboard-write"] });
+    const block = page.getByRole("figure").filter({ hasText: "Ask the factory" });
+    await block.getByRole("button", { name: "Copy" }).click();
+    await expect(block.getByRole("button", { name: "Copied" })).toBeVisible();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toBe(await block.getByRole("group").innerText());
+    expect(copied).toContain(`cast call ${FACTORY} `);
+    expect(copied).not.toContain("{{");
+    await page.getByRole("heading", { name: "The network" }).getByRole("link").click();
+    await expect(page).toHaveURL(/#the-network$/);
+    return page;
+  },
+  async "shows the texts without JavaScript"() {
+    const page = await open("/security", { javaScriptEnabled: false });
+    await expect(page.getByRole("table", { name: "Properties of the second engine" })).toBeVisible();
+    await expect(page.getByRole("table", { name: "The most that one epoch pays out" })).toBeVisible();
+    await page.getByRole("link", { name: "What has to go wrong" }).click();
+    await expect(page).toHaveURL(/#what-has-to-go-wrong$/);
+    return page;
+  },
+  async "leads old and wrong addresses back to the guides"() {
+    const page = await open("/docs/overview");
+    await expect(page).toHaveURL(/\/docs$/);
+    for (const path of ["/docs/nothing", "/docs/faq/nothing"]) {
+      expect((await page.goto(path)).status()).toBe(404);
+      await expect(title(page)).toHaveText("We couldn't find that page.");
+    }
+    await page.getByRole("main").getByRole("link", { name: "Docs" }).click();
+    await expect(title(page)).toHaveText("Overview");
+    return page;
+  },
+  async "keeps /status still while the API misses a round, and says when nobody knows any more"() {
+    const page = await open("/status", { ...PHONE, hasClock: true });
+    await says(page, "Everything is working.");
+    await says(page, "This page refreshes by itself.");
+    const before = await shiftOf(page);
+    await page.route("**/v1/status", (route) => route.abort());
+    await waitUntil(page, "No answer just now.");
+    await says(page, "Everything is working.");
+    expect(await shiftOf(page)).toBe(before);
+    await waitUntil(page, "Azara's server isn't answering.");
+    const table = page.getByRole("table", { name: "Services" });
+    await expect(table.getByText("Unknown").first()).toBeVisible();
+    await expect(table.getByText("No answer")).toBeVisible();
+    await expect(table.getByText("Down")).toHaveCount(0);
+    await page.unroute("**/v1/status");
+    await waitUntil(page, "Everything is working.");
+    await page.context().setOffline(true);
+    await waitUntil(page, "Your device is offline.");
+    await page.context().setOffline(false);
+    await waitUntil(page, "This page refreshes by itself.");
+    return page;
+  },
+  async "tells the owner what to send, and nothing once the API is silent"() {
+    const page = await open("/launch", { hasClock: true, permissions: ["clipboard-read", "clipboard-write"] });
+    await says(page, "Watching the test network.");
+    const treasury = address("treasury");
+    let scenario = "waiting";
+    await page.route("**/v1/launch", (route) => {
+      const json = scenario === null ? null : launchOf(scenario, Math.floor(Date.now() / 1_000), "0".repeat(40));
+      return json === null ? route.abort() : route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+    });
+    await waitUntil(page, "Send 0.05 testnet ETH to deploy the contracts.");
+    await says(page, treasury);
+    await page.getByRole("button", { name: "Copy address" }).click();
+    await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(treasury);
+    await expect(page.getByRole("img", { name: "Funding address as a QR code" })).toBeVisible();
+    // Nothing on this page may change anything.
+    expect(await page.getByRole("main").getByRole("button").count()).toBe(1);
+    scenario = null;
+    await waitUntil(page, "No answer just now.");
+    await says(page, treasury);
+    await waitUntil(page, "Don't send any funds until it is back.");
+    await expect(page.getByText(treasury)).toHaveCount(0);
+    scenario = "launch-running";
+    await waitUntil(page, "Deploying and testing. Nothing to do.");
+    return page;
+  },
+  async "gives every link an image, also those that lead nowhere"() {
+    const distributor = `/d/${address("distributor Rose Garden")}`;
+    const nobody = `/d/${address("nobody")}`;
+    for (const path of ["/", "/docs/api", "/launch", distributor, `${distributor}/epochs/7`, nobody, "/d/nothing", `${distributor}/epochs/999`, `${distributor}/epochs/x`]) {
+      const html = await (await fetch(SITE_URL + path)).text();
+      const image = await fetch(/<meta property="og:image" content="([^"]*)"/.exec(html)?.[1] ?? "");
+      const bytes = Buffer.from(await image.arrayBuffer());
+      // A PNG begins with its size.
+      expect([path, image.status, image.headers.get("content-type"), bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([path, 200, "image/png", 1_200, 630]);
+    }
+    return await open("/privacy");
+  },
+  async "loads little JavaScript, and nothing jumps"() {
+    for (const path of ["/docs/how-shares-are-calculated", "/security", "/status", "/launch"]) {
+      const page = await open(path, PHONE);
+      await page.waitForLoadState("networkidle");
+      const bytes = await page.evaluate(() =>
+        performance.getEntriesByType("resource").filter(({ name }) => new URL(name).pathname.endsWith(".js")).reduce((sum, { encodedBodySize }) => sum + encodedBodySize, 0),
+      );
+      const shift = await shiftOf(page);
+      console.log(`      ${path}: ${(bytes / 1_000).toFixed(0)} KB of JavaScript, layout shift ${shift.toFixed(3)}`);
+      expect(bytes).toBeLessThan(180_000);
+      expect(shift).toBeLessThan(0.02);
+      expect(page.problems).toEqual([]);
+      await page.context().close();
+    }
+    return await open("/terms");
+  },
+};
+
+const closedFlows = {
+  async "opens the texts before the site does, and links to nothing that is still closed"() {
+    const page = await open("/");
+    for (const path of TEXTS) {
+      expect([path, (await page.goto(path)).status(), new URL(page.url()).pathname]).toEqual([path, 200, path]);
+      const links = await page.evaluate(() => [...document.querySelectorAll("a[href]")].filter(({ origin }) => origin === location.origin).map(({ pathname }) => pathname));
+      expect([path, links.filter((link) => link !== "/" && !opensWhileClosed(link))]).toEqual([path, []]);
+    }
+    await page.goto("/status");
+    await expect(page).toHaveURL(`${SITE_URL}/`);
+    return page;
+  },
+};
+
+const only = process.env.ONLY?.split(",");
+let failed = 0;
+for (const [name, flow] of Object.entries(SCENARIO === "closed" ? closedFlows : openFlows)) {
+  if (only !== undefined && !only.some((part) => name.includes(part))) continue;
+  const started = Date.now();
+  try {
+    const page = await flow();
+    expect(page.problems).toEqual([]);
+    await page.context().close();
+    console.log(`ok    ${name} (${Date.now() - started} ms)`);
+  } catch (error) {
+    failed += 1;
+    console.log(`FAIL  ${name}: ${String(error).slice(0, 1_500)}`);
+  }
+}
+await browser.close();
+process.exit(failed === 0 ? 0 : 1);
