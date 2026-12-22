@@ -12,6 +12,8 @@ before adding a page.
 | `components/branch/` | The drawing of an epoch |
 | `components/shell/` | Header, footer, wallet button and what every page shares |
 | `components/mdx/` | How the plain Markdown of `content/` looks |
+| `components/content/` | The frame of a page to read, and the components that put live values into a text |
+| `components/status/`, `components/launch/` | The two pages that report how things are, and ask the API again every 15 seconds |
 | `content/` | The texts of Docs, Security, Terms and Privacy, with a README of their own |
 | `lib/` | Settings, the API, texts for errors, formats, wallet and transactions |
 | `workers/` | The engine, away from the page |
@@ -191,14 +193,31 @@ what the drawing needs. A page with a branch also shows the table of payouts, be
 
 ## Texts in MDX
 
-`content/README.md` lists the components that a text may use. `mdx-components.tsx` is where they are added; so far it
-has the elements of plain Markdown. A page loads a text with ``await import(`@/content/docs/${slug}.mdx`)``, after it has
-looked up the slug in `content/docs/index.ts`.
+`content/README.md` lists the components that a text may use, and `components/content/index.ts` has them. They take
+their values from `getSite()` and `api.status()`. While the API is silent, a sentence gets a vaguer word such as "a fixed
+time", a table says that it can't be loaded, and `TextPage` says so above the text.
+
+`<TextPage title="Security" content={content} />` shows a text with its headings beside it. The headings come from the
+elements that the text renders, so nobody has to list them. The guides are in `content/docs/index.ts`, and
+`components/content/guides.ts` knows their addresses: the first one is `/docs` itself.
+
+While production is closed, a link to a page that doesn't open yet becomes plain text.
+
+## Pages that report
+
+`useLive(name, load, first)` asks every 15 seconds and says in `contact` whether the API still answers. After one silent
+round the last answer stays, with a note of its age. After two minutes without one, a page may no longer claim that it
+knows. `first` comes from `firstAnswer()` of `lib/first-answer.ts`, which asks while the server renders the page and
+gives up after 2.5 seconds.
+
+`/launch` is for the owner and doesn't exist in production. What it says is decided in `components/launch/next-step.ts`.
 
 ## Images for social networks
 
 Every page shares `app/opengraph-image.tsx`. A page with something of its own to show adds an `opengraph-image.tsx` that
-calls `drawOgImage()` of `lib/og.tsx`, which explains how.
+calls `drawOgImage()` of `lib/og.tsx`, which explains how. `lib/og/` decides what the images of distributors and epochs
+say. A name in letters that the fonts don't have would make the library ask servers of others, so `isDrawable()` comes
+first.
 
 ## Settings
 
