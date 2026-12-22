@@ -11,7 +11,7 @@ import { sorted } from "../acceptance/distributors.ts";
 import { lowercase } from "../context.ts";
 import { CANARY_VALUE } from "../gas.ts";
 import type { Ops } from "./context.ts";
-import { createOwn, giveGas, payIn, publishPolicy } from "./distributors.ts";
+import { createOwn, giveGas, payIn } from "./distributors.ts";
 import type { Pace } from "./pace.ts";
 import { NeedsAgent } from "./steps.ts";
 import type { Tools } from "./tools.ts";
@@ -47,11 +47,10 @@ export async function payFirstEpoch(ops: Ops, { tools, pace, note, signal }: Can
     version: "azara-policy-1", chainId: String(config.chainId), asset: ZERO_ADDRESS, periodSeconds: String(timing.period),
     minPool: "1", minAmount: "0", mode: "fixed-split", shares: accounts.map(({ address }) => ({ account: lowercase(address), share: "1" })),
   };
-  await publishPolicy(ops, policy, signal);
-  const { distributor, transactions } = await ops.withTreasury(signal, async (context) => {
-    const created = await createOwn(context, { name, policy, timing });
-    const paid = await payIn(context, name, created.address, CANARY_VALUE);
-    for (const { address } of accounts) await giveGas(context, lowercase(address), CLAIM_GAS);
+  const { distributor, transactions } = await ops.withTreasury(signal, async ({ treasury }) => {
+    const created = await createOwn(ops, treasury, { name, policy, timing, signal });
+    const paid = await payIn(treasury, name, created.address, CANARY_VALUE);
+    for (const { address } of accounts) await giveGas(ops, treasury, lowercase(address), CLAIM_GAS);
     return { distributor: created.address, transactions: [created.hash, paid] };
   });
 

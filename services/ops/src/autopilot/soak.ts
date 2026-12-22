@@ -15,7 +15,7 @@ import { lowercase } from "../context.ts";
 import { planContracts } from "../contracts/plan.ts";
 import type { ContractName } from "../contracts/build.ts";
 import type { Ops } from "./context.ts";
-import { createOwn, giveGas, payIn, publishPolicy } from "./distributors.ts";
+import { createOwn, giveGas, payIn } from "./distributors.ts";
 import type { Pace } from "./pace.ts";
 import { explain, NeedsAgent } from "./steps.ts";
 import type { Progress } from "./steps.ts";
@@ -67,10 +67,9 @@ async function start(ops: Ops, { note }: Progress, signal: AbortSignal, { soak, 
     { kind: "holders", policy: { ...common, asset: ZERO_ADDRESS, mode: "holders-twab", token, exclude: [] } },
     { kind: "dollars", policy: { ...common, asset: dollar, mode: "fixed-split", shares } },
   ];
-  for (const { policy } of plans) await publishPolicy(ops, policy, signal);
 
   await note({ message: "Creating three test distributors." });
-  await ops.withTreasury(signal, (context) => giveGas(context, lowercase(minter.address), MINT_GAS));
+  await ops.withTreasury(signal, ({ treasury: opened }) => giveGas(ops, opened, lowercase(minter.address), MINT_GAS));
   const bank = new Wallet(minter, { chainId: config.chainId, client, signal, pollMs, height: 0n });
   const mintOnce = async (asset: Address, to: Address, amount: bigint) => {
     const balance = await client.readContract({ abi: erc20Abi, address: asset, functionName: "balanceOf", args: [to] });
@@ -82,10 +81,10 @@ async function start(ops: Ops, { note }: Progress, signal: AbortSignal, { soak, 
   const distributors: Address[] = [];
   for (const { kind, policy } of plans) {
     const own = `${name}:${kind}`;
-    const created = await ops.withTreasury(signal, async (context) => {
-      const distributor = await createOwn(context, { name: own, policy, timing: soak });
-      const paid = policy.asset === ZERO_ADDRESS ? [await payIn(context, own, distributor.address, POOL_WEI)] : [];
-      return { address: distributor.address, transactions: [distributor.hash, ...paid] };
+    const created = await ops.withTreasury(signal, async ({ treasury: opened }) => {
+      const { address, hash } = await createOwn(ops, opened, { name: own, policy, timing: soak, signal });
+      const paid = policy.asset === ZERO_ADDRESS ? [await payIn(opened, own, address, POOL_WEI)] : [];
+      return { address, transactions: [hash, ...paid] };
     });
     if (policy.asset === dollar) await mintOnce(dollar, created.address, POOL_DOLLARS);
     transactions.push(...created.transactions);

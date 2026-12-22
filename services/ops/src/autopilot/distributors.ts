@@ -8,16 +8,16 @@ import { policyCreatedResponse } from "@azara/protocol/api";
 import { encodeFunctionData, keccak256, parseEventLogs, stringToHex } from "viem";
 import { createApi } from "../acceptance/api.ts";
 import { lowercase } from "../context.ts";
-import type { DeployContext } from "../contracts/deploy.ts";
 import { readGasPrices } from "../gas.ts";
 import { hideDistributors } from "../hidden.ts";
+import type { Treasury } from "../treasury.ts";
 import type { Ops } from "./context.ts";
 import type { Timing } from "./pace.ts";
 
 const RECEIPT_TIMEOUT_MS = 60_000;
 
 /** Hands in the rules, as an issuer does before the distributor exists. */
-export async function publishPolicy({ env }: Pick<Ops, "env">, policy: Policy, signal: AbortSignal): Promise<void> {
+async function publishPolicy({ env }: Ops, policy: Policy, signal: AbortSignal): Promise<void> {
   const api = createApi({ url: env.PUBLIC_API_URL, pollMs: 0, signal });
   const { policyHash } = await api.post("/v1/policies", policy, policyCreatedResponse);
   if (policyHash !== hashPolicy(policy)) throw new Error("the API stored other rules than those it was given");
@@ -26,24 +26,27 @@ export async function publishPolicy({ env }: Pick<Ops, "env">, policy: Policy, s
 export type NewDistributor = {
   /** Names the transactions of this distributor. The same name never creates a second one. */
   name: string;
-  /** Has to be published before. */
   policy: Policy;
   timing: Timing;
+  signal: AbortSignal;
 };
 
 export type OwnDistributor = { address: Address; hash: Hex };
 
 /**
- * Creates a distributor, or finds the one that an earlier run has created under this name. It is
- * hidden before it exists, so that it never shows up in the public directory.
+ * Creates a distributor, or finds the one that an earlier run has created under this name. Its
+ * rules are published before it exists, and it is hidden, so that it never shows up in the
+ * public directory.
  */
-export async function createOwn({ client, config, db, treasury }: DeployContext, options: NewDistributor): Promise<OwnDistributor> {
-  const { name, policy, timing } = options;
+export async function createOwn(ops: Ops, treasury: Treasury, options: NewDistributor): Promise<OwnDistributor> {
+  const { client, config, db } = ops;
+  const { name, policy, timing, signal } = options;
   const purpose = `${name}:create`;
   const known = await treasury.find(purpose);
   // What was signed can still arrive, so it counts. Anything else would start in the past by now.
   let data = known?.status === "sent" || known?.status === "confirmed" ? known.data : null;
   if (data === null) {
+    await publishPolicy(ops, policy, signal);
     const { timestamp } = await safeBlock(client, config.safeMode);
     const params = {
       owner: treasury.address, asset: policy.asset, policyHash: hashPolicy(policy), reviewPeriod: timing.reviewPeriod, claimWindow: timing.claimWindow,
@@ -65,12 +68,12 @@ export async function createOwn({ client, config, db, treasury }: DeployContext,
 }
 
 /** Pays ETH into a distributor of the Treasury, once for each name. */
-export async function payIn({ treasury }: DeployContext, name: string, distributor: Address, value: bigint): Promise<Hex> {
+export async function payIn(treasury: Treasury, name: string, distributor: Address, value: bigint): Promise<Hex> {
   return (await treasury.send({ purpose: `${name}:fund`, to: distributor, data: "0x", value })).hash;
 }
 
 /** Fills up a test or canary wallet, so that it can pay for this much gas. */
-export async function giveGas({ client, treasury }: DeployContext, address: Address, gas: bigint): Promise<void> {
+export async function giveGas({ client }: Ops, treasury: Treasury, address: Address, gas: bigint): Promise<void> {
   // Named after the transaction it will be, so that a run after a crash finds it again. For the
   // same reason the nonce is read before the balance.
   const nonce = await client.getTransactionCount({ address: treasury.address });
