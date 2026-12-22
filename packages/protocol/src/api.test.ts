@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { profileRequest, verdictSchema } from "./api.ts";
 import { keccak256Hex } from "./keccak.ts";
-import { createHash } from "node:crypto";
 
 const file = (name: string) => readFileSync(new URL(`../../../engine/${name}`, import.meta.url));
 
