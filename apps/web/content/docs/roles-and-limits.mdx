@@ -65,6 +65,7 @@ These are fixed when the distributor is created: the payout asset, the review pe
 | Start of the first period | At most 31 days before or after the creation |
 | Fixed list | 500 addresses |
 | Excluded addresses | 200 |
+| Minimum payout when token holders share the pool | At least the most that one epoch pays out, divided by 2,000,000 |
 
 On the create page, the review period also has to be shorter than the period.
 
@@ -74,7 +75,13 @@ One epoch can hold at most 500,000 transfers and 100,000 recipients, and it pays
 
 <PoolLimits/>
 
-Anything above that rolls into the next one. Azara's operators enforce these limits, not the contract. So they don't apply to a distributor with other operators.
+Funds above that stay for the next epoch.
+
+Sometimes several periods are over and their transfers don't fit into one epoch. Then it covers as many of these periods as fit, and pays out their part of the funds. The next epochs cover the rest. If a single period has too many transfers or recipients, it goes on hold until Azara raises the limit.
+
+The minimum payout keeps an epoch small enough. Without one, anybody could send a few tokens to thousands of addresses, and the payouts of everybody else would have to wait.
+
+Azara's operators enforce these limits, not the contract. So they don't apply to a distributor with other operators.
 
 ### Tokens that can decide the shares
 
@@ -85,4 +92,4 @@ Azara reads the transfers of a token and adds them up. This works for ERC-20 tok
 
 The create page refuses a token with too many transfers, and one that Azara already knows to change balances without a transfer. If a token is new to Azara, the second problem may show up only when the first epoch is computed. A token can also change its behavior later. In both cases the payout goes on hold, so find out how your token works before you send funds.
 
-Azara has room for 4 million transfers of all tokens together. If that isn't enough, the token that takes up the most space goes on hold until Azara releases it.
+Azara keeps the transfers of the last 31 days, and of older ones only their sum. It has room for 3 million entries of all tokens together. If that isn't enough, the token that takes up the most space for the funds behind it gives up some of its older transfers. A period that began before the ones that are left goes on hold.

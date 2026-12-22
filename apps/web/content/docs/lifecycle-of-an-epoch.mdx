@@ -32,11 +32,12 @@ The attester confirms an epoch only if all of this is true:
 - The rules are the ones that apply to this period.
 - The first and the last block are right, and the last one is safe.
 - Every opening balance, every transfer and every excluded address is the same as in the attester's own ledger.
-- The pool isn't larger than the limit or than what the distributor holds. It also isn't more than 0.5% below what was there, apart from funds that arrived in the last ten minutes before the proposal.
+- The epoch covers every period that is over, or as many as [fit into one epoch](/docs/roles-and-limits#limits-of-one-epoch).
+- The pool isn't larger than the limit or than what the distributor holds. It also isn't more than 0.5% below what was there, apart from funds that arrived in the last ten minutes before the proposal. An epoch that had to leave out periods pays only its part.
 - The attester's engine reaches the same root, the same total and the same number of recipients.
 - For token holders, the balances match the token contract. Together they are equal to the total supply. Those of the 200 largest holders and of up to 100 others are compared one by one. The hash of the ledger decides which others.
 
-If the ledger or the rules are wrong, the attester cancels the epoch at once. If another check fails, it waits two minutes, reads the transfers of the token again and checks a second time. If something still doesn't match, it cancels the epoch. While it can't read the chain or the ledger, it decides nothing and keeps trying until the proposal expires.
+If the ledger or the rules are wrong, the attester cancels the epoch at once. If another check fails, it waits two minutes and checks a second time. If the transfers of the token may be the reason, it reads all of them again first. If something still doesn't match, it cancels the epoch. While it can't read the chain or the ledger, it decides nothing and keeps trying until the proposal expires.
 
 ## When an epoch is stopped
 
@@ -55,7 +56,7 @@ Sometimes a period can't be paid out yet. The distributor's page then shows one 
 | Balances computed from transfers don't match the token contract. The payout is on hold. | Azara keeps trying, because its data source may have been incomplete. If the token really changes balances without a transfer, only other operators can help |
 | The two engines didn't agree, so nothing was paid. The pool is still in the distributor. | Azara has to find the reason and then propose the period again |
 | The issuer stopped this epoch. | The issuer asks for a new proposal on the [Manage](/manage) page |
-| This period has more transfers than one epoch can hold. | If Azara only ran out of [space](/docs/roles-and-limits#tokens-that-can-decide-the-shares), it has to make room and release the token. If the period itself is too large, only other operators can help, see below |
+| This period has more transfers than one epoch can hold. | Azara raises the limit and computes the period again. If it only ran out of [space](/docs/roles-and-limits#tokens-that-can-decide-the-shares), it tries again by itself within a day |
 
 New rules don't solve a period that is on hold. They only apply to a period that starts after the delay, and the next period can't start before this one is settled. The issuer can [schedule other operators](/docs/roles-and-limits#new-operators) instead. They take over after the delay and decide how the period is paid out.
 
@@ -70,6 +71,6 @@ Nothing is lost. The next epoch covers both periods and splits everything that h
 
 ## Late epochs
 
-An epoch can be late when the network, a data provider or Azara's own services have trouble. The [status page](/status) shows how they are doing. The funds stay where they are, and the period keeps its start. If more periods have ended by the time the epoch is made, it covers all of them.
+An epoch can be late when the network, a data provider or Azara's own services have trouble. The [status page](/status) shows how they are doing. The funds stay where they are, and the period keeps its start. If more periods have ended by the time the epoch is made, it covers all of them, or as many as [fit into one epoch](/docs/roles-and-limits#limits-of-one-epoch).
 
 The first epoch can also be late for another reason. When Azara sees a token for the first time, it has to read every transfer that the token has ever had. For an old or busy token, this can take hours. The distributor's page shows the progress.

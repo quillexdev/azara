@@ -76,7 +76,7 @@ end,5`}</CodeBlock>
 
 - **Excluded addresses.** The issuer can exclude up to 200 addresses, such as liquidity pools or its own treasury. The list is part of the rules, and everyone can read it on the distributor's page.
 - **The distributor itself and the zero address.** They never count, whatever the rules say.
-- **Payouts below the minimum.** The rules can set a minimum payout. Smaller amounts are left out. The others don't get more because of it: what is left out stays in the distributor and joins a later epoch.
+- **Payouts below the minimum.** The rules of a token always set a minimum payout, and those of a fixed list can. Smaller amounts are left out. The others don't get more because of it: what is left out stays in the distributor and joins a later epoch.
 
 ## Tokens inside contracts and exchanges
 
@@ -93,6 +93,8 @@ If you want your tokens to count for you, hold them at an address of your own.
 ## How large the pool is
 
 The pool is what the distributor has available when the publisher makes the ledger, up to the [limit for one epoch](/docs/roles-and-limits#limits-of-one-epoch). Available means that the funds are there and no earlier epoch has reserved them.
+
+If several periods are over and only some of them fit into this epoch, the pool is their part. Two of three periods, for example, share two thirds of the funds.
 
 The publisher makes the ledger soon after the period ends, usually within half an hour. Funds that arrive in between are included on purpose, so that they don't wait for another whole period.
 
