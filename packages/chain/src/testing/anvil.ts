@@ -43,7 +43,7 @@ export async function startChain(startTime = 1_767_225_600) {
   });
   failed.catch(() => undefined); // it also "fails" when the test stops it
 
-  const client = createTestClient({ chain: robinhoodTestnet, mode: "anvil", transport: http(url, { retryCount: 0 }) }).extend(publicActions);
+  const client = createTestClient({ cacheTime: 0, chain: robinhoodTestnet, mode: "anvil", transport: http(url, { retryCount: 0 }) }).extend(publicActions);
   const ready = async () => {
     for (let i = 0; i < 100; i++) {
       if (await client.getChainId().then(() => true, () => false)) return;

@@ -1,0 +1,23 @@
+{
+  "name": "@azara/api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "node ../_shared/build.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@azara/chain": "workspace:*",
+    "@azara/db": "workspace:*",
+    "@azara/protocol": "workspace:*",
+    "@azara/shared": "workspace:*",
+    "@hono/node-server": "2.1.13",
+    "@hono/zod-openapi": "1.6.4",
+    "drizzle-orm": "0.45.4",
+    "hono": "5.0.3",
+    "viem": "catalog:",
+    "zod": "catalog:"
+  }
+}

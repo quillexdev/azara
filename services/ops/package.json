@@ -9,7 +9,19 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@azara/chain": "workspace:*",
-    "viem": "catalog:"
+    "@azara/db": "workspace:*",
+    "@azara/protocol": "workspace:*",
+    "@azara/shared": "workspace:*",
+    "@playwright/test": "1.66.1",
+    "drizzle-orm": "0.45.4",
+    "lighthouse": "13.9.1",
+    "pg": "8.23.1",
+    "viem": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1"
   }
 }

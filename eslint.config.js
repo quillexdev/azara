@@ -63,6 +63,7 @@ export default defineConfig(
     files: ["**/*.js", "**/*.mjs"],
     languageOptions: {
       globals: {
+        AbortSignal: "readonly",
         Buffer: "readonly",
         clearTimeout: "readonly",
         console: "readonly",
