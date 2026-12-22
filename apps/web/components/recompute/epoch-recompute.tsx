@@ -73,7 +73,7 @@ export function EpochRecompute({ epoch, facts, recipients, branch, startsNow, ch
           <TooLarge bytes={ledgerBytes} epoch={epoch} />
         ) : (
           <>
-            <Explanation />
+            <Explanation source="Only the ledger comes from Azara" />
             <form
               className="flex flex-wrap gap-3"
               method="get"
@@ -108,12 +108,12 @@ function drawnText(recipients: number, drawn: number): string {
   return `The ${countOf(drawn, "largest payout is a leaf", "largest payouts are leaves")}. The table below lists all of them.`;
 }
 
-/** Whoever doubts Azara wants to know which answers come from it. */
-export function Explanation() {
+/** Whoever doubts Azara wants to know which answers come from it. `source` says where the ledger comes from. */
+export function Explanation({ source }: { source: string }) {
   return (
     <p className="max-w-measure">
-      Your browser reads the root and the hash of the ledger from the chain, through <span className="wrap-anywhere">{new URL(settings.rpcUrl).host}</span> and not
-      from Azara. Only the ledger comes from Azara, and it has to match that hash.
+      Your browser reads the root and the hash of the ledger from the chain, through{" "}
+      <span className="wrap-anywhere">{new URL(settings.rpcUrl).host}</span> and not from Azara. {source}, and it has to match that hash.
     </p>
   );
 }

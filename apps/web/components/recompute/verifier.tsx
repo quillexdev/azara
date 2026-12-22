@@ -103,7 +103,7 @@ export function Verifier({ asked }: { asked: string }) {
         <NoScript />
       </form>
       <div className="grid grid-cols-1 gap-6">
-        <Explanation />
+        <Explanation source="The ledger comes from your file, or from Azara if you have none" />
         <RecomputeSteps expected={{ bytes: null, payouts: null }} state={state} />
         {state.phase === "done" && (
           <>

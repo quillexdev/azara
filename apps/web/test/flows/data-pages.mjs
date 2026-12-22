@@ -272,6 +272,29 @@ const flows = {
     await says(page, "Computed");
     return page;
   },
+  async "loads little JavaScript, and nothing jumps"() {
+    for (const path of ["/explore", `/d/${ROSE}`, `/d/${FERN}`, ROSE_6, "/verify"]) {
+      const page = await open(path, { viewport: { width: 390, height: 844 } });
+      await page.waitForLoadState("networkidle");
+      const { kilobytes, shift } = await page.evaluate(async () => {
+        const scripts = performance.getEntriesByType("resource").filter(({ name }) => new URL(name).pathname.endsWith(".js"));
+        const shifts = await new Promise((done) => {
+          new PerformanceObserver((list) => done(list.getEntries())).observe({ type: "layout-shift", buffered: true });
+          setTimeout(done, 500, []);
+        });
+        return {
+          kilobytes: scripts.reduce((sum, { encodedBodySize }) => sum + encodedBodySize, 0) / 1_000,
+          shift: shifts.reduce((sum, { value }) => sum + value, 0),
+        };
+      });
+      console.log(`      ${path}: ${kilobytes.toFixed(0)} KB of JavaScript, layout shift ${shift.toFixed(3)}`);
+      expect(kilobytes).toBeLessThan(180);
+      expect(shift).toBeLessThan(0.02);
+      expect(page.problems).toEqual([]);
+      await page.context().close();
+    }
+    return await open("/explore");
+  },
   async "releases a splitter, once"() {
     const page = await open(`/d/${FERN}`, { hasWallet: true });
     const table = rows(page, "Splitters");
