@@ -1,7 +1,7 @@
 import { TEST_SETTINGS } from "@/test/settings.ts";
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { endpointsOf, ENGINE_TEXT, factoryOf, fillIn, orList, placeholdersOf, VALUES } from "./values.ts";
+import { endpointsOf, ENGINE_TEXT, factoryOf, fillIn, listText, placeholdersOf, VALUES } from "./values.ts";
 
 const DAY = 86_400;
 const CONFIG = {
@@ -16,11 +16,11 @@ const CONFIG = {
 };
 const FACTORY = TEST_SETTINGS.NEXT_PUBLIC_FACTORY_ADDRESS;
 
-test("puts an or before the last of several", () => {
-  expect(orList([])).toBe("");
-  expect(orList(["ETH"])).toBe("ETH");
-  expect(orList(["ETH", "WETH"])).toBe("ETH or WETH");
-  expect(orList(["ETH", "WETH", "USDG"])).toBe("ETH, WETH or USDG");
+test("puts a word before the last of several", () => {
+  expect(listText([], "or")).toBe("");
+  expect(listText(["ETH"], "or")).toBe("ETH");
+  expect(listText(["ETH", "WETH"], "or")).toBe("ETH or WETH");
+  expect(listText(["ETH", "WETH", "USDG"], "and")).toBe("ETH, WETH and USDG");
 });
 
 test("names every value of the configuration", () => {

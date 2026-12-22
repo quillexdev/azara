@@ -1,0 +1,54 @@
+import type { ReactNode } from "react";
+import { LeafGlyph } from "@/components/ui/leaf-glyph.tsx";
+import type { GlyphKind } from "@/components/ui/leaf-glyph.tsx";
+import { Skeleton } from "@/components/ui/skeleton.tsx";
+import type { Tone } from "@/components/ui/status-tag.tsx";
+import { cx } from "@/lib/classes.ts";
+import { dateText } from "@/lib/format.ts";
+import type { Contact } from "./contact.ts";
+
+/** How a state looks. Yellow stays for money that can be claimed. */
+export type Look = { text: string; tone: Exclude<Tone, "blossom">; glyph: GlyphKind };
+
+const COLOURS: Record<Look["tone"], string> = {
+  neutral: "text-line-strong", leaf: "text-leaf", warn: "text-warn", danger: "text-danger",
+};
+
+type Props = {
+  /** Names the page, in small letters above the sentence. */
+  title: string;
+  /** Its text is one large sentence that says how things are. Null keeps the place free. */
+  look: Look | null;
+  children: ReactNode;
+};
+
+/** The top of a page that reports a state. Assistive technology hears the sentence again when it changes. */
+export function Headline({ title, look, children }: Props) {
+  return (
+    <header className="grid gap-6">
+      <h1 className="text-21 text-muted">{title}</h1>
+      <div className="grid gap-x-6 gap-y-4 sm:grid-cols-[auto_1fr]">
+        <LeafGlyph className={cx("size-10 sm:mt-1 sm:size-14", COLOURS[look?.tone ?? "neutral"])} kind={look?.glyph ?? "dashed"} />
+        <div className="grid gap-4">
+          <div aria-live="polite" className="text-38 leading-[1.1] font-bold text-balance wrap-anywhere sm:text-56">
+            {look?.text ?? <Skeleton className="h-21 max-w-dialog sm:h-16" />}
+          </div>
+          {children}
+        </div>
+      </div>
+    </header>
+  );
+}
+
+/** Says how old the page is as soon as answers stay away. `answeredAt` is in Unix seconds. */
+export function Freshness({ contact, answeredAt }: { contact: Contact; answeredAt: number }) {
+  const texts: Record<Contact, string> = {
+    loading: "Loading.",
+    none: "This page keeps asking.",
+    ok: "This page refreshes by itself.",
+    late: `The server didn't answer just now. This is from ${dateText(answeredAt)}, and the page keeps asking.`,
+    lost: `The last answer came on ${dateText(answeredAt)}. This page keeps asking.`,
+    offline: answeredAt === 0 ? "Your device is offline." : `Your device is offline. This is from ${dateText(answeredAt)}.`,
+  };
+  return <p className="text-15 text-muted">{texts[contact]}</p>;
+}

@@ -10,16 +10,16 @@ import { durationText } from "@/lib/format.ts";
 type Config = Pick<ConfigResponse, "assets" | "periods" | "limits"> | null;
 
 /** `ETH, WETH or USDG` */
-export function orList(items: readonly string[]): string {
+export function listText(items: readonly string[], word: "or" | "and"): string {
   const last = items.at(-1) ?? "";
-  return items.length < 2 ? last : `${items.slice(0, -1).join(", ")} or ${last}`;
+  return items.length < 2 ? last : `${items.slice(0, -1).join(", ")} ${word} ${last}`;
 }
 
 const rangeText = (from: number, to: number) => `${durationText(from)} to ${durationText(to)}`;
 
 export const VALUES = {
-  assets: (config: Config) => (config === null ? "one of the supported assets" : orList(config.assets.map(({ symbol }) => symbol))),
-  periods: (config: Config) => (config === null ? "one of a few fixed lengths" : orList(config.periods.map(durationText))),
+  assets: (config: Config) => (config === null ? "one of the supported assets" : listText(config.assets.map(({ symbol }) => symbol), "or")),
+  periods: (config: Config) => (config === null ? "one of a few fixed lengths" : listText(config.periods.map(durationText), "or")),
   roleDelay: (config: Config) => (config === null ? "a fixed time" : durationText(config.limits.roleDelay)),
   staleAfter: (config: Config) => (config === null ? "a fixed time" : durationText(config.limits.staleAfter)),
   reviewRange: (config: Config) =>

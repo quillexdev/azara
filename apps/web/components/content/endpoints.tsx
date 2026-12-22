@@ -1,4 +1,5 @@
 // The list of all endpoints, from the document that the API writes about itself. See content/README.md.
+import { firstAnswer } from "@/components/status/first-answer.ts";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { api } from "@/lib/api.ts";
@@ -7,18 +8,12 @@ import { Breakable } from "./network.tsx";
 import { endpointsOf } from "./values.ts";
 
 const DOCUMENT_SECONDS = 3_600;
-/** The text around it doesn't wait longer for an answer. */
-const PATIENCE_MS = 2_500;
 
 export async function Endpoints() {
-  const endpoints = await api
-    .openapi({ revalidate: DOCUMENT_SECONDS, signal: AbortSignal.timeout(PATIENCE_MS) })
-    .then(({ paths }) => endpointsOf(paths))
-    .catch((error: unknown) => {
-      console.error("the list of endpoints could not be loaded:", error);
-      return null;
-    });
-  if (endpoints === null) return <ErrorState />;
+  const document = await firstAnswer(api.openapi, DOCUMENT_SECONDS);
+  if (document === null) return <ErrorState />;
+  // The launch only exists on the way to mainnet. Production answers that there is no such page.
+  const endpoints = endpointsOf(document.paths).filter(({ path }) => path !== "/v1/launch" || settings.env !== "production");
   return (
     <div className="my-6">
       <DataTable
@@ -35,8 +30,7 @@ export async function Endpoints() {
           { header: "Answer", cell: ({ summary }) => summary },
         ]}
         rowKey={({ method, path }) => `${method} ${path}`}
-        // It only exists on the way to mainnet, so production answers that there is no such page.
-        rows={endpoints.filter(({ path }) => path !== "/v1/launch" || settings.env !== "production")}
+        rows={endpoints}
       />
     </div>
   );

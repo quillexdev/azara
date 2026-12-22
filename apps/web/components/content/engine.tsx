@@ -1,7 +1,7 @@
 // What the running engine of the attester reports about itself, for the texts of content/. Nothing else
 // may be claimed about it. See docs/05 section 7.
-import type { Verdict } from "@azara/protocol/api";
 import { cache } from "react";
+import { firstAnswer } from "@/components/status/first-answer.ts";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { StatusTag } from "@/components/ui/status-tag.tsx";
@@ -9,26 +9,17 @@ import { api } from "@/lib/api.ts";
 import { ENGINE_TEXT } from "./values.ts";
 
 const STATUS_SECONDS = 10;
-/** The text around it doesn't wait longer for an answer. */
-const PATIENCE_MS = 2_500;
 
-const getEngine = cache(async (): Promise<Verdict | null> => {
-  try {
-    return (await api.status({ revalidate: STATUS_SECONDS, signal: AbortSignal.timeout(PATIENCE_MS) })).engine;
-  } catch (error) {
-    console.error("the status of the engine could not be loaded:", error);
-    return null;
-  }
-});
+const getStatus = cache(() => firstAnswer(api.status, STATUS_SECONDS));
 
 export async function EngineStatement() {
-  const engine = await getEngine();
-  return engine === null ? "We can't load right now which engine this is." : ENGINE_TEXT[engine.level];
+  const status = await getStatus();
+  return status === null ? "We can't load right now which engine this is." : ENGINE_TEXT[status.engine.level];
 }
 
 export async function EngineProperties() {
-  const engine = await getEngine();
-  if (engine === null) return <ErrorState />;
+  const status = await getStatus();
+  if (status === null) return <ErrorState />;
   return (
     <div className="my-6">
       <DataTable
@@ -37,8 +28,8 @@ export async function EngineProperties() {
           { header: "Property", isTitle: true, cell: ({ statement }) => statement },
           {
             header: "How we know",
-            cell: ({ status }) =>
-              status === "proved" ? (
+            cell: ({ status: how }) =>
+              how === "proved" ? (
                 <StatusTag glyph="full" tone="leaf">
                   Proved
                 </StatusTag>
@@ -50,7 +41,7 @@ export async function EngineProperties() {
           },
         ]}
         rowKey={({ id }) => id}
-        rows={engine.properties}
+        rows={status.engine.properties}
       />
     </div>
   );
