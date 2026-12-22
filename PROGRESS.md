@@ -6,14 +6,19 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 
 ## Now
 
-- **Active step:** S5 and S6. Written and green: `packages/db`, `packages/chain`,
-  `services/_shared`, `services/indexer`, `services/publisher`, `services/attester`
-- **Next action:** the whole of `rehearsal` runs on Railway at `a698759` and waits for
-  contracts. As soon as `ops acceptance` exists, run it there and pass the gates of S5 and
-  S6. Then start the second round of helpers for the pages of the web app
-- **In parallel:** a workflow with helper agents writes `services/api`, the base of
-  `apps/web`, the website texts and `services/ops`, one folder each, on this branch. A
-  second one follows for the pages, the web suite and the visual review
+- **Active step:** S8, the pages of the web app. S7 is written and runs in rehearsal, its
+  report is open. S5 and S6 have passed their gates
+- **Rehearsal:** contracts deployed. All services run at `908063c`. Passed there: `acceptance`
+  `chain`, `api`, `engine`, `contracts`, and the faults F1 and F3 to F9. F2 needs the website
+- **Next action:** when the pages are there, deploy the website to `azara-rehearsal` and play
+  `acceptance web`, `content`, `pre-contract`, F2, F10, LARGE and `launch`. Then S9
+- **In parallel**, all on this branch, each in a folder of its own:
+  1. Workflow `wf_b85c0161-1ed`: the acceptance suites and the autopilot in `services/ops`
+     are being finished. API, texts and the base of the web app are done
+  2. Workflow `wf_5a59441e-728`: review of the engine services. The lenses "crashes" and
+     "reality" are done and everything they found is repaired. "money" and "rules" still run
+  3. Workflow `wf_ad7c660d-07d`: the pages of the web app, the browser suite, then two visual
+     reviews and a look at the speed
 
 ## Steps
 
@@ -24,9 +29,9 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | S2 Protocol | done | [S2](reports/run-1/S2.md) |
 | S3 Contracts | done | [S3](reports/run-1/S3.md) |
 | S4 Second engine | done, Rust | [S4](reports/run-1/S4.md), release [`engine-v1`](https://github.com/quillexdev/azara/releases/tag/engine-v1) |
-| S5 Database and indexer | in progress | |
-| S6 Publisher and attester | code done, gate open | live tests of both at `c6e83a1` |
-| S7 API | in progress | |
+| S5 Database and indexer | done | [S5](reports/run-1/S5.md) |
+| S6 Publisher and attester | done | [S6](reports/run-1/S6.md) |
+| S7 API | code done, report open | `acceptance api` in rehearsal, 11 of 11 |
 | S8 Web app | in progress | |
 | S9 Full rehearsal | not started | |
 | S10 Faults and load | not started | |
@@ -45,6 +50,7 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | Railway environment `rehearsal` | `50914331-8239-4a1e-8561-adbb99ea86da` |
 | Railway service `Postgres`, in all three | `b3aec51e-d29f-48d6-b903-f22a94792a53` |
 | Railway service `workbench`, in rehearsal | `0e2acc5c-f627-4268-90ae-890b60ebb705`, volume `7df137d7-77d9-476c-9263-736cd901260c` at `/data` |
+| Railway service `workbench-web`, in rehearsal | `da2dee20-7855-4a97-977d-31c2e5bda5c6`, a second workbench for the website, without a volume |
 | Railway service `chain`, in rehearsal | `cc3a5562-84bf-425d-98cd-1f67b23b39ea`, volume `fc49790b-5c60-492d-8042-923c415200b2` at `/data`, `chain-rehearsal.up.railway.app` |
 | Railway service `api` | `14f10c17-018d-4a61-a420-de191e9438f7`, in rehearsal `api-rehearsal-6e162f0a.up.railway.app` |
 | Railway service `indexer` | `2c1785d9-5291-476b-8b9a-ca86f797620f` |
@@ -55,7 +61,7 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | Vercel project `azara-staging` | `prj_tCMFMZUyMkyRLGRjNhxEARDYXAcB` |
 | Vercel project `azara-rehearsal` | `prj_uHv9HqkQP1DcJHT9Cyu0MTpyoTkF` |
 
-Running cloud jobs: none. Stop the workbench when it is idle for more than an hour.
+Running cloud jobs: none. Stop both workbenches when they are idle for more than an hour.
 
 ## Facts a new session needs
 
@@ -65,7 +71,8 @@ Running cloud jobs: none. Stop the workbench when it is idle for more than an ho
 - Commits use GitHub's no-reply address, set in this repository's own git config.
 - Nothing is built or tested on the development computer. Push, then run
   `node services/workbench/call.mjs "<command>" ["<command>" ...]`. Commands
-  given together run at the same time. Full output is kept in `.run/workbench/`.
+  given together run at the same time. Full output is kept in `.run/workbench/`. With
+  `--on workbench-web` it uses the machine for builds and browsers.
 - To change the workbench itself, copy `services/workbench/run.mjs` and its
   `Dockerfile` into an empty folder with the same layout and deploy that folder with
   `railway up <folder> --path-as-root --service workbench --environment rehearsal`.
@@ -82,7 +89,8 @@ Running cloud jobs: none. Stop the workbench when it is idle for more than an ho
   running `set-environment.mjs <env> [--commit <sha>]` again sets every variable on Railway
   and Vercel. Do this before each deployment, because it also sets `APP_COMMIT`.
 - `ops` runs the command in its variable `OPS_COMMAND` once and stops. In rehearsal: set
-  that variable, then `railway up` or `railway redeploy`, and read the log.
+  that variable, then `railway up` or `railway redeploy`, and read the log. The script
+  `.run/ops.sh rehearsal <command>` does all of it, but is not in the repository.
 - The wallets of rehearsal exist. Backups are in `.secrets/`, addresses in
   `.run/rehearsal.wallets.txt`.
 
