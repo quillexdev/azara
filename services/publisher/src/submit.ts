@@ -91,6 +91,7 @@ export async function publishRound(context: Publisher, signal: AbortSignal): Pro
     .from(distributors)
     .where(servedBy(outbox.sender, config.assets.map(({ address }) => address)))
     .orderBy(asc(distributors.address));
+  const isOver = () => signal.aborted;
   let seen = 0;
   for (const part of chunk(served, READ_TOGETHER)) {
     // A new block for each part, because an RPC forgets the state of an old one while others are served.
@@ -98,7 +99,7 @@ export async function publishRound(context: Publisher, signal: AbortSignal): Pro
     const states = await Promise.allSettled(part.map(({ address }) => readDistributor(client, address, block)));
     for (const [i, read] of states.entries()) {
       // What was proposed stays so, and the next round gets past it quickly.
-      if (signal.aborted) return seen;
+      if (isOver()) return seen;
       seen += 1;
       const distributor = part[i]?.address;
       try {
@@ -106,7 +107,7 @@ export async function publishRound(context: Publisher, signal: AbortSignal): Pro
         noteSilence(context, read.value, latest.timestamp);
         await serve(context, read.value, safe, signal);
       } catch (error) {
-        if (signal.aborted) return seen;
+        if (isOver()) return seen;
         log.warn({ err: error, distributor }, "could not serve a distributor");
       }
     }

@@ -65,10 +65,11 @@ export async function attestRound(context: Attester, states: readonly Distributo
   const { client, config, outbox, log } = context;
   if (!(await outbox.pump(signal))) return; // the next transaction would need a nonce after that one
   const safe = await safeBlock(client, config.safeMode);
+  const isOver = () => signal.aborted;
   // A round can run out of time, so the next one goes on behind the last distributor that had its turn.
   const next = Math.max(states.findIndex(({ address }) => address > context.lastServed), 0);
   for (const state of [...states.slice(next), ...states.slice(0, next)]) {
-    if (signal.aborted) return;
+    if (isOver()) return;
     context.lastServed = state.address;
     const epoch = state.last;
     if (epoch === null) continue;
@@ -78,7 +79,7 @@ export async function attestRound(context: Attester, states: readonly Distributo
       else if (epoch.status === "Review" || epoch.status === "Open") await vouch(context, subject, signal);
     } catch (error) {
       const about = { distributor: state.address, epochId: epoch.id.toString() };
-      if (signal.aborted) {
+      if (isOver()) {
         log.info(about, "the time for this round is over, the next one goes on from here");
         return;
       }
