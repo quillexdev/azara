@@ -31,7 +31,8 @@ export type Treasury = {
   find(purpose: string): Promise<OutboxTx | null>;
   /**
    * Sends a transaction and waits until it is on chain. When it was sent before, also by a
-   * process that died, that one counts. Throws when it failed.
+   * process that died, that one counts. Throws when it failed or takes too long. Then it can
+   * still end up on chain if it was signed by then, but it is never signed later on its own.
    */
   send(intent: TxIntent): Promise<SettledTx>;
 };
@@ -72,11 +73,11 @@ export async function withTreasury<T>(options: TreasuryOptions, use: (treasury: 
         },
       });
       const sendNow = async (intent: TxIntent): Promise<SettledTx> => {
-        const { purpose, to, data, value = 0n } = intent;
-        const earlier = await outbox.find(purpose);
-        // It was never signed, so what is wanted now takes its place, for example a newer build.
-        if (earlier?.status === "queued" && !(earlier.to === to && earlier.data === data && earlier.value === value)) {
-          await store.markFailed(earlier.id, "replaced before it was signed");
+        const { purpose } = intent;
+        // Whoever left something unsigned has given up, so it must not go out along with this
+        // one. When it has the same purpose, what is wanted now takes its place.
+        for (const tx of await store.open(address)) {
+          if (tx.status === "queued") await store.markFailed(tx.id, "given up before it was signed");
         }
         await outbox.enqueue(intent);
         const deadline = Date.now() + SETTLE_WITHIN_MS;

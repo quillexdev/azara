@@ -85,6 +85,17 @@ describe("the Treasury", () => {
     expect(await Promise.all(friends.map(balanceOf))).toEqual([1n, 2n, 3n]);
   });
 
+  it("doesn't send along what an earlier run gave up", async () => {
+    const [friend, other] = [newAddress(), newAddress()];
+    const ops = await deployed({ wallets: [friend, other] });
+    await createOutboxStore(database.app.db).enqueue(ops.address, { purpose: `pay:${friend}`, to: friend, data: "0x", value: 5n });
+    await pay(ops, other, 1n);
+    expect(await Promise.all([friend, other].map(balanceOf))).toEqual([0n, 1n]);
+    // It goes out once somebody asks for it again, with the value that is wanted then.
+    await pay(ops, friend, 2n);
+    expect(await balanceOf(friend)).toBe(2n);
+  });
+
   it("gives an operator no more than it needs in 30 days", async () => {
     const ops = await deployed();
     const { publisher } = operatorNeeds(await readGasPrices(chain.reader));
