@@ -1,0 +1,154 @@
+// Everything about one distributor.
+import { maxPoolOf } from "@azara/chain/config";
+import { tokenStream } from "@azara/db";
+import { chainCursors, distributors, epochJobs, epochs, factories, profiles, sourceChecks, splitters, tokens } from "@azara/db/schema";
+import { AzaraError, nextPeriod } from "@azara/protocol";
+import type { Address, Policy } from "@azara/protocol";
+import { distributorResponse } from "@azara/protocol/api";
+import type { DistributorResponse } from "@azara/protocol/api";
+import { HOLD_CODES } from "@azara/protocol/errors";
+import type { HoldCode } from "@azara/protocol/errors";
+import { createRoute } from "@hono/zod-openapi";
+import { and, asc, eq, sum } from "drizzle-orm";
+import { readAssets, recipientsOf, tokensIn } from "../assets.ts";
+import { CACHE } from "../caching.ts";
+import type { ApiContext, App } from "../context.ts";
+import { fromChain } from "../flow.ts";
+import { answers, distributorParams } from "../openapi.ts";
+import { asOf, readHead } from "../page.ts";
+import type { Head } from "../page.ts";
+import { nextPolicyHash, readPolicies } from "../policies.ts";
+import type { DistributorRow } from "../policies.ts";
+import { createTotals } from "../totals.ts";
+
+/** The indexer reads on every few seconds, so it is always a few blocks behind. That is not worth a progress bar. */
+const ALMOST_THERE_BLOCKS = 5_000n;
+
+const route = createRoute({
+  method: "get", path: "/v1/distributors/{address}", tags: ["Distributors"], summary: "One distributor",
+  description: "Its rules, operators, funds, the next epoch, and what holds that up.",
+  request: { params: distributorParams },
+  responses: answers("The distributor.", distributorResponse, ["BAD_REQUEST", "DISTRIBUTOR_NOT_FOUND"]),
+});
+
+export function addDistributor(app: App, context: ApiContext): void {
+  const { config, db } = context;
+  const totalsOf = createTotals(context);
+
+  app.openapi(route, async (c) => {
+    const { address } = c.req.valid("param");
+    const head = await readHead(db);
+    const [found] = await db
+      .select({ row: distributors, factory: factories, profile: profiles, held: epochJobs, source: sourceChecks.state })
+      .from(distributors)
+      .innerJoin(factories, eq(factories.address, distributors.factory))
+      .leftJoin(profiles, eq(profiles.distributor, distributors.address))
+      .leftJoin(epochJobs, and(
+        eq(epochJobs.distributor, distributors.address), eq(epochJobs.periodStart, distributors.nextPeriodStart), eq(epochJobs.state, "held"),
+      ))
+      .leftJoin(sourceChecks, eq(sourceChecks.address, distributors.address))
+      .where(eq(distributors.address, address));
+    if (found === undefined) throw new AzaraError("DISTRIBUTOR_NOT_FOUND");
+    const { row, factory, profile, held, source } = found;
+    const { policyHash, pendingPolicy, pendingRoles } = row;
+    // Both publish and hold jobs only for distributors that name Azara's publisher.
+    const isServed = row.publisher === factory.publisher;
+
+    const [totals, [paid], own, policyOf] = await Promise.all([
+      fromChain(totalsOf(address, row.asset)),
+      db.select({ claimed: sum(epochs.claimed) }).from(epochs).where(eq(epochs.distributor, address)),
+      db.select().from(splitters).where(eq(splitters.distributor, address)).orderBy(asc(splitters.address)),
+      readPolicies(db, [policyHash, ...(pendingPolicy === null ? [] : [pendingPolicy.policyHash])]),
+    ]);
+    const policy = policyOf(policyHash);
+    const pending = pendingPolicy === null ? null : policyOf(pendingPolicy.policyHash);
+    const next = policyOf(nextPolicyHash(row));
+    const [assetOf, indexing] = await Promise.all([
+      readAssets(context, [row.asset, ...tokensIn([policy, pending])]),
+      isServed && next?.mode === "holders-twab" ? readProgress(context, next.token, head) : null,
+    ]);
+    const claimed = BigInt(paid?.claimed ?? 0);
+    const maxPool = maxPoolOf(config, row.asset);
+
+    const body: DistributorResponse = {
+      address,
+      factory: row.factory,
+      owner: row.owner,
+      pendingOwner: row.pendingOwner,
+      asset: assetOf(row.asset),
+      profile: profile === null
+        ? null
+        : { name: profile.name, description: profile.description, website: profile.website, updatedAt: Math.floor(profile.updatedAt.getTime() / 1_000) },
+      profileNonce: String((profile?.nonce ?? 0n) + 1n),
+      operators: { publisher: row.publisher, attester: row.attester, azara: isServed && row.attester === factory.attester },
+      reviewPeriod: Number(row.reviewPeriod),
+      claimWindow: Number(row.claimWindow),
+      roleDelay: Number(row.roleDelay),
+      staleAfter: Number(row.staleAfter),
+      startAt: Number(row.startAt),
+      policyHash,
+      policy,
+      recipients: recipientsOf(policy, assetOf),
+      pendingPolicy: pendingPolicy === null
+        ? null
+        : { policyHash: pendingPolicy.policyHash, effectiveAt: Number(pendingPolicy.effectiveAt), policy: pending, recipients: recipientsOf(pending, assetOf) },
+      pendingOperators: pendingRoles === null ? null : { ...pendingRoles, effectiveAt: Number(pendingRoles.effectiveAt) },
+      totals: {
+        received: String(totals.available + totals.reserved + claimed),
+        claimed: String(claimed),
+        waiting: String(totals.reserved),
+        available: String(totals.available),
+      },
+      nextEpoch: next === null ? null : describeNext(row, next, head, totals.available < maxPool ? totals.available : maxPool),
+      hold: isServed && held !== null ? describeHold(held) : null,
+      indexing,
+      splitters: own.map(({ distributor: _, totalReceived, totalShared, ...splitter }) => ({
+        ...splitter, totalReceived: String(totalReceived), totalShared: String(totalShared),
+      })),
+      epochCount: row.epochCount,
+      maxPool: String(maxPool),
+      sourceVerified: source === "verified",
+      createdAt: Number(row.createdTime),
+      createdTx: row.createdTx,
+      ...asOf(head),
+    };
+    return c.json(body, 200, { "Cache-Control": CACHE.live });
+  });
+}
+
+/** The period that has ended and waits for its epoch, or else the one that is running. */
+function describeNext({ nextPeriodStart }: DistributorRow, policy: Policy, { safeTime }: Head, pool: bigint): DistributorResponse["nextEpoch"] {
+  const period = BigInt(policy.periodSeconds);
+  const { start, end, covered } =
+    nextPeriod({ nextStart: nextPeriodStart, safeTime, period }) ?? { start: nextPeriodStart, end: nextPeriodStart + period, covered: 1 };
+  return {
+    periodStart: Number(start),
+    periodEnd: Number(end),
+    periodsCovered: covered,
+    pool: String(pool),
+    minPool: policy.minPool,
+    belowMinimum: pool < BigInt(policy.minPool),
+  };
+}
+
+const NAMES_AN_EPOCH: readonly HoldCode[] = ["CANCELLED_BY_ISSUER", "ATTESTER_REJECTED"];
+
+function describeHold({ lastErrorCode, periodStart, epochId }: typeof epochJobs.$inferSelect): DistributorResponse["hold"] {
+  const code = HOLD_CODES.find((known) => known === lastErrorCode);
+  if (code === undefined) return null;
+  // Every job remembers the newest epoch. For most reasons that is an older one that went well.
+  return { code, periodStart: Number(periodStart), epochId: NAMES_AN_EPOCH.includes(code) ? epochId : null };
+}
+
+/** How much of a token's history the indexer has read, or null when it is done or has given up. */
+async function readProgress({ db }: ApiContext, token: Address, { safeBlock }: Head): Promise<DistributorResponse["indexing"]> {
+  const [[cursor], [known]] = await Promise.all([
+    db.select().from(chainCursors).where(eq(chainCursors.stream, tokenStream(token))),
+    db.select({ status: tokens.status }).from(tokens).where(eq(tokens.address, token)),
+  ]);
+  if (known?.status === "over_capacity") return null;
+  if (cursor === undefined) return { token, percent: 0 };
+  const { startBlock, nextBlock } = cursor;
+  if (nextBlock + ALMOST_THERE_BLOCKS > safeBlock) return null;
+  return { token, percent: Number(((nextBlock - startBlock) * 100n) / (safeBlock - startBlock)) };
+}

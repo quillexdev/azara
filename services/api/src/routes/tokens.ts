@@ -1,0 +1,28 @@
+import { preflightResponse } from "@azara/protocol/api";
+import type { PreflightResponse } from "@azara/protocol/api";
+import { createRoute } from "@hono/zod-openapi";
+import { CACHE } from "../caching.ts";
+import type { App } from "../context.ts";
+import { addressParams, answers } from "../openapi.ts";
+import type { Preflight } from "../preflight.ts";
+
+const route = createRoute({
+  method: "get", path: "/v1/tokens/{address}/preflight", tags: ["Tokens"], summary: "Whether a token's holders can be paid",
+  description: "Reads the token and its transfers of the last 24 hours. The first request for a token can take up to 45 seconds.",
+  request: { params: addressParams("The token.") },
+  responses: answers("What was found. `eligible` says whether the token can be used.", preflightResponse, ["BAD_REQUEST"]),
+});
+
+export function addTokens(app: App, preflight: Preflight): void {
+  app.openapi(route, async (c) => {
+    const { at, totalSupply, ...found } = await preflight.inspect(c.req.valid("param").address);
+    const body: PreflightResponse = {
+      ...found,
+      eligible: found.reasons.length === 0,
+      totalSupply: totalSupply === null ? null : String(totalSupply),
+      asOfBlock: String(at.number),
+      asOfTime: Number(at.timestamp),
+    };
+    return c.json(body, 200, { "Cache-Control": CACHE.list });
+  });
+}

@@ -1,0 +1,177 @@
+// Epochs of a distributor, and what they pay out.
+import { claims, distributors, epochs, ledgers, payouts, profiles, reviews } from "@azara/db/schema";
+import { AzaraError } from "@azara/protocol";
+import type { Address } from "@azara/protocol";
+import { epochResponse, epochsResponse, payoutsResponse, proofResponse } from "@azara/protocol/api";
+import type { EpochResponse, EpochsResponse, PayoutsResponse, ProofResponse } from "@azara/protocol/api";
+import { createRoute } from "@hono/zod-openapi";
+import { and, desc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { readAssets } from "../assets.ts";
+import { CACHE } from "../caching.ts";
+import type { ApiContext, App } from "../context.ts";
+import { readDistributor } from "../directory.ts";
+import { enginesOf, readEngine } from "../engine.ts";
+import { describeEpoch } from "../epoch-state.ts";
+import { addressParam, answers, distributorParams, epochParams } from "../openapi.ts";
+import { asOf, behind, createPager, keyPart, pageQuery, readHead } from "../page.ts";
+import { readPolicies } from "../policies.ts";
+import { readProofs } from "../proofs.ts";
+
+const listRoute = createRoute({
+  method: "get", path: "/v1/distributors/{address}/epochs", tags: ["Epochs"], summary: "The history of a distributor",
+  description: "The newest epoch first.",
+  request: { params: distributorParams, query: z.object(pageQuery) },
+  responses: answers("One page.", epochsResponse, ["BAD_REQUEST", "DISTRIBUTOR_NOT_FOUND"]),
+});
+
+const detailRoute = createRoute({
+  method: "get", path: "/v1/distributors/{address}/epochs/{id}", tags: ["Epochs"], summary: "One epoch",
+  description: "Its hashes, amounts and transactions, and what the attester checked.",
+  request: { params: epochParams },
+  responses: answers("The epoch.", epochResponse, ["BAD_REQUEST", "DISTRIBUTOR_NOT_FOUND", "EPOCH_NOT_FOUND"]),
+});
+
+const payoutsRoute = createRoute({
+  method: "get", path: "/v1/distributors/{address}/epochs/{id}/payouts", tags: ["Epochs"], summary: "What an epoch pays to whom",
+  description: "The largest payout first. The list is empty when Azara didn't compute the epoch.",
+  request: {
+    params: epochParams,
+    query: z.object({ ...pageQuery, account: addressParam.optional().meta({ description: "Only the payout of this address." }) }),
+  },
+  responses: answers("One page.", payoutsResponse, ["BAD_REQUEST", "DISTRIBUTOR_NOT_FOUND", "EPOCH_NOT_FOUND"]),
+});
+
+const proofRoute = createRoute({
+  method: "get", path: "/v1/distributors/{address}/epochs/{id}/proof/{account}", tags: ["Epochs"], summary: "The proof for one payout",
+  description: "Pass `account`, `amount` and `proof` to `claim` of the distributor. Any wallet can send that transaction. The funds go to `account`.",
+  request: { params: epochParams.extend({ account: addressParam.meta({ description: "The recipient." }) }) },
+  responses: answers("The proof.", proofResponse, ["BAD_REQUEST", "DISTRIBUTOR_NOT_FOUND", "EPOCH_NOT_FOUND", "PAYOUT_NOT_FOUND", "LEDGER_NOT_FOUND"]),
+});
+
+const latestFirst = createPager(z.tuple([keyPart.int32]));
+const largestFirst = createPager(z.tuple([keyPart.uint256, keyPart.address]));
+
+export function addEpochs(app: App, context: ApiContext): void {
+  const { db } = context;
+
+  app.openapi(listRoute, async (c) => {
+    const { address } = c.req.valid("param");
+    const { limit, cursor } = c.req.valid("query");
+    const head = await readHead(db);
+    const { staleAfter } = await readDistributor(db, address);
+    const rows = await db
+      .select()
+      .from(epochs)
+      .where(and(eq(epochs.distributor, address), behind([epochs.id], latestFirst.after(cursor))))
+      .orderBy(desc(epochs.id))
+      .limit(limit + 1);
+    const page = latestFirst.cut(rows, limit, ({ id }) => [id]);
+    const policyOf = await readPolicies(db, page.rows.map(({ policyHash }) => policyHash));
+    const body: EpochsResponse = {
+      items: page.rows.map((epoch) => describeEpoch(epoch, policyOf(epoch.policyHash), staleAfter, head.latestTime)),
+      nextCursor: page.nextCursor,
+      ...asOf(head),
+    };
+    return c.json(body, 200, { "Cache-Control": CACHE.list });
+  });
+
+  app.openapi(detailRoute, async (c) => {
+    const { address, id } = c.req.valid("param");
+    const head = await readHead(db);
+    const { row, epoch, name, ledgerBytes, review } = await readEpoch(address, id);
+    const [policyOf, assetOf, { engine }] = await Promise.all([
+      readPolicies(db, [epoch.policyHash]), readAssets(context, [row.asset]), readEngine(db),
+    ]);
+    const policy = policyOf(epoch.policyHash);
+    // What is proved about the engine of today says nothing about an older one.
+    const level = review === null || review.engineSha256 === engine.engineSha256 ? engine.level : "rust";
+
+    const body: EpochResponse = {
+      distributor: address,
+      distributorName: name,
+      asset: assetOf(row.asset),
+      ...describeEpoch(epoch, policy, row.staleAfter, head.latestTime),
+      root: epoch.root,
+      dataHash: epoch.dataHash,
+      policyHash: epoch.policyHash,
+      policy,
+      dust: String(epoch.pool - epoch.total),
+      startBlock: String(epoch.startBlock),
+      endBlock: String(epoch.endBlock),
+      dataUri: epoch.dataUri,
+      ledgerBytes,
+      tx: { propose: epoch.proposeTx, attest: epoch.attestTx, cancel: epoch.cancelTx, close: epoch.closeTx },
+      cancelledBy: epoch.cancelledAs,
+      cancelledAt: epoch.cancelledAt === null ? null : Number(epoch.cancelledAt),
+      review: review === null
+        ? null
+        : { verdict: review.verdict, checks: review.checks, checkedAt: Math.floor(review.checkedAt.getTime() / 1_000) },
+      engines: enginesOf(level),
+      ...asOf(head),
+    };
+    return c.json(body, 200, { "Cache-Control": CACHE.live });
+  });
+
+  app.openapi(payoutsRoute, async (c) => {
+    const { address, id } = c.req.valid("param");
+    const { limit, cursor, account } = c.req.valid("query");
+    const head = await readHead(db);
+    const { epoch } = await readEpoch(address, id);
+    const rows = await db
+      .select({ payout: payouts, claim: claims })
+      .from(payouts)
+      .leftJoin(claims, and(eq(claims.distributor, payouts.distributor), eq(claims.epochId, payouts.epochId), eq(claims.account, payouts.account)))
+      .where(and(
+        // The publisher stores payouts before it proposes them. They count once the chain names the same ledger.
+        eq(payouts.distributor, address), eq(payouts.epochId, id), eq(payouts.dataHash, epoch.dataHash),
+        account === undefined ? undefined : eq(payouts.account, account),
+        behind([payouts.amount, payouts.account], largestFirst.after(cursor)),
+      ))
+      .orderBy(desc(payouts.amount), desc(payouts.account))
+      .limit(limit + 1);
+    const page = largestFirst.cut(rows, limit, ({ payout }) => [payout.amount, payout.account]);
+    const body: PayoutsResponse = {
+      items: page.rows.map(({ payout, claim }) => ({
+        account: payout.account,
+        weight: String(payout.weight),
+        amount: String(payout.amount),
+        treeIndex: payout.treeIndex,
+        claim: claim === null ? null : { txHash: claim.txHash, sentTo: claim.sentTo, at: Number(claim.blockTime) },
+      })),
+      nextCursor: page.nextCursor,
+      ...asOf(head),
+    };
+    return c.json(body, 200, { "Cache-Control": CACHE.list });
+  });
+
+  app.openapi(proofRoute, async (c) => {
+    const { address, id, account } = c.req.valid("param");
+    const { epoch } = await readEpoch(address, id);
+    const [payout] = await db
+      .select({ dataHash: payouts.dataHash, treeIndex: payouts.treeIndex, amount: payouts.amount })
+      .from(payouts)
+      .where(and(eq(payouts.distributor, address), eq(payouts.epochId, id), eq(payouts.account, account), eq(payouts.dataHash, epoch.dataHash)));
+    if (payout === undefined) throw new AzaraError("PAYOUT_NOT_FOUND");
+    const [proof] = await readProofs(db, [payout]);
+    if (proof === undefined || proof === null) throw new AzaraError("LEDGER_NOT_FOUND");
+    const body: ProofResponse = { account, amount: String(payout.amount), proof };
+    return c.json(body, 200, { "Cache-Control": CACHE.live });
+  });
+
+  /** Throws DISTRIBUTOR_NOT_FOUND or EPOCH_NOT_FOUND. */
+  async function readEpoch(distributor: Address, id: number) {
+    const [found] = await db
+      .select({ row: distributors, epoch: epochs, name: profiles.name, ledgerBytes: ledgers.rawBytes, review: reviews })
+      .from(distributors)
+      .leftJoin(epochs, and(eq(epochs.distributor, distributors.address), eq(epochs.id, id)))
+      .leftJoin(profiles, eq(profiles.distributor, distributors.address))
+      .leftJoin(ledgers, eq(ledgers.dataHash, epochs.dataHash))
+      .leftJoin(reviews, and(eq(reviews.distributor, epochs.distributor), eq(reviews.epochId, epochs.id), eq(reviews.dataHash, epochs.dataHash)))
+      .where(eq(distributors.address, distributor));
+    if (found === undefined) throw new AzaraError("DISTRIBUTOR_NOT_FOUND");
+    const { epoch, ...rest } = found;
+    if (epoch === null) throw new AzaraError("EPOCH_NOT_FOUND");
+    return { epoch, ...rest };
+  }
+}
