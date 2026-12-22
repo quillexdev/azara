@@ -83,6 +83,6 @@ Azara reads the transfers of a token and adds them up. This works for ERC-20 tok
 - tokens that change balances without a transfer, for example because every balance grows by itself over time
 - tokens with more transfers than one epoch can hold
 
-The create page checks both. A token can still change its behavior later. Then the balances stop matching, and the payout goes on hold.
+The create page refuses a token with too many transfers, and one that Azara already knows to change balances without a transfer. If a token is new to Azara, the second problem may show up only when the first epoch is computed. A token can also change its behavior later. In both cases the payout goes on hold, so find out how your token works before you send funds.
 
 Azara has room for 4 million transfers of all tokens together. If that isn't enough, the token that takes up the most space goes on hold until Azara releases it.

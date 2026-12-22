@@ -24,19 +24,22 @@ The full description of every parameter and every answer is an OpenAPI document 
 
 ### What an address can claim
 
-<CodeBlock language="sh" title="Payouts of an address">{`curl "{{API_URL}}/v1/accounts/0xADDRESS/payouts?status=claimable"`}</CodeBlock>
+<CodeBlock language="sh" title="Payouts of an address">{`API={{API_URL}}/v1
+curl "$API/accounts/0xADDRESS/payouts?status=claimable"`}</CodeBlock>
 
 Each item names the distributor, the epoch and the amount, and includes the proof. Other values for the status are `upcoming`, `claimed` and `expired`. Without a status you get all payouts of the address.
 
 ### The state of an epoch
 
-<CodeBlock language="sh" title="One epoch">{`curl {{API_URL}}/v1/distributors/0xDISTRIBUTOR/epochs/1`}</CodeBlock>
+<CodeBlock language="sh" title="One epoch">{`API={{API_URL}}/v1
+curl $API/distributors/0xDISTRIBUTOR/epochs/1`}</CodeBlock>
 
 The answer has the root, the hash of the ledger, the transactions and the result of the attester's checks. Its status is `proposed`, `review`, `open`, `ended`, `cancelled`, `closed` or `stale`. This website calls the last one an expired proposal.
 
 ### One payout with its proof
 
-<CodeBlock language="sh" title="Amount and proof">{`curl {{API_URL}}/v1/distributors/0xDISTRIBUTOR/epochs/1/proof/0xADDRESS`}</CodeBlock>
+<CodeBlock language="sh" title="Amount and proof">{`API={{API_URL}}/v1
+curl $API/distributors/0xDISTRIBUTOR/epochs/1/proof/0xADDRESS`}</CodeBlock>
 
 With the numbers of the [worked example](/docs/how-shares-are-calculated#worked-example), the answer looks like this:
 
@@ -54,9 +57,9 @@ With the numbers of the [worked example](/docs/how-shares-are-calculated#worked-
 
 ### The ledger of an epoch
 
-<CodeBlock language="sh" title="Ledger and result">{`curl --compressed --output epoch.ledger \\
-    {{API_URL}}/v1/ledgers/0xLEDGER_HASH
-curl {{API_URL}}/v1/ledgers/0xLEDGER_HASH/result`}</CodeBlock>
+<CodeBlock language="sh" title="Ledger and result">{`API={{API_URL}}/v1
+curl --compressed --output epoch.ledger $API/ledgers/0xLEDGER_HASH
+curl $API/ledgers/0xLEDGER_HASH/result`}</CodeBlock>
 
 A ledger never changes, because its address is its hash. You can keep it as long as you like.
 
