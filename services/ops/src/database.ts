@@ -30,7 +30,8 @@ export async function migrateDatabase(env: DatabaseAdmin): Promise<string[]> {
   return await migrate(url.href);
 }
 
-async function asAdmin<T>(env: DatabaseAdmin, run: (client: pg.Client) => Promise<T>): Promise<T> {
+/** Everything that only the owner of the database may do. */
+export async function asAdmin<T>(env: Pick<DatabaseAdmin, "DATABASE_ADMIN_URL">, run: (client: pg.Client) => Promise<T>): Promise<T> {
   const client = new pg.Client({ connectionString: env.DATABASE_ADMIN_URL });
   await client.connect();
   try {
