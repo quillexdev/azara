@@ -21,6 +21,8 @@ let token: Address;
 /** Two contracts that hold tokens. Nothing has moved those of the second one for days. */
 let pool: Address;
 let vault: Address;
+/** The block in which that happened. */
+let longAgo: bigint;
 
 beforeAll(async () => {
   chain = await startChain();
@@ -31,6 +33,7 @@ beforeAll(async () => {
   await azara.mint(token, chain.address(DEPLOYER), 1_000_000n);
   vault = await azara.deployToken("StagingUSD");
   await azara.transfer(DEPLOYER, token, vault, 20_000n);
+  longAgo = await chain.client.getBlockNumber();
   await chain.wait(2 * DAY);
   await azara.transfer(DEPLOYER, token, pool, 400_000n);
   await azara.transfer(DEPLOYER, token, DEAD, 250_001n);
@@ -53,18 +56,21 @@ const through = (change: (method: string, params: unknown, answer: () => Promise
   rpc((method, params) => change(method, params, () => chain.client.request({ method, params } as never)));
 
 const [TRANSFER] = encodeEventTopics({ abi: erc20Abi, eventName: "Transfer" });
-/** An RPC that adds logs of the token to the newest block, whether or not anything was transferred. */
-const adding = (logs: { from: Address; to: Address; amount: Hex }[]) => through(async (method, params, answer) => {
+/** An RPC that adds logs of the token to a block, whether or not anything was transferred. Without one, to the newest. */
+const adding = (logs: { from: Address; to: Address; amount: Hex }[], block?: bigint) => through(async (method, params, answer) => {
   if (method !== "eth_getLogs") return answer();
   const [{ fromBlock, toBlock }] = params as [{ fromBlock: Hex; toBlock: Hex }];
-  const latest = await chain.client.getBlockNumber();
+  const at = block ?? (await chain.client.getBlockNumber());
   const real = (await answer()) as unknown[];
-  if (BigInt(fromBlock) > latest || BigInt(toBlock) < latest) return real;
+  if (BigInt(fromBlock) > at || BigInt(toBlock) < at) return real;
   return [...real, ...logs.map(({ from, to, amount }, i) => ({
-    address: token, blockNumber: numberToHex(latest), blockHash: pad("0x1"), logIndex: numberToHex(100 + i), transactionHash: pad("0x2"),
+    address: token, blockNumber: numberToHex(at), blockHash: pad("0x1"), logIndex: numberToHex(100 + i), transactionHash: pad("0x2"),
     topics: [TRANSFER, pad(from), pad(to)], data: pad(amount), removed: false,
   }))];
 });
+/** Transfers that change nothing, because every second one brings the tokens back. */
+const backAndForth = (pairs: number, from: Address, to: Address) =>
+  Array.from({ length: pairs }, () => [{ from, to, amount: "0x1" as Hex }, { from: to, to: from, amount: "0x1" as Hex }]).flat();
 
 const explorer = (topHolders: () => Promise<Holder[]>) => ({ topHolders, creationBlock: () => Promise.resolve(null) }) as unknown as Explorer;
 
@@ -166,24 +172,15 @@ describe("a token that can't be used", () => {
 });
 
 describe("a token that is busy", () => {
-  /**
-   * Adds transfers to the three real ones of the last day until there are `total`. All of them go
-   * back and forth between two accounts, so that no balance changes.
-   */
-  const busy = (total: number, other = chain.address(6)) => {
-    const [here, there] = [{ from: chain.address(5), to: other }, { from: other, to: chain.address(5) }];
-    const count = total - 3;
-    // An odd number adds up as well when the first one brings two there and the next two bring them back.
-    const goesThere = (i: number) => (count % 2 === 0 ? i % 2 === 0 : i === 0 || (i > 2 && i % 2 === 1));
-    return adding(Array.from({ length: count }, (_, i) => ({ ...(goesThere(i) ? here : there), amount: count % 2 === 1 && i === 0 ? "0x2" : "0x1" })));
-  };
+  /** The last day has three real transfers, and two for each pair. */
+  const busy = (pairs: number, other = chain.address(6)) => adding(backAndForth(pairs, chain.address(5), other));
 
   it("fits only into periods that are short enough", async () => {
-    // At this pace a week and a half has 300,000 transfers, which is as much as an epoch should have.
-    const config = { ...world.config, allowedPeriods: [3_600n, 1_036_800n, 1_036_900n] };
-    expect(await inspect(fresh({ config, strangers: busy(25_000) }), token)).toMatchObject({
-      eligible: true, transfers24h: 25_000, contracts: [{ address: pool }, { address: DEAD }, { address: vault }],
-      projections: [{ periodSeconds: 3_600, transfers: 1_042, fits: true }, { periodSeconds: 1_036_800, transfers: 300_000, fits: true }, { periodSeconds: 1_036_900, transfers: 300_029, fits: false }],
+    // At this pace 19.2 days have 300,000 transfers, which is as much as an epoch should have.
+    const config = { ...world.config, allowedPeriods: [3_600n, 1_658_880n, 1_658_900n] };
+    expect(await inspect(fresh({ config, strangers: busy(7_811) }), token)).toMatchObject({
+      eligible: true, transfers24h: 15_625, contracts: [{ address: pool }, { address: DEAD }, { address: vault }],
+      projections: [{ periodSeconds: 3_600, transfers: 652, fits: true }, { periodSeconds: 1_658_880, transfers: 300_000, fits: true }, { periodSeconds: 1_658_900, transfers: 300_004, fits: false }],
     });
   });
 
@@ -194,7 +191,7 @@ describe("a token that is busy", () => {
       { address: ZERO_ADDRESS, balance: 100_000n, isContract: false, name: null },
       { address: DEAD, balance: 9_000_000n, isContract: false, name: null },
     ];
-    const app = fresh({ strangers: busy(100_001), explorer: explorer(() => Promise.resolve(holders)) });
+    const app = fresh({ strangers: busy(49_999), explorer: explorer(() => Promise.resolve(holders)) });
     expect(await inspect(app, token)).toMatchObject({
       eligible: true, transfers24h: 100_001, contractsAmong: "largest-holders",
       contracts: [{ address: pool, balance: "200000" }, { address: DEAD, balance: "9000000", shareOfSupplyBps: 10_000 }], // more than there is
@@ -202,19 +199,20 @@ describe("a token that is busy", () => {
   });
 
   it("shows the contracts that move it when nobody can name its largest holders", async () => {
-    const app = fresh({ strangers: busy(100_001, pool), explorer: explorer(() => Promise.reject(new Error("403"))) });
-    expect(await inspect(app, token)).toMatchObject({
-      eligible: true, transfers24h: 100_001, contractsAmong: "active-accounts",
-      contracts: [{ address: pool, balance: "400000", shareOfSupplyBps: 4_000 }, { address: DEAD }], // and not the vault
-    });
+    const silent = explorer(() => Promise.reject(new Error("403")));
+    const active = { contractsAmong: "active-accounts", contracts: [{ address: pool, balance: "400000", shareOfSupplyBps: 4_000 }, { address: DEAD }] }; // and not the vault
+    expect(await inspect(fresh({ strangers: busy(49_999, pool), explorer: silent }), token)).toMatchObject({ ...active, eligible: true, transfers24h: 100_001 });
+    // Most tokens have a quiet day after a long life.
+    const old = adding(backAndForth(50_000, chain.address(DEPLOYER), chain.address(6)), longAgo);
+    expect(await inspect(fresh({ strangers: old, explorer: silent }), token)).toMatchObject({ ...active, eligible: true, transfers24h: 3 });
   });
 
   it("is refused when no period is short enough, or when nobody can even count", async () => {
-    const config = { ...world.config, allowedPeriods: [1_036_900n] };
-    expect(await inspect(fresh({ config, strangers: busy(25_000) }), token)).toMatchObject({
-      eligible: false, reasons: ["CAPACITY"], transfers24h: 25_000, projections: [{ fits: false }], contracts: [],
+    const config = { ...world.config, allowedPeriods: [1_658_900n] };
+    expect(await inspect(fresh({ config, strangers: busy(7_811) }), token)).toMatchObject({
+      eligible: false, reasons: ["CAPACITY"], transfers24h: 15_625, projections: [{ fits: false }], contracts: [],
     });
-    expect(await inspect(fresh({ strangers: busy(300_001) }), token)).toMatchObject({
+    expect(await inspect(fresh({ strangers: busy(149_999) }), token)).toMatchObject({
       token: { symbol: "StagingToken" }, eligible: false, reasons: ["CAPACITY"], transfers24h: null, projections: [], contracts: [],
     });
   });

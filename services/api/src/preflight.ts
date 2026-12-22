@@ -63,7 +63,9 @@ export type Measured = {
   totalSupply: bigint | null;
   transfers24h: number | null;
   projections: Projection[];
-  /** The accounts with the most transfers in the last 24 hours. */
+  /** The first block of the last 24 hours. */
+  dayStart: bigint;
+  /** The accounts with the most transfers since then. */
   mostActive: Address[];
   /** The newest block that was looked at. */
   at: BlockTime;
@@ -78,7 +80,7 @@ export type Preflight = {
 
 export function createPreflight({ config, db, strangers: client, explorer, log }: ApiContext): Preflight {
   const inTurn = createQueue(AT_ONCE, LONGEST_LINE);
-  const dayStart = createCache<bigint>({ size: 1, keepMs: () => 5 * MINUTE_MS });
+  const dayStarts = createCache<bigint>({ size: 1, keepMs: () => 5 * MINUTE_MS });
   const measured = createCache<Measured>({
     size: CACHED_TOKENS,
     keepMs: ({ reasons }) => (reasons.length === 0 ? 10 * MINUTE_MS : MINUTE_MS / 2),
@@ -110,14 +112,14 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
   async function look(token: Address): Promise<Measured> {
     const at = await blockTime(client, "latest");
     const info = await readToken(client, token);
-    const nothing = { token: info, reasons: [], totalSupply: null, transfers24h: null, projections: [], mostActive: [], at };
+    const nothing = { token: info, reasons: [], totalSupply: null, transfers24h: null, projections: [], dayStart: at.number, mostActive: [], at };
     if (info === null) return refuse(nothing, "NOT_ERC20");
 
     const totalSupply = await client.readContract({ abi: erc20Abi, address: token, functionName: "totalSupply" });
     const described = { ...nothing, totalSupply };
-    const fromBlock = await dayStart("day", () => firstBlockAtOrAfter(client, at.timestamp - DAY, { within: 600n }));
+    const dayStart = await dayStarts("day", () => firstBlockAtOrAfter(client, at.timestamp - DAY, { within: 600n }));
     const activity = new Map<Address, number>();
-    const transfers24h = await visitTransfers(token, fromBlock, at.number, MOST_PER_PERIOD, ({ from, to }) => {
+    const transfers24h = await visitTransfers(token, dayStart, at.number, MOST_PER_PERIOD, ({ from, to }) => {
       for (const account of [from, to]) activity.set(account, (activity.get(account) ?? 0) + 1);
     });
     if (transfers24h === null) return refuse(described, "CAPACITY");
@@ -126,7 +128,7 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
       const transfers = Number((BigInt(transfers24h) * period + DAY - 1n) / DAY);
       return { periodSeconds: Number(period), transfers, fits: transfers <= MOST_PER_PERIOD };
     });
-    const result = { ...described, transfers24h, projections, mostActive };
+    const result = { ...described, transfers24h, projections, dayStart, mostActive };
     return projections.some(({ fits }) => fits) ? result : refuse(result, "CAPACITY");
   }
 
@@ -160,9 +162,8 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
    * and for the holders of a token whose history is too long. The one of mainnet turns servers
    * away. Then the accounts that move the token have to do, and an active pool is one of them.
    */
-  async function findContracts(token: Address, { totalSupply, transfers24h, mostActive }: Measured): Promise<Contracts | null> {
-    const isShort = (transfers24h ?? 0) <= LONGEST_HISTORY;
-    const history = isShort ? await replayHistory(token) : "too long";
+  async function findContracts(token: Address, { totalSupply, transfers24h, dayStart, mostActive }: Measured): Promise<Contracts | null> {
+    const history = await replayHistory(token, dayStart, LONGEST_HISTORY - (transfers24h ?? 0));
     if (history === "contradictory") return null;
     const named = await askExplorer(token);
     const holders = history === "too long" && named !== null
@@ -185,14 +186,18 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
     }
   }
 
-  /** Adds up every transfer that the token ever reported, and compares the result with what it says now. */
-  async function replayHistory(token: Address): Promise<Balances | "too long" | "contradictory"> {
-    const { number } = await blockTime(client, "latest");
+  /**
+   * Adds up every transfer that the token ever reported, and compares the result with what it says
+   * now. Those since `dayStart` are counted already, so there may only be `mostBefore` before it.
+   */
+  async function replayHistory(token: Address, dayStart: bigint, mostBefore: number): Promise<Balances | "too long" | "contradictory"> {
+    if (mostBefore < 0) return "too long";
     const balances: Balances = new Map();
-    const count = await visitTransfers(token, await creationBlock(client, token, explorer), number, LONGEST_HISTORY, (transfer) => {
-      applyTransfer(balances, transfer);
-    });
-    if (count === null) return "too long";
+    const apply = (transfer: Transfer) => { applyTransfer(balances, transfer); };
+    const firstBlock = await creationBlock(client, token, explorer);
+    if ((await visitTransfers(token, firstBlock, dayStart - 1n, mostBefore, apply)) === null) return "too long";
+    const { number } = await blockTime(client, "latest");
+    if ((await visitTransfers(token, dayStart, number, MOST_PER_PERIOD, apply)) === null) return "too long";
     const { ok } = await reconcile(client, token, balances, `0x${randomBytes(32).toString("hex")}`, number);
     return ok ? balances : "contradictory";
   }
