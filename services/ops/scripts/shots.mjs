@@ -18,6 +18,8 @@ import { chromium } from "@playwright/test";
 
 const PAGES_AT_ONCE = 4;
 const HEIGHT = 900;
+/** Some pages never fall silent, so this is how long to wait for it. */
+const SETTLE_MS = 3_000;
 const RULES = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
 
 const { values, positionals } = parseArgs({
@@ -75,7 +77,8 @@ async function shoot(browser, { path, width, theme }) {
       if (reason !== "net::ERR_ABORTED") failedRequests.push(`${reason} ${request.url()}`);
     });
 
-    const response = await page.goto(path, { waitUntil: "networkidle" });
+    const response = await page.goto(path, { waitUntil: "load" });
+    await page.waitForLoadState("networkidle", { timeout: SETTLE_MS }).catch(() => null);
     await page.evaluate(() => document.fonts.ready.then(() => null));
     const picture = `${nameOf(path)}-${width}-${theme}.png`;
     await page.screenshot({ path: join(values.out, picture), fullPage: true });
