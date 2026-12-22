@@ -1,16 +1,16 @@
 // What the running engine of the attester reports about itself, for the texts of content/. Nothing else
 // may be claimed about it. See docs/05 section 7.
 import { cache } from "react";
-import { firstAnswer } from "@/components/status/first-answer.ts";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { StatusTag } from "@/components/ui/status-tag.tsx";
 import { api } from "@/lib/api.ts";
+import { firstAnswer } from "@/lib/first-answer.ts";
 import { ENGINE_TEXT } from "./values.ts";
 
 const STATUS_SECONDS = 10;
 
-const getStatus = cache(async () => (await firstAnswer(api.status, STATUS_SECONDS)).data);
+const getStatus = cache(async () => (await firstAnswer(api.status, { revalidate: STATUS_SECONDS })).data);
 
 export async function EngineStatement() {
   const status = await getStatus();

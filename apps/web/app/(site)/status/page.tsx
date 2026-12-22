@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { firstAnswer } from "@/components/status/first-answer.ts";
 import { SystemStatus } from "@/components/status/system-status.tsx";
 import { api } from "@/lib/api.ts";
+import { firstAnswer } from "@/lib/first-answer.ts";
 
 export const metadata: Metadata = {
   title: "Status",
@@ -12,5 +12,5 @@ export const metadata: Metadata = {
 const FRESH_SECONDS = 10;
 
 export default async function StatusPage() {
-  return <SystemStatus first={await firstAnswer(api.status, FRESH_SECONDS)} />;
+  return <SystemStatus first={await firstAnswer(api.status, { revalidate: FRESH_SECONDS })} />;
 }

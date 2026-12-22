@@ -1,3 +1,4 @@
+import "@/test/settings.ts";
 import type { StatusResponse } from "@azara/protocol/api";
 import { expect, test } from "vitest";
 import { blockText, headlineOf, lookOf, reportedText, SERVICES, shareText } from "./summary.ts";

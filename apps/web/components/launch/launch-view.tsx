@@ -1,7 +1,6 @@
 "use client";
 
 import type { LaunchResponse, LaunchStep } from "@azara/protocol/api";
-import type { First } from "@/components/status/first-answer.ts";
 import { Freshness, Headline, SILENT } from "@/components/status/headline.tsx";
 import type { Look } from "@/components/status/headline.tsx";
 import { Report, Section } from "@/components/status/report.tsx";
@@ -12,6 +11,7 @@ import { AlertIcon } from "@/components/ui/icons.tsx";
 import { SkeletonLines } from "@/components/ui/skeleton.tsx";
 import { api } from "@/lib/api.ts";
 import { ApiError, explainError } from "@/lib/errors.ts";
+import type { First } from "@/lib/first-answer.ts";
 import { dateText } from "@/lib/format.ts";
 import { FundingAddress } from "./funding.tsx";
 import { LinkedText } from "./linked-text.tsx";

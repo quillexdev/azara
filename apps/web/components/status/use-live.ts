@@ -2,9 +2,9 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import type { First } from "@/lib/first-answer.ts";
 import { contactOf } from "./contact.ts";
 import type { Contact } from "./contact.ts";
-import type { First } from "./first-answer.ts";
 
 const REFRESH_MS = 15_000;
 

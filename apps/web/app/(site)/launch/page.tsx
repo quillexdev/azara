@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { robinhood } from "viem/chains";
 import type { Networks } from "@/components/launch/networks.ts";
-import { firstAnswer } from "@/components/status/first-answer.ts";
 import { api } from "@/lib/api.ts";
 import { chain } from "@/lib/chain.ts";
 import { settings } from "@/lib/config.ts";
+import { firstAnswer } from "@/lib/first-answer.ts";
 
 export const metadata: Metadata = {
   title: "Launch",
@@ -30,5 +30,5 @@ export default async function LaunchPage() {
   if (settings.env === "production") notFound();
   // Production must not load a script that names the other network.
   const { LaunchView } = await import("@/components/launch/launch-view.tsx");
-  return <LaunchView first={await firstAnswer(api.launch, FRESH_SECONDS)} networks={networks} />;
+  return <LaunchView first={await firstAnswer(api.launch, { revalidate: FRESH_SECONDS })} networks={networks} />;
 }
