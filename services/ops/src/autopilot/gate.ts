@@ -69,8 +69,8 @@ async function safely(check: Check): Promise<Finding> {
 export function whyClosed(peer: Settings["peer"] | null, commit: string): string | null {
   const problem = whyNotHeard(peer, "staging", commit);
   if (problem !== null || peer === null) return problem;
-  const { passed, items } = peer.gate;
-  const isComplete = passed && GATE_ITEMS.every(({ id }) => items.some((item) => item.id === id && item.passed));
+  const { passed, checkedAt, items } = peer.gate;
+  const isComplete = passed && checkedAt !== null && GATE_ITEMS.every(({ id }) => items.some((item) => item.id === id && item.passed));
   return isComplete ? null : "Waiting for the test network to pass every check.";
 }
 

@@ -40,6 +40,6 @@ it("gets through every step on a test network, although it is killed at each of 
   expect([...deaths].filter((place) => place.startsWith("step ")).sort()).toEqual(["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"].map((id) => `step ${id}`));
   expect([...deaths].filter((place) => place.includes("sending"))).toHaveLength(2 * purposes.length);
   // Only the suite that failed had to run again.
-  expect(suites).toEqual(["acceptance chain", "acceptance api", "acceptance api", "acceptance web", "acceptance content", "canary", "acceptance api"]);
+  expect(suites).toEqual(["acceptance chain", "acceptance api", "acceptance api", "acceptance api", "acceptance web", "acceptance content", "canary"]);
   expect(await launch.autopilot.stop()).toBe(0);
 }, 300_000);

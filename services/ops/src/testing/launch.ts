@@ -4,9 +4,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
-import { createServer } from "node:http";
 import type { IncomingMessage } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -23,16 +21,16 @@ import pg from "pg";
 import { keccak256, recoverTransactionAddress } from "viem";
 import { lowercase } from "../context.ts";
 import { createWallets } from "../wallets.ts";
+import { opsVariablesOf, SECRET, secretsOf, sharedVariables } from "./environment.ts";
+import type { Env } from "./environment.ts";
+import { Gone, startServer } from "./server.ts";
+import type { Answer } from "./server.ts";
 import { COMMIT } from "./setup.ts";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-/** Both environments know it. */
-export const SECRET = "a secret that both environments share, 32";
 const START_AGAIN_MS = 100;
 const TICK_MS = 300;
 
-type Env = Record<string, string>;
-export type Answer = { status?: number; body: unknown };
 /** What the launch asks from outside, and what a test may answer instead. */
 export type Stage = {
   /** Whether a suite passes. */
@@ -46,9 +44,6 @@ export type Stage = {
 };
 
 export type Launch = Awaited<ReturnType<typeof startLaunch>>;
-
-/** Nobody is left who could hear an answer. */
-class Killed extends Error {}
 
 /** Runs a program from its source, and starts it again whatever ended it, as Railway does. */
 function keepRunning(file: string, env: Env, logFile: string) {
@@ -90,7 +85,8 @@ export async function startLaunch(options: { appEnv: "rehearsal" | "production";
   const { appEnv, postgresPort } = options;
   const isProduction = appEnv === "production";
   const folder = mkdtempSync(path.join(tmpdir(), "azara-launch-"));
-  const { secrets, addresses } = createWallets(appEnv);
+  const wallets = createWallets(appEnv);
+  const { addresses } = wallets;
   const treasury = addresses.Treasury;
   execFileSync(process.execPath, ["services/attester/fetch-engine.mjs"], { cwd: ROOT, stdio: "ignore" });
   const [chain, database] = await Promise.all([
@@ -106,7 +102,7 @@ export async function startLaunch(options: { appEnv: "rehearsal" | "production";
     if (!isDeadly || deaths.has(place)) return;
     deaths.add(place);
     autopilot.kill();
-    throw new Killed(place);
+    throw new Gone(`killed at: ${place}`);
   };
 
   let clock: NodeJS.Timeout | undefined;
@@ -116,9 +112,8 @@ export async function startLaunch(options: { appEnv: "rehearsal" | "production";
     claim: () => Promise.reject(new Error("nobody expected a claim")), recompute: () => undefined, isSiteOpen: () => Promise.resolve(true),
     ...options.stage,
   };
-  const answer = async (request: IncomingMessage): Promise<Answer> => {
+  const answer = async (request: IncomingMessage, body: string): Promise<Answer> => {
     const { url = "" } = request;
-    const body = await readBody(request);
     if (url === "/rpc") return { body: await passOn(body) };
     if (url === "/v1/internal/launch") return stage.peer(request);
     if (url === "/explore") return { status: (await stage.isSiteOpen()) ? 200 : 307, body: {} };
@@ -134,7 +129,7 @@ export async function startLaunch(options: { appEnv: "rehearsal" | "production";
         const passed = stage.suite(command);
         suites.push(command);
         const summary = { scenarios: [{ id: "C1", result: passed ? "passed" : "failed" }] };
-        await db.insert(opsRuns).values({ command, commit: env.APP_COMMIT ?? "", passed, summary, startedAt: new Date(), finishedAt: new Date() });
+        await db.insert(opsRuns).values({ command, commit: COMMIT, passed, summary, startedAt: new Date(), finishedAt: new Date() });
         return { body: passed };
       }
       case "/tools/evidence":
@@ -159,50 +154,30 @@ export async function startLaunch(options: { appEnv: "rehearsal" | "production";
     if (isOurs) reach(`after sending ${keccak256(raw)}`);
     return result;
   };
-  const server = createServer((request, response) => {
-    answer(request).then(({ status = 200, body }) => {
-      response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
-    }, (error: unknown) => {
-      if (error instanceof Killed) response.destroy();
-      else response.writeHead(500).end(String(error));
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const stageUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const { url: stageUrl, stop: closeStage } = await startServer(answer);
 
-  // Everything is as scripts/set-environment.mjs sets it, except for the clocks and the pace.
   const [apiPort, opsPort, ...otherPorts] = await Promise.all(Array.from({ length: 5 }, async () => String(await freePort())));
-  const secretsOf = (service: string) => Object.fromEntries(secrets.filter((item) => item.service === service).map(({ name, value }) => [name, value]));
-  const maxPool = isProduction ? "ETH=2,WETH=2,USDG=5000" : "ETH=2,WETH=2,StagingUSD=5000";
-  const shared: Env = {
-    PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", APP_ENV: appEnv, APP_COMMIT: COMMIT, MAX_POOL: maxPool,
-    CHAIN_ID: isProduction ? "4663" : "46630", FACTORY_ADDRESS: addresses.AzaraFactory ?? "",
-    SUPPORTED_ASSETS: isProduction ? "ETH,WETH,USDG" : `ETH,WETH:${addresses.RehearsalWETH ?? ""}:18:Wrapped Ether,StagingUSD:${addresses.StagingUSD ?? ""}:6:Staging USD`,
-    ALLOWED_PERIODS: isProduction ? "86400,604800,2592000" : "60,600", SAFE_MODE: "age", SAFE_LAG_SECONDS: "1", RPC_REQUESTS_PER_SECOND: "500",
-    EXPLORER_URL: "", EXPLORER_API_URL: "",
-  };
+  const shared: Env = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...sharedVariables(wallets) };
   const app = { ...shared, DATABASE_URL: database.urls.app, RPC_URLS_A: chain.url };
   const site = { PUBLIC_API_URL: `http://127.0.0.1:${apiPort ?? ""}`, WEB_ORIGIN: "http://127.0.0.1:3000" };
   const signer = { MAX_TX_FEE_WEI: "50000000000000000" };
+  const doors = { rpcA: `${stageUrl}/rpc`, rpcB: chain.url, api: site.PUBLIC_API_URL, web: stageUrl, ...(isProduction ? { peer: stageUrl } : {}) };
   const env: Env = {
-    ...app, ...site, ...secretsOf("ops"), PORT: opsPort ?? "", RPC_URLS_A: `${stageUrl}/rpc`, RPC_URLS_B: chain.url,
-    PUBLISHER_ADDRESS: addresses.Publisher, ATTESTER_ADDRESS: addresses.Attester, WEB_URL: stageUrl, STAGE_URL: stageUrl,
-    SITE_PREVIEW_SECRET: SECRET, INTERNAL_HMAC_SECRET: SECRET, DATABASE_ADMIN_URL: database.urls.admin, BACKUP_DIR: path.join(folder, "backups"),
-    ...(isProduction ? { PEER_API_URL: stageUrl } : { SOAK_SECONDS: "3" }),
+    ...app, ...signer, ...opsVariablesOf(wallets, doors), PORT: opsPort ?? "", STAGE_URL: stageUrl,
+    DATABASE_ADMIN_URL: database.urls.admin, BACKUP_DIR: path.join(folder, "backups"), ...(isProduction ? {} : { SOAK_SECONDS: "3" }),
   };
   const logOf = (name: string) => path.join(folder, `${name}.log`);
   const services = (
     [
       ["api", { ...app, ...site, PORT: apiPort, INTERNAL_HMAC_SECRET: SECRET }],
       ["indexer", { ...app, PORT: otherPorts[0] }],
-      ["publisher", { ...app, ...site, ...signer, ...secretsOf("publisher"), PORT: otherPorts[1] }],
+      ["publisher", { ...app, ...site, ...signer, ...secretsOf(wallets, "publisher"), PORT: otherPorts[1] }],
       ["attester", {
-        ...shared, ...signer, ...secretsOf("attester"), PORT: otherPorts[2], DATABASE_URL: database.urls.attester, RPC_URLS_B: chain.url,
+        ...shared, ...signer, ...secretsOf(wallets, "attester"), PORT: otherPorts[2], DATABASE_URL: database.urls.attester, RPC_URLS_B: chain.url,
         ATTESTER_RPC_INDEPENDENT: String(isProduction),
       }],
     ] as [string, Env][]
   ).map(([name, variables]) => keepRunning(`services/${name}/src/main.ts`, variables, logOf(name)));
-  const autopilot = keepRunning("services/ops/src/testing/launch-child.ts", env, logOf("autopilot"));
 
   // The moment a step begins, before it has done anything.
   const listener = new pg.Client({ connectionString: database.urls.admin });
@@ -218,6 +193,7 @@ export async function startLaunch(options: { appEnv: "rehearsal" | "production";
       // It is dead now, which is all that was wanted.
     }
   });
+  const autopilot = keepRunning("services/ops/src/testing/launch-child.ts", env, logOf("autopilot"));
 
   const readSteps = async () => new Map((await db.select().from(launchSteps)).map((step) => [step.id, step]));
   return {
@@ -271,17 +247,10 @@ export async function startLaunch(options: { appEnv: "rehearsal" | "production";
         program.kill();
       }));
       await listener.end();
-      server.closeAllConnections();
-      server.close();
+      closeStage();
       chain.stop();
       await database.drop();
       rmSync(folder, { recursive: true, force: true });
     },
   };
-}
-
-async function readBody(request: IncomingMessage): Promise<string> {
-  const parts: Buffer[] = [];
-  for await (const part of request) parts.push(part as Buffer);
-  return Buffer.concat(parts).toString("utf8");
 }
