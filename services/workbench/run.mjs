@@ -31,10 +31,11 @@ const ENV_FILE = path.join(WORK, "env.json");
 // An SSH session may not carry the variables set in the image, so the service
 // writes these down and every command reads them back. None of them is secret.
 const SHARED_ENV = [
-  "PATH", "RUSTUP_HOME", "CARGO_HOME", "CARGO_TARGET_DIR", "PLAYWRIGHT_BROWSERS_PATH", "CI", "NO_COLOR",
+  "PATH", "RUSTUP_HOME", "CARGO_HOME", "CARGO_TARGET_DIR", "PLAYWRIGHT_BROWSERS_PATH", "CI", "NO_COLOR", "SLOTS",
 ];
 const TREES_TO_KEEP = 6;
-const SLOTS = 4;
+/** Fewer on a machine whose commands need more memory. Read late, because the variable comes from a file. */
+const slots = () => Number(process.env.SLOTS ?? 4);
 const KILL_GRACE_MS = 5_000;
 const EXIT_TIMED_OUT = 124;
 
@@ -179,7 +180,7 @@ async function takeSlot(onWaiting) {
   const dir = path.join(WORK, "slots", currentInstance());
   fs.mkdirSync(dir, { recursive: true });
   for (let round = 0; ; round++) {
-    for (let i = 0; i < SLOTS; i++) {
+    for (let i = 0; i < slots(); i++) {
       const slot = path.join(dir, String(i));
       const owner = Number(readJson(path.join(slot, "pid.json")) ?? 0);
       if (owner > 0 && !isAlive(owner)) fs.rmSync(slot, { recursive: true, force: true });
