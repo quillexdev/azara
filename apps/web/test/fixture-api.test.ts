@@ -230,7 +230,7 @@ describe("all scenarios together", () => {
     if (schema instanceof z.ZodLiteral) return [...schema.values].map((value) => `${path} is ${String(value)}`);
     if (schema instanceof z.ZodBoolean) return [`${path} is true`, `${path} is false`];
     if (!(schema instanceof z.ZodObject)) return [];
-    return Object.entries(schema.shape).flatMap(([name, part]) => statesOf(part, `${path}.${name}`));
+    return Object.entries<z.core.$ZodType>(schema.shape).flatMap(([name, part]) => statesOf(part, `${path}.${name}`));
   }
 
   function statesIn(value: unknown, path: string): string[] {
@@ -239,7 +239,9 @@ describe("all scenarios together", () => {
       ? value.flatMap((item) => statesIn(item, `${path}[]`))
       : typeof value === "object"
         ? Object.entries(value).flatMap(([name, part]) => statesIn(part, `${path}.${name}`))
-        : [`${path} is ${String(value)}`];
+        : typeof value === "string" || typeof value === "boolean"
+          ? [`${path} is ${String(value)}`]
+          : [];
     return [`${path} is given`, ...parts];
   }
 
