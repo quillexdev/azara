@@ -189,7 +189,8 @@ that can't show anything in this environment is skipped, and says why.
 - **What a run needs.** The Treasury fills up every one of the 25 test wallets to what a whole run may
   need. They keep what is left, so the next run costs less.
 - **On the workbench** everything runs on one machine, with the same commands. Without `--web` the
-  scenarios that need a page fail:
+  scenarios that need a page fail. The website is built inside of the checkout, so two builds for the
+  same commit at the same time break each other:
 
 ```
 node services/ops/scripts/stack.mjs [--web] -- node services/ops/src/main.ts acceptance chain
