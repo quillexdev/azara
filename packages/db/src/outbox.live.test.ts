@@ -1,11 +1,11 @@
 import { Outbox } from "@azara/chain/tx";
-import type { OutboxEvent } from "@azara/chain/tx";
+import type { OutboxEvent, OutboxOptions } from "@azara/chain/tx";
 import { artifact, startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
 import { distributorAbi } from "@azara/protocol/abi";
 import type { Address } from "@azara/protocol";
 import { eq } from "drizzle-orm";
-import { concatHex, encodeAbiParameters, encodeFunctionData, erc20Abi } from "viem";
+import { concatHex, encodeAbiParameters, encodeFunctionData, erc20Abi, getContractAddress } from "viem";
 import type { PublicClient } from "viem";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createOutboxStore } from "./outbox.ts";
@@ -34,7 +34,7 @@ afterAll(async () => {
 });
 
 /** A fresh outbox, as after a restart. `client` can misbehave to act out a crash. */
-function open(options: { client?: PublicClient; maxFee?: bigint; receiptWaitMs?: number } = {}) {
+function open(options: Partial<Pick<OutboxOptions, "client" | "maxFee" | "receiptWaitMs" | "refuse">> = {}) {
   const events: OutboxEvent[] = [];
   const outbox = new Outbox({
     store: createOutboxStore(database.app.db),
@@ -42,6 +42,7 @@ function open(options: { client?: PublicClient; maxFee?: bigint; receiptWaitMs?:
     account: chain.account(SENDER),
     maxFee: options.maxFee ?? ONE_ETHER,
     receiptWaitMs: options.receiptWaitMs ?? 1_000,
+    ...(options.refuse === undefined ? {} : { refuse: options.refuse }),
     onEvent: (event) => events.push(event),
   });
   return { outbox, events };
@@ -163,6 +164,46 @@ describe("Outbox", () => {
     await outbox.enqueue({ purpose: "transfer", to: token, data: early });
     await outbox.pump();
     expect(await balance(to)).toBe(50n);
+  });
+
+  it("creates a contract once, also when it stopped before the transaction went out", async () => {
+    const before = await nonce();
+    const address = getContractAddress({ from: chain.address(SENDER), nonce: BigInt(before) });
+    const { bytecode } = artifact("StagingToken", "Tokens");
+    const intent = { purpose: "deploy:1", to: null, data: concatHex([bytecode, encodeAbiParameters([{ type: "address" }], [chain.address(SENDER)])]) };
+    const silent = { ...chain.reader, sendRawTransaction: () => Promise.reject(new Error("the connection broke")) } as unknown as PublicClient;
+    const { outbox } = open({ client: silent, receiptWaitMs: 50 });
+    await outbox.enqueue(intent);
+    await outbox.pump();
+    expect(await chain.client.getCode({ address })).toBeUndefined();
+
+    const restarted = open();
+    await restarted.outbox.enqueue(intent);
+    await restarted.outbox.pump();
+    await restarted.outbox.pump();
+    expect(await restarted.outbox.find("deploy:1")).toMatchObject({ status: "confirmed", to: null, nonce: before });
+    expect(await chain.client.getCode({ address })).toBeDefined();
+    expect(await nonce()).toBe(before + 1);
+  });
+
+  it("signs nothing when the last check refuses, and goes on with the next one", async () => {
+    const to: Address = `0x${"09".repeat(20)}`;
+    const before = await nonce();
+    const asked: [string, number][] = [];
+    const { outbox, events } = open({
+      refuse: ({ purpose }, next) => {
+        asked.push([purpose, next]);
+        return Promise.resolve(purpose === "mint:9" ? "not now" : null);
+      },
+    });
+    await outbox.enqueue({ purpose: "mint:9", to: token, data: mint(to, 1n) });
+    await outbox.enqueue({ purpose: "mint:10", to: token, data: mint(to, 2n) });
+    await outbox.pump();
+    expect(asked).toEqual([["mint:9", before], ["mint:10", before]]);
+    expect(events[0]).toEqual({ type: "failed", purpose: "mint:9", error: "not now" });
+    expect(await outbox.find("mint:9")).toMatchObject({ status: "failed", error: "not now", hash: null });
+    expect(await balance(to)).toBe(2n);
+    expect(await nonce()).toBe(before + 1);
   });
 
   it("holds back a transaction that would cost too much", async () => {

@@ -221,7 +221,7 @@ create table outbox_txs (
   id bigint primary key generated always as identity,
   sender text not null,
   purpose text not null unique,
-  to_address text not null,
+  to_address text,                              -- null creates a contract
   data text not null,
   value numeric(78, 0) not null default 0,
   status text not null default 'queued' check (status in ('queued', 'sent', 'confirmed', 'failed')),

@@ -12,7 +12,8 @@ import type { LocalAccount, PublicClient } from "viem";
 export type TxIntent = {
   /** Unique text that says what this is for, for example `propose:0x…:7:0x…`. */
   purpose: string;
-  to: Address;
+  /** Null creates a contract. `data` is then its creation code with the encoded arguments. */
+  to: Address | null;
   data: Hex;
   value?: bigint;
 };
@@ -20,7 +21,7 @@ export type TxIntent = {
 export type OutboxTx = {
   id: bigint;
   purpose: string;
-  to: Address;
+  to: Address | null;
   data: Hex;
   value: bigint;
   status: "queued" | "sent" | "confirmed" | "failed";
@@ -57,6 +58,11 @@ export type OutboxOptions = {
   maxFee: bigint;
   /** How long one round waits for a receipt. */
   receiptWaitMs?: number;
+  /**
+   * Has the last word before a transaction is signed, also when it is signed a second time.
+   * A reason stops the transaction for good, null lets it through.
+   */
+  refuse?: (tx: OutboxTx, nonce: number) => Promise<string | null>;
   onEvent?: (event: OutboxEvent) => void;
 };
 
@@ -114,8 +120,8 @@ export class Outbox {
 
   /** Signs, stores and sends. Returns null when the transaction would fail or cost too much. */
   async #send(tx: OutboxTx): Promise<OutboxTx | null> {
-    const { store, client, account, maxFee, onEvent } = this.#options;
-    const call = { account: account.address, to: tx.to, data: tx.data, value: tx.value };
+    const { store, client, account, maxFee, refuse, onEvent } = this.#options;
+    const call = { account: account.address, data: tx.data, value: tx.value, ...(tx.to === null ? {} : { to: tx.to }) };
     let gas: bigint;
     try {
       await client.call({ ...call, batch: false });
@@ -123,9 +129,7 @@ export class Outbox {
     } catch (error) {
       const reason = revertName(error);
       if (reason === null) throw error; // the RPC failed, not the transaction
-      await store.markFailed(tx.id, reason);
-      onEvent?.({ type: "failed", purpose: tx.purpose, error: reason });
-      return null;
+      return await this.#fail(tx, reason);
     }
     const { baseFeePerGas } = await client.getBlock({ blockTag: "latest" });
     // Only the current base fee is charged. The double leaves room for it to rise.
@@ -139,6 +143,8 @@ export class Outbox {
       store.lastNonce(this.sender),
     ]);
     const nonce = Math.max(onChain, last === null ? 0 : last + 1);
+    const refusal = refuse === undefined ? null : await refuse(tx, nonce);
+    if (refusal !== null) return await this.#fail(tx, refusal);
     const chainId = client.chain?.id ?? (await client.getChainId());
     const raw = await account.signTransaction({
       type: "eip1559", chainId, nonce, gas, maxFeePerGas, maxPriorityFeePerGas: 0n, to: tx.to, data: tx.data, value: tx.value,
@@ -148,6 +154,12 @@ export class Outbox {
     await this.#broadcast(raw);
     onEvent?.({ type: "sent", purpose: tx.purpose, hash });
     return { ...tx, status: "sent", nonce, hash, raw, sentAt: new Date() };
+  }
+
+  async #fail(tx: OutboxTx, error: string): Promise<null> {
+    await this.#options.store.markFailed(tx.id, error);
+    this.#options.onEvent?.({ type: "failed", purpose: tx.purpose, error });
+    return null;
   }
 
   /** An error here says little: the same bytes may already be on their way. The receipt decides. */
@@ -171,8 +183,7 @@ export class Outbox {
         return true;
       }
       if (receipt !== null) {
-        await store.markFailed(tx.id, "reverted on chain");
-        onEvent?.({ type: "failed", purpose: tx.purpose, error: "reverted on chain" });
+        await this.#fail(tx, "reverted on chain");
         return true;
       }
       await sleep(RECEIPT_POLL_MS, undefined, signal === undefined ? {} : { signal });

@@ -31,6 +31,8 @@ export type FactoryParams = {
 /** What a service says about itself every 30 seconds. */
 export type HeartbeatDetail = {
   state: "awaiting_contracts" | "working";
+  /** When the process began. Tells a service that was restarted from one that kept running. */
+  startedAt?: string;
   /** The last alarms, newest first. */
   alerts?: { code: string; message: string; at: string }[];
   [key: string]: unknown;
@@ -242,7 +244,8 @@ export const outboxTxs = pgTable("outbox_txs", {
   id: int64().primaryKey().generatedAlwaysAsIdentity(),
   sender: address().notNull(),
   purpose: text().notNull().unique(),
-  toAddress: address().notNull(),
+  /** Null creates a contract. */
+  toAddress: address(),
   data: hash().notNull(),
   value: uint256().notNull().default(0n),
   status: text({ enum: ["queued", "sent", "confirmed", "failed"] }).notNull().default("queued"),
