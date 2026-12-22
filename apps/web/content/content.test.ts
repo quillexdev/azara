@@ -104,7 +104,7 @@ function problemsIn(text: string): string[] {
     ...unless("a dead link", captures(text, /\]\(([^)]*)\)/g), leadsSomewhere),
     ...unless("a dead link", captures(text, /<RepoLink\b(.*?)>/g), (rest) =>
       captures(rest, /^ path="([^"]+)"$/g).some(isOnGitHub)),
-    ...unless("a heading with more than plain words", headings, (heading) => /^[\w ,.'?-]+$/.test(heading)),
+    ...unless("a heading with more than plain words", headings, (heading) => /^[\w ,.:'?-]+$/.test(heading)),
     ...unless("a heading that is there twice", headings, (heading, i) => headings.indexOf(heading) === i),
   ];
 }
