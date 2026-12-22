@@ -70,7 +70,7 @@ const adding = (logs: { from: Address; to: Address; amount: Hex }[], block?: big
 });
 /** Transfers that change nothing, because every second one brings the tokens back. */
 const backAndForth = (pairs: number, from: Address, to: Address) =>
-  Array.from({ length: pairs }, () => [{ from, to, amount: "0x1" as Hex }, { from: to, to: from, amount: "0x1" as Hex }]).flat();
+  Array.from({ length: pairs }, () => [{ from, to, amount: "0x1" }, { from: to, to: from, amount: "0x1" }]).flat();
 
 const explorer = (topHolders: () => Promise<Holder[]>) => ({ topHolders, creationBlock: () => Promise.resolve(null) }) as unknown as Explorer;
 
