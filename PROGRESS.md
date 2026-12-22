@@ -85,6 +85,11 @@ Running cloud jobs: none. Stop the workbench when it is idle for more than an ho
   that variable, then `railway up` or `railway redeploy`, and read the log.
 - The wallets of rehearsal exist. Backups are in `.secrets/`, addresses in
   `.run/rehearsal.wallets.txt`.
+
+## Failed attempts
+
+- Railway refuses project tokens for the login of its CLI, so `ops` can't restart services
+  through Railway's API. It controls them through the database instead. See D-47.
 - `railway usage` gave no answer within 40 seconds. A background job with a longer
   limit returned the numbers.
 - The first RPC measurement sent bursts and was answered with status 429. Every
