@@ -31,6 +31,7 @@ async function refuseRules(world: ApiWorld, { evidence }: Notes): Promise<void> 
     ["JSON that doesn't say so", { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify(rules) }, 415, "BAD_REQUEST"],
     ["more than 64 KB", { method: "POST", headers: json, body: JSON.stringify({ ...rules, note: "a".repeat(66_000) }) }, 413, "BAD_REQUEST"],
     ["rules for another chain", postOf({ ...rules, chainId: "1" }), 422, "POLICY_INVALID"],
+    ["rules that pay holders next to nothing", postOf(holderRules(chain, chain.stranger.address, [], { minAmount: 0n })), 422, "POLICY_INVALID"],
     ["rules for a token that is none", postOf(holderRules(chain, chain.stranger.address, [])), 422, "TOKEN_NOT_ELIGIBLE", "NOT_ERC20"],
   ];
   for (const [what, init, status, code, reason] of refused) {
