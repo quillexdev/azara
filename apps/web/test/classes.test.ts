@@ -39,4 +39,4 @@ test("every class exists", async () => {
   );
   expect(files.length).toBeGreaterThan(40);
   expect(unknown).toEqual([]);
-});
+}, 60_000); // on a busy machine, loading Tailwind takes longer than one test usually may

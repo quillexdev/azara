@@ -34,7 +34,7 @@ const FERN = asset("BRACKENFERNLADYFERNHARTSTONGUEMAIDENHAIR", "Bracken and Fern
 const GIANT = asset("GIANTSEQUOIAREDWOODCYPRESSHEMLOCKJUNIPER", "A token without decimals", 0);
 
 /** A recipient that is a contract and rejects ETH. Only `claimTo` pays it. */
-export const REJECTING = address("ROSE holder 3");
+export const REJECTING = address("ROSE holder 9");
 /** A recipient that has never had any ETH, so it can't pay for gas. */
 export const PENNILESS = address("ROSE holder 4");
 
