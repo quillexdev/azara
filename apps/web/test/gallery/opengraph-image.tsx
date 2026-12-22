@@ -1,4 +1,5 @@
 // Only for checks on the workbench, see page.tsx: the image of an epoch with a long name.
+import { connection } from "next/server";
 import { branchOf, DRAWN_PAYOUTS } from "@/components/branch/branch.ts";
 import { api } from "@/lib/api.ts";
 import { amountText, countText, dayText } from "@/lib/format.ts";
@@ -9,6 +10,7 @@ export const size = OG_SIZE;
 export const contentType = "image/png";
 
 export default async function Image() {
+  await connection(); // a route without parameters would be drawn during the build, without an API
   const { items } = await api.distributors({ q: "fern", limit: 1 });
   const address = items[0]?.address;
   if (address === undefined) return drawOgImage({ title: "Nothing here" });
