@@ -9,7 +9,7 @@ import type { DistributorResponse } from "@azara/protocol/api";
 import { HOLD_CODES } from "@azara/protocol/errors";
 import type { HoldCode } from "@azara/protocol/errors";
 import { createRoute } from "@hono/zod-openapi";
-import { and, asc, eq, sum } from "drizzle-orm";
+import { and, asc, desc, eq, sql, sum } from "drizzle-orm";
 import { readAssets, recipientsOf, tokensIn } from "../assets.ts";
 import { CACHE } from "../caching.ts";
 import type { ApiContext, App } from "../context.ts";
@@ -23,6 +23,8 @@ import { createTotals } from "../totals.ts";
 
 /** The indexer reads on every few seconds, so it is always a few blocks behind. That is not worth a progress bar. */
 const ALMOST_THERE_BLOCKS = 5_000n;
+/** Anybody can create splitters for any distributor. The one of the issuer comes first, and then those that received the most. */
+const MOST_SPLITTERS = 20;
 
 const route = createRoute({
   method: "get", path: "/v1/distributors/{address}", tags: ["Distributors"], summary: "One distributor",
@@ -57,7 +59,12 @@ export function addDistributor(app: App, context: ApiContext): void {
     const [totals, [paid], own, policyOf] = await Promise.all([
       fromChain(totalsOf(address, row.asset)),
       db.select({ claimed: sum(epochs.claimed) }).from(epochs).where(eq(epochs.distributor, address)),
-      db.select().from(splitters).where(eq(splitters.distributor, address)).orderBy(asc(splitters.address)),
+      db
+        .select()
+        .from(splitters)
+        .where(eq(splitters.distributor, address))
+        .orderBy(desc(sql`${splitters.createdTx} = ${row.createdTx}`), desc(splitters.totalReceived), asc(splitters.address))
+        .limit(MOST_SPLITTERS),
       readPolicies(db, [policyHash, ...(pendingPolicy === null ? [] : [pendingPolicy.policyHash])]),
     ]);
     const policy = policyOf(policyHash);

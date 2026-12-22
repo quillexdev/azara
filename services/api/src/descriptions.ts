@@ -103,7 +103,7 @@ export const SCHEMA_TEXTS: Record<string, string> = {
   "Distributor.hold.epochId": "The epoch that was cancelled, if that is the reason.",
   "Distributor.indexing": "How much of the token's history has been read. Null once that is complete.",
   "Distributor.indexing.percent": "From 0 to 100.",
-  "Distributor.splitters": "Contracts that pass on a fixed share of what they receive to this distributor.",
+  "Distributor.splitters": "Contracts that pass on a fixed share of what they receive to this distributor. Anybody can create one for any distributor. The one that was created together with the distributor has the same createdTx and comes first. At most 20 are listed, those that have received the most.",
   "Distributor.splitters.beneficiary": "Who gets the rest.",
   "Distributor.splitters.shareBps": "The share for the distributor, in hundredths of a percent.",
   "Distributor.epochCount": "How many epochs were proposed so far.",

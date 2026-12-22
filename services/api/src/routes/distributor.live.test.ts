@@ -2,10 +2,10 @@ import { ISSUER } from "@azara/chain/testing/azara";
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
 import { tokenStream } from "@azara/db";
-import { chainCursors, epochJobs, policies, profiles, sourceChecks, tokens } from "@azara/db/schema";
+import { chainCursors, epochJobs, policies, profiles, sourceChecks, splitters, tokens } from "@azara/db/schema";
 import { canonicalizePolicy, hashPolicy, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
-import { distributorAbi } from "@azara/protocol/abi";
+import { distributorAbi, factoryAbi, splitterAbi } from "@azara/protocol/abi";
 import { distributorResponse } from "@azara/protocol/api";
 import type { DistributorResponse } from "@azara/protocol/api";
 import { HOLD_CODES } from "@azara/protocol/errors";
@@ -65,6 +65,24 @@ describe("a distributor", () => {
       createdAt: Number(timestamp), createdTx: receipt.transactionHash,
       asOfBlock: String(await chain.client.getBlockNumber()), asOfTime: Number(await chain.now()),
     });
+  });
+
+  it("names the splitter of its issuer first, however many strangers create", async () => {
+    const { address, receipt, splitter } = await world.open(policy, { fund: 0n, splitter: { beneficiary: chain.address(6), shareBps: 4_000 } });
+    const { azara } = world;
+    for (let share = 1; share <= 21; share++) await azara.call(9, azara.factory, factoryAbi, "createSplitter", [address, chain.address(9), share]);
+    await world.index();
+    const strangers = (await world.db.select().from(splitters).where(eq(splitters.distributor, address))).filter((row) => row.address !== splitter);
+    expect(strangers).toHaveLength(21);
+    const [busiest] = strangers;
+    if (busiest === undefined) throw new Error("there are splitters");
+    await chain.send(9, busiest.address, "0x", ETHER);
+    await azara.call(9, busiest.address, splitterAbi, "release");
+
+    const body = await read(address);
+    expect(body.splitters.slice(0, 2)).toMatchObject([{ address: splitter, createdTx: receipt.transactionHash }, { address: busiest.address, totalReceived: String(ETHER) }]);
+    expect(body.splitters).toHaveLength(20);
+    expect(body.splitters.filter(({ createdTx }) => createdTx === body.createdTx)).toHaveLength(1);
   });
 
   it("adds up what came in, what was claimed and what waits, as the contract sees it", async () => {
