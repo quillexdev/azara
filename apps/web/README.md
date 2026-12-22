@@ -51,16 +51,16 @@ For a site that is already deployed, call the tool underneath:
 
 | Scenario | The API answers with |
 |---|---|
-| `live` | Distributors, epochs and payouts in every state: held, cancelled, expired, long names, huge and tiny amounts |
-| `empty` | Contracts, but no distributor yet |
+| `live` | Distributors, epochs and payouts in every state: held, cancelled, expired, computed by strangers, long names, huge and tiny amounts |
+| `empty` | Contracts, but no distributor yet. A service is late, and the launch waits for mainnet funds |
 | `waiting` | No contracts yet |
 | `closed` | Production before its opening |
-| `mismatch` | Like `live`, but for another factory than the one of the site |
+| `mismatch` | Like `live`, but for another factory than the one of the site, and with services in trouble |
 | `down` | Nothing at all |
 
 `VISITOR` in `test/fixture-world.mjs` is the address with payouts in every state, and the account of the test wallet.
 `UNUSABLE_TOKENS` holds one address for every reason to refuse a token. A new endpoint needs an answer in
-`test/fixture-api.mjs`; its test compares every answer with the schemas.
+`test/fixture-api.mjs`. Its test compares every answer with the schemas, and names each state that no scenario shows.
 
 A build puts the gallery into `app/` for a moment and writes to `.next`. So on one checkout, run a build and the other
 checks one after the other.
@@ -105,7 +105,7 @@ checks one after the other.
 | Money | `Amount`, never a bare number. It shortens to six digits and shows all of them on focus |
 | An address | `AddressChip`. `isFull` where the address is the subject of the page |
 | Two hashes | `HashCompare` |
-| Rows | `DataTable`, a list on phones. `DiffTable` and `PolicyDiff` for before and after |
+| Rows | `DataTable`, a list on phones. Numbers and dates get `isNumber` and stay on one line. `DiffTable` and `PolicyDiff` for before and after |
 | Steps in time | `Timeline`, `Countdown` |
 | A state | `EpochStatus`, `PayoutStatusTag`, both made of `StatusTag` |
 | A form | `Field` with `Input`, `Textarea` or `Select`; `Checkbox`, `RadioGroup`, `StepWizard`. After a failed check call `focusFirstError(form)` |
@@ -121,6 +121,9 @@ checks one after the other.
   `explainError()` takes whatever `api`, the wallet or a contract threw.
 - Amounts stay `bigint` or the text that the API sends. Only `lib/format.ts` turns them into words, and it never shows
   `0` for a small amount.
+- **Strangers choose names, symbols, websites and the address of the data of their epochs.** A name or a symbol can be a
+  single word of 40 letters, so a text that contains one gets `wrap-anywhere`. `ExternalLink` leaves whatever isn't a
+  website as plain text.
 - Dates are in UTC and look the same on the server and in the browser. `useNow()` gives the time in the browser. It is
   null in the first render.
 

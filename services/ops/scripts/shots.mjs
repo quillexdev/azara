@@ -142,6 +142,14 @@ async function shoot(browser, { path, width, theme }) {
   }
 }
 
+/** A machine that runs out of memory may kill a tab. That says nothing about the page. */
+async function shootOnceMore(browser, job) {
+  return await shoot(browser, job).catch((error) => {
+    if (!String(error).includes("Target crashed")) throw error;
+    return shoot(browser, job);
+  });
+}
+
 const findingsOf = ({ status, overflow, consoleErrors, failedRequests, violations }) => [
   ...(status === null || status >= 400 ? [`the page answered ${status}`] : []),
   ...(overflow.length > 0 ? [`scrolls sideways because of ${overflow.join(", ")}`] : []),
@@ -159,7 +167,7 @@ const browser = await chromium.launch();
 try {
   await Promise.all(
     Array.from({ length: PAGES_AT_ONCE }, async () => {
-      for (let job = jobs.shift(); job !== undefined; job = jobs.shift()) report.push(await shoot(browser, job));
+      for (let job = jobs.shift(); job !== undefined; job = jobs.shift()) report.push(await shootOnceMore(browser, job));
     }),
   );
 } finally {

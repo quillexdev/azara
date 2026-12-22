@@ -120,7 +120,7 @@ export function layoutBranch(root: Hex, payouts: readonly BranchPayout[], recipi
 function measure(payouts: readonly BranchPayout[]): Map<number, Leaf> {
   const largest = payouts.reduce((most, { amount }) => (BigInt(amount) > most ? BigInt(amount) : most), 1n);
   const lengths = payouts.map(({ amount }) => Math.sqrt(Number((BigInt(amount) * 10n ** 12n) / largest) / 1e12));
-  const mean = Math.sqrt(lengths.reduce((sum, length) => sum + length ** 2, 0) / Math.max(1, lengths.length));
+  const mean = Math.sqrt(lengths.reduce((sum, length) => sum + length ** 2, 0) / Math.max(1, lengths.length)) || 1;
   return new Map(
     payouts.map(({ account, treeIndex }, index) => [treeIndex, { account, length: (lengths[index] ?? 0) / mean }]),
   );

@@ -147,6 +147,10 @@ test("two leaves from the same fork of the Merkle tree grow next to each other",
   }
 });
 
+test("payouts of nothing, which the engine never makes, still give a drawing", () => {
+  expect(JSON.stringify(layoutBranch(hash("zero"), payoutsOf("zero", [0n, 0n, 0n]), 3))).not.toMatch(/NaN|null,/);
+});
+
 test("a single payout is one large leaf, and none is no leaf at all", () => {
   const [leaf] = layoutBranch(hash("one"), payoutsOf("one", [1n]), 1).leaves;
   expect(leaf?.length).toBeGreaterThan(250);
