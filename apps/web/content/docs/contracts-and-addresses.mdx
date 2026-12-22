@@ -52,6 +52,8 @@ For example, this shows which epoch is the latest:
 | `EpochClosed` | The claim window is over. The event says how much nobody claimed |
 | `PolicyScheduled`, `PolicyApplied`, `PolicyScheduleCancelled` | New rules were announced, came into force, or were taken back |
 | `RolesScheduled`, `RolesApplied`, `RolesScheduleCancelled` | The same for new operators |
+| `OwnershipTransferStarted`, `OwnershipTransferred` | The issuer offered the distributor to a new owner, and the new owner accepted it |
+| `ForeignAssetRescued` | The issuer returned a token other than the payout asset |
 
 All functions, events and errors are in one file of the repository, <RepoLink path="/blob/main/packages/protocol/src/abi.ts">abi.ts</RepoLink>.
 
