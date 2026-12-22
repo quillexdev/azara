@@ -15,7 +15,7 @@ function start(change: Partial<ApiContext> = {}) {
   const app = createApp({
     config: {
       appEnv: "production", chainId: 46_630, factory: `0x${"f".repeat(40)}`, allowedPeriods: [3_600n], safeMode: { kind: "tag" },
-      explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 5,
+      explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 5, maxTransfers: 500_000, maxRecipients: 100_000,
       assets: [{ address: ZERO_ADDRESS, symbol: "ETH", name: "Ether", decimals: 18, maxPool: 10n ** 18n }],
     },
     db, client, strangers: client, explorer: null, log: log as unknown as Logger, commit: COMMIT, webOrigin: WEB_ORIGIN, hidden: [], peerSecret: null,

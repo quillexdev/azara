@@ -68,6 +68,8 @@ export const chainCursors = pgTable("chain_cursors", {
   nextBlock: int64().notNull(),
   /** Transfers before this block were replaced by the balances that they add up to. */
   summedUpTo: int64(),
+  /** The block of the first transfer of a token. */
+  firstTransfer: int64(),
   updatedAt: time().notNull().defaultNow(),
 });
 

@@ -17,7 +17,8 @@ import { withTreasury } from "../treasury.ts";
 export const ETHER = 10n ** 18n;
 export const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
-const log = createLogger("ops", "test", "0000000");
+/** Says nothing. */
+export const log = createLogger("ops", "test", "0000000");
 log.level = "silent";
 
 export const newAccount = () => privateKeyToAccount(generatePrivateKey());
@@ -46,7 +47,7 @@ export async function setUpTreasury(
   const minter = appEnv === "production" ? null : newAddress();
   const config: ChainConfig = {
     appEnv, chainId: 46_630, factory: plan[0].address, assets: [], allowedPeriods: [60n], safeMode: { kind: "age", seconds: 0n },
-    explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 1_000, ...options.config,
+    explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 1_000, maxTransfers: 500_000, maxRecipients: 100_000, ...options.config,
   };
   return {
     account, address, plan, operators, minter, config,

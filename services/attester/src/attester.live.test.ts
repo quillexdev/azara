@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { safeBlock } from "@azara/chain/blocks";
+import { BlockFinder, safeBlock } from "@azara/chain/blocks";
 import type { ChainConfig } from "@azara/chain/config";
 import { buildLedgerInput, findWindow } from "@azara/chain/snapshot";
 import { createKeeper } from "@azara/chain/transfers";
@@ -23,7 +23,7 @@ import type { Address, FixedPolicy, Hex, HoldersPolicy, LedgerInput, Policy } fr
 import { distributorAbi, EPOCH_STATUSES } from "@azara/protocol/abi";
 import { createLogger, createWatch } from "@azara/shared";
 import { asc, eq } from "drizzle-orm";
-import { parseAbi } from "viem";
+import { erc20Abi, parseAbi } from "viem";
 import type { PublicClient } from "viem";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { registerFactory } from "../../indexer/src/factory.ts";
@@ -33,7 +33,7 @@ import { createRound } from "../../publisher/src/round.ts";
 import { createSpace } from "../../publisher/src/space.ts";
 import { loadEngine } from "./engine.ts";
 import type { Engine } from "./engine.ts";
-import { forgetUnused, syncDistributors, syncTokens } from "./follow.ts";
+import { syncDistributors, syncTokens, tidyUp } from "./follow.ts";
 import type { FollowContext } from "./follow.ts";
 import { readPolicy } from "./review.ts";
 import { attestRound, readStates } from "./submit.ts";
@@ -60,11 +60,11 @@ afterAll(async () => {
   chain.stop();
 });
 
-type Options = { database?: TestDatabase; client?: PublicClient; assets?: Address[] };
+type Options = { database?: TestDatabase; client?: PublicClient; assets?: Address[]; maxTransfers?: number };
 
 /** The indexer, the publisher and the attester, each with the rights that it has in production. */
 async function start(azara: Azara, options: Options = {}) {
-  const { client = chain.reader, assets = [] } = options;
+  const { client = chain.reader, assets = [], maxTransfers = 500_000 } = options;
   const database = options.database ?? (await createTestDatabase(inject("postgresPort")));
   if (options.database === undefined) {
     opened.push(database);
@@ -72,14 +72,14 @@ async function start(azara: Azara, options: Options = {}) {
   }
   const config: ChainConfig = {
     appEnv: "rehearsal", chainId: 46_630, factory: azara.factory, allowedPeriods: [PERIOD], safeMode: { kind: "age", seconds: 0n },
-    explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 1_000,
+    explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 1_000, maxTransfers, maxRecipients: 100_000,
     assets: [ZERO_ADDRESS, ...assets].map((address) => ({ address, symbol: "X", name: "X", decimals: 18, maxPool: 2n * ETHER })),
   };
 
   const app = database.app.db;
   const appStore = createTransferStore(app);
   const publish = createRound({
-    db: app, client: chain.reader, config, log, windows: new Map(), publicApiUrl: "https://api.example", alert: () => undefined, space: createSpace(app, 100),
+    db: app, client: chain.reader, config, log, finder: new BlockFinder(chain.reader), publicApiUrl: "https://api.example", alert: () => undefined, space: createSpace(app, 100),
     outbox: new Outbox({ store: createOutboxStore(app), client: chain.reader, account: chain.account(PUBLISHER), maxFee: ETHER, receiptWaitMs: 500 }),
   }, { slotSeconds: 1n });
   const index = createTestIndexer({ db: app, client: chain.reader, config, log });
@@ -87,13 +87,15 @@ async function start(azara: Azara, options: Options = {}) {
   const { db } = database.attester;
   const store = createTransferStore(db);
   const alerts: string[] = [];
+  const finder = new BlockFinder(client);
+  const doubted = new Set<Address>();
   const context: Attester = {
-    db, client, store, config, engine, log, later: new Map(), alert: (code) => alerts.push(code),
+    db, client, finder, store, config, engine, log, later: new Map(), doubted, lastServed: "", alert: (code) => alerts.push(code),
     outbox: new Outbox({ store: createOutboxStore(db), client, account: chain.account(ATTESTER), maxFee: ETHER, receiptWaitMs: 500 }),
   };
   const follow: FollowContext = {
-    client, store, explorer: null, keepFrom: createKeeper(client), givenUp: new Map(), watch: createWatch(() => undefined, "TASK_FAILING"), log,
-    policyOf: (hash) => readPolicy(db, hash).catch(() => null),
+    db, client, config, store, explorer: null, keepFrom: createKeeper(finder), doubted, givenUp: new Map(), waiting: new Map(), round: 0, log,
+    watch: createWatch(() => undefined, "TASK_FAILING"), policyOf: (hash) => readPolicy(db, hash).catch(() => null),
   };
   /** Finds its distributors, and reads the transfers of their tokens. In the service, another loop does this. */
   const read = async () => {
@@ -104,7 +106,7 @@ async function start(azara: Azara, options: Options = {}) {
     return states;
   };
   return {
-    database, db, app, appStore, store, alerts, config, index, context, read,
+    database, db, app, appStore, store, alerts, config, index, context, follow, read,
     publish: async () => {
       await index();
       await publish(signal);
@@ -183,9 +185,10 @@ async function forge(azara: Azara, services: Services, distributor: Address, pol
   const pool = await chain.client.readContract({ ...read, functionName: "available" });
   const safe = await safeBlock(chain.reader, config.safeMode);
   const periodEnd = periodStart + ((safe.timestamp - periodStart) / PERIOD) * PERIOD;
-  const window = await findWindow(chain.reader, { start: periodStart, end: periodEnd }, safe);
+  const window = await findWindow(new BlockFinder(chain.reader), { start: periodStart, end: periodEnd }, safe);
   const honest = await buildLedgerInput({
     store: appStore, chainId: 46_630n, distributor, epochId, policy, policyHash: hashPolicy(policy), periodStart, periodEnd, window, pool,
+    maxTransfers: 500_000,
   });
   const input = forgery.input?.(honest) ?? honest;
   const bytes = writeLedger(input);
@@ -416,7 +419,7 @@ describe("a false proposal", () => {
     const periodStart = await nextStartOf(distributor);
     const period = { start: periodStart, end: periodStart + PERIOD };
     await chain.wait(10n * PERIOD);
-    const window = await findWindow(chain.reader, period, await safeBlock(chain.reader, services.config.safeMode));
+    const window = await findWindow(new BlockFinder(chain.reader), period, await safeBlock(chain.reader, services.config.safeMode));
     await forge(azara, services, distributor, policy, { input: (input) => ({ ...input, ...window, periodEnd: period.end }) });
     expect(await rejected(services, distributor, 3)).toEqual(["A5"]);
   });
@@ -499,7 +502,7 @@ describe("trouble of its own", () => {
     const distributor = await open(azara, services, fixed());
     await chain.wait(PERIOD);
     await services.publish();
-    await services.attest();
+    await expect(services.attest()).rejects.toThrow("the connection broke");
     expect(await statusOf(distributor)).toBe("Proposed");
     expect(await services.reviews(distributor)).toEqual([]);
   });
@@ -516,7 +519,7 @@ describe("trouble of its own", () => {
     expect(services.alerts).toEqual(["ATTESTER_REJECTED"]);
   });
 
-  it("with a history that begins too late leads to no verdict, and to an alarm before the epoch expires", async () => {
+  it("with a history that begins too late leads to no verdict", async () => {
     const azara = await deployAzara(chain);
     const services = await start(azara);
     const { distributor, token } = await withHolders(azara, services);
@@ -527,9 +530,50 @@ describe("trouble of its own", () => {
     expect(await statusOf(distributor)).toBe("Proposed");
     expect(await services.reviews(distributor)).toEqual([]);
     expect(services.alerts).toEqual([]);
-    await chain.wait(70);
+  });
+
+  it("with transfers that are not read yet costs no search for the proposal", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { distributor } = await withHolders(azara, services);
+    await services.publish();
+    const states = await readStates(services.context); // nobody knows the distributor yet
+    await syncDistributors({ db: services.db, client: chain.reader, explorer: null }, azara.factory, signal);
+    const search = vi.spyOn(services.context.finder, "firstAtOrAfter");
+    await attestRound(services.context, await readStates(services.context), signal);
+    expect(states).toEqual([]);
+    expect(search).not.toHaveBeenCalled();
+    expect(await services.reviews(distributor)).toEqual([]);
     await services.attest();
-    expect(services.alerts).toEqual(["NO_VERDICT"]);
+    expect(await statusOf(distributor)).toBe("Review");
+  });
+
+  it("in the middle of a round lets the next one go on behind it", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    for (let i = 0; i < 3; i++) await open(azara, services, fixed());
+    await chain.wait(PERIOD);
+    await services.publish();
+    const states = await services.read();
+    const addresses = states.map(({ address }) => address);
+    expect(addresses).toHaveLength(3);
+    // Time runs out while the first one is being served.
+    const outOfTime = new AbortController();
+    const pump = vi.spyOn(services.context.outbox, "pump").mockImplementationOnce(() => Promise.resolve(true)).mockImplementationOnce(() => {
+      outOfTime.abort(new Error("out of time"));
+      return Promise.resolve(false);
+    });
+    await expect(attestRound(services.context, states, outOfTime.signal)).rejects.toThrow("out of time");
+    expect(pump).toHaveBeenCalledTimes(2);
+    pump.mockRestore();
+    const order: unknown[] = [];
+    vi.spyOn(services.context.engine, "run").mockImplementation((bytes) => {
+      order.push(addresses.find((address) => new TextDecoder().decode(bytes).includes(address)));
+      return Promise.reject(new Error("busy"));
+    });
+    await attestRound(services.context, states, signal);
+    expect(order).toEqual([addresses[1], addresses[2]]); // the first one is decided already
+    vi.restoreAllMocks();
   });
 
   it("with one wrong answer is over at the second look, from data that is read anew", async () => {
@@ -621,16 +665,113 @@ describe("a confirmation that it did not make", () => {
   });
 });
 
-describe("transfers of a token that nobody names any more", () => {
-  it("are deleted after a week", async () => {
+describe("an epoch that covers less than every period that is over", () => {
+  /** A holder who trades in each of two periods. */
+  async function twoPeriods(azara: Azara, services: Services) {
+    const token = await azara.deployToken("StagingToken");
+    await azara.mint(token, chain.address(4), 1_000n);
+    await chain.wait(5);
+    const policy = holders(token);
+    const distributor = await open(azara, services, policy);
+    for (let i = 0; i < 2; i++) {
+      for (const holder of [5, 6]) await azara.transfer(4, token, chain.address(holder), 100n);
+      await chain.wait(PERIOD);
+    }
+    return { token, policy, distributor };
+  }
+
+  it("is confirmed when more would not fit into its ledger, now and long after the period", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara, { maxTransfers: 2 });
+    const { distributor } = await twoPeriods(azara, services);
+    await services.publish();
+    const { total } = await readEpoch(distributor);
+    expect(total).toBeLessThanOrEqual(ETHER / 2n);
+    expect(total).toBeGreaterThan(ETHER / 2n - 5n);
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Review");
+    await chain.wait(10n * PERIOD);
+    await services.publish();
+    await services.attest();
+    // The remaining period, together with ten quiet ones.
+    expect(await statusOf(distributor, 2n)).toBe("Review");
+    expect(await readEpoch(distributor, 2n)).toMatchObject({ periodEnd: (await readEpoch(distributor)).periodEnd + 11n * PERIOD });
+    expect(services.alerts).toEqual([]);
+  });
+
+  it("is rejected when more would fit, or when it pays more than its part", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara, { maxTransfers: 2 });
+    const cut = async (pool: (whole: bigint) => bigint) => {
+      const { distributor, policy } = await twoPeriods(azara, services);
+      await chain.wait(8n * PERIOD); // so that nobody can say the second period was not over yet
+      const periodStart = await nextStartOf(distributor);
+      const period = { start: periodStart, end: periodStart + PERIOD };
+      await services.index();
+      const window = await findWindow(new BlockFinder(chain.reader), period, await safeBlock(chain.reader, services.config.safeMode));
+      await forge(azara, services, distributor, policy, {
+        input: (input) => {
+          if (input.mode !== "holders-twab") throw new Error("not about holders");
+          const transfers = input.transfers.filter(({ block }) => block < window.endBlock);
+          return { ...input, ...window, periodEnd: period.end, transfers, pool: pool(input.pool) };
+        },
+      });
+      for (let i = 0; i < 3; i++) {
+        await services.attest();
+        await services.hurry();
+      }
+      const review = (await services.reviews(distributor)).at(-1);
+      return review?.checks.filter(({ passed }) => !passed).map(({ id }) => id);
+    };
+    expect(await cut((whole) => whole / 10n)).toEqual([]);
+    expect(await cut((whole) => whole)).toEqual(["A7"]);
+    expect(await cut((whole) => whole / 20n)).toEqual(["A8"]);
+    services.config.maxTransfers = 4;
+    expect(await cut((whole) => whole / 10n)).toEqual(["A5", "A8"]);
+  });
+});
+
+describe("the transfers of a token", () => {
+  it("are deleted a week after the last policy that named it, and not before", async () => {
     const azara = await deployAzara(chain);
     const services = await start(azara);
     const { token } = await withHolders(azara, services);
-    await services.attest();
-    await forgetUnused(services.db, services.store);
+    const states = await services.read();
+    const safe = await safeBlock(chain.reader, services.config.safeMode);
+    await tidyUp(services.follow, [], safe);
     expect(await services.store.count(token)).toBeGreaterThan(0);
     await services.db.update(chainCursors).set({ updatedAt: new Date(Date.now() - 8 * 86_400_000) });
-    await forgetUnused(services.db, services.store);
+    await tidyUp(services.follow, states, safe);
+    expect(await services.store.count(token)).toBeGreaterThan(0);
+    await tidyUp(services.follow, [], safe);
     expect(await services.store.count(token)).toBe(0);
+  });
+
+  it("are read from where the indexer found the first one, unless they turned out wrong", async () => {
+    const azara = await deployAzara(chain);
+    // An RPC like the one of mainnet, which soon forgets the state of a block.
+    const services = await start(azara, { client: { ...chain.reader, getCode: () => Promise.reject(new Error("missing trie node")) } });
+    const { distributor, token } = await withHolders(azara, services);
+    const startOf = async () => (await services.db.select().from(chainCursors).where(eq(chainCursors.stream, `token:${token}`)))[0]?.startBlock;
+    await services.read();
+    expect(await startOf()).toBeUndefined(); // the indexer has not looked yet
+    await services.publish();
+    await services.read();
+    const first = await startOf();
+    const [mint] = await chain.reader.getContractEvents({ address: token, abi: erc20Abi, eventName: "Transfer", fromBlock: 0n });
+    expect(first).toBe(mint?.blockNumber);
+
+    // The indexer leaves out the first mint, so nothing adds up. The second look asks nobody.
+    await services.store.forget(token);
+    await services.app.update(chainCursors).set({ firstTransfer: (first ?? 0n) + 1n }).where(eq(chainCursors.stream, `token:${token}`));
+    await services.attest();
+    expect(await startOf()).toBe((first ?? 0n) + 1n);
+    expect(await services.reviews(distributor)).toMatchObject([{ attempt: 1, verdict: "rechecking" }]);
+    await services.hurry();
+    await services.attest();
+    await services.attest();
+    expect(await startOf()).toBe(0n);
+    expect(await statusOf(distributor)).toBe("Review");
+    expect(services.alerts).toEqual([]);
   });
 });

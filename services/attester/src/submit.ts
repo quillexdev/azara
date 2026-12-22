@@ -1,7 +1,8 @@
 // One round of the attester: looks at every distributor that names it, and confirms or
 // cancels what was proposed. When something is missing or an RPC fails, it does nothing,
 // and the epoch goes stale, which costs nobody anything. See docs/06 section 6.
-import { blockTime } from "@azara/chain/blocks";
+import { safeBlock } from "@azara/chain/blocks";
+import type { BlockTime } from "@azara/chain/blocks";
 import { readDistributor } from "@azara/chain/distributor";
 import type { DistributorState, EpochOnChain } from "@azara/chain/distributor";
 import type { Outbox, OutboxStore } from "@azara/chain/tx";
@@ -10,6 +11,7 @@ import type { Tx } from "@azara/db";
 import { knownDistributors, reviews } from "@azara/db/schema";
 import type { ReviewCheck } from "@azara/db/schema";
 import { AzaraError } from "@azara/protocol";
+import type { Address } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
 import type { Logger, Service } from "@azara/shared";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -29,12 +31,17 @@ export type Attester = Reviewer & {
   alert: Service<unknown>["alert"];
   /** When to look again at confirmed epochs that this service has no record of, by name. */
   later: Map<string, number>;
+  /** Tokens to read again from the first block of the chain, wherever somebody says that they begin. */
+  doubted: Set<Address>;
+  /** The distributor that had its turn last. Empty before the first round. */
+  lastServed: string;
 };
 
 type ReviewRow = typeof reviews.$inferSelect;
-type Subject = { state: DistributorState; epoch: EpochOnChain };
+/** An epoch to look at, and the newest block that no longer changes. */
+type Subject = { state: DistributorState; epoch: EpochOnChain; safe: BlockTime };
 
-/** Returns the distributors that name this attester, as they are now. */
+/** Returns the distributors that name this attester, as they are now, sorted by address. */
 export async function readStates({ db, client, config, outbox, log }: Attester): Promise<DistributorState[]> {
   const known = await db
     .select({ address: knownDistributors.address })
@@ -55,13 +62,17 @@ export async function readStates({ db, client, config, outbox, log }: Attester):
 }
 
 export async function attestRound(context: Attester, states: readonly DistributorState[], signal: AbortSignal): Promise<void> {
-  const { outbox, log, alert } = context;
+  const { client, config, outbox, log } = context;
   if (!(await outbox.pump(signal))) return; // the next transaction would need a nonce after that one
-  for (const state of states) {
+  const safe = await safeBlock(client, config.safeMode);
+  // A round can run out of time, so the next one goes on behind the last distributor that had its turn.
+  const next = Math.max(states.findIndex(({ address }) => address > context.lastServed), 0);
+  for (const state of [...states.slice(next), ...states.slice(0, next)]) {
     signal.throwIfAborted();
+    context.lastServed = state.address;
     const epoch = state.last;
     if (epoch === null) continue;
-    const subject = { state, epoch };
+    const subject = { state, epoch, safe };
     try {
       if (epoch.status === "Proposed") await decide(context, subject, signal);
       else if (epoch.status === "Review" || epoch.status === "Open") await vouch(context, subject, signal);
@@ -69,13 +80,9 @@ export async function attestRound(context: Attester, states: readonly Distributo
       if (signal.aborted) throw error;
       const about = { distributor: state.address, epochId: epoch.id.toString() };
       const isWaiting = error instanceof NotYet || (error instanceof AzaraError && error.code === "BLOCK_NOT_FOUND");
+      // The publisher raises an alarm when this lasts too long, because it also sees when this service is down.
       if (isWaiting) log.info({ ...about, reason: error.message }, "no verdict yet");
       else log.warn({ err: error, ...about }, "could not check an epoch");
-      if (epoch.status !== "Proposed") continue;
-      const now = await blockTime(context.client, "latest").then(({ timestamp }) => timestamp, () => BigInt(Math.floor(Date.now() / 1_000)));
-      if ((now - epoch.proposedAt) * 2n > state.staleAfter) {
-        alert("NO_VERDICT", `epoch ${epoch.id} of ${state.address} expires soon, and could not be checked yet`, { ...about, reason: String(error) });
-      }
     }
   }
 }
@@ -127,8 +134,8 @@ async function carryOut(store: OutboxStore, { outbox }: Attester, { state, epoch
 
 /** Reaches a verdict about a proposal, or waits. */
 async function decide(context: Attester, subject: Subject, signal: AbortSignal): Promise<void> {
-  const { db, store, log, alert, outbox } = context;
-  const { state, epoch } = subject;
+  const { db, store, finder, doubted, log, alert, outbox } = context;
+  const { state, epoch, safe } = subject;
   const about = { distributor: state.address, epochId: epoch.id.toString() };
   const known = await readReview(context, subject);
   if (known !== null && known.verdict !== "rechecking") {
@@ -142,15 +149,19 @@ async function decide(context: Attester, subject: Subject, signal: AbortSignal):
     if (known.checkedAt.getTime() + Number(pause) * 1_000 > Date.now()) return;
     const policy = await readPolicy(db, epoch.policyHash);
     const isHistoryInDoubt = policy?.mode === "holders-twab" && known.checks.some(({ id, passed }) => !passed && ABOUT_TRANSFERS.includes(id));
+    finder.forget();
     // Other distributors wait while a token is read again, so only do that for a reason.
-    if (isHistoryInDoubt) await store.forget(policy.token);
+    if (isHistoryInDoubt) {
+      doubted.add(policy.token);
+      await store.forget(policy.token);
+    }
     await saveReview(db, context, subject, { attempt: 2, verdict: "rechecking", checks: known.checks });
     log.info(about, "checking an epoch again, from data that is read anew");
     if (isHistoryInDoubt) return; // the transfers have to be read first
   }
 
   const attempt = known === null ? 1 : 2;
-  const result = await review(context, state, epoch, { withMoney: true });
+  const result = await review(context, state, epoch, { withMoney: true, safe });
   const failed = result.checks.filter(({ passed }) => !passed);
   if (result.verdict === "passed") {
     log.info(about, "every check passed, confirming the epoch");
@@ -172,19 +183,19 @@ async function decide(context: Attester, subject: Subject, signal: AbortSignal):
  * checks pass, and the record is written again. Otherwise somebody else has our key.
  */
 async function vouch(context: Attester, subject: Subject, signal: AbortSignal): Promise<void> {
-  const { db, client, outbox, later, alert } = context;
-  const { state, epoch } = subject;
+  const { db, outbox, later, alert } = context;
+  const { state, epoch, safe } = subject;
   const name = `${state.address}:${epoch.id}`;
   if ((later.get(name) ?? 0) > Date.now()) return;
   const known = await readReview(context, subject);
   if (known?.verdict === "attested") return;
   later.set(name, Date.now() + 60_000); // in case something is still missing
-  const result = await review(context, state, epoch, { withMoney: false });
+  const result = await review(context, state, epoch, { withMoney: false, safe });
   if (result.verdict === "passed") {
     await saveReview(db, context, subject, { attempt: known?.attempt ?? 1, verdict: "attested", checks: result.checks });
     return;
   }
-  const attester = await attestedBy(client, state.address, epoch.id);
+  const attester = await attestedBy(context, state.address, epoch.id);
   later.set(name, Infinity);
   if (attester !== outbox.sender) return; // the attester before this one
   const failed = result.checks.filter(({ passed }) => !passed).map(({ id }) => id);

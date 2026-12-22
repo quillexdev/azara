@@ -6,20 +6,20 @@
 // the shared table, so without Azara's publisher it simply goes stale.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { safeBlock } from "@azara/chain/blocks";
+import { BlockFinder, safeBlock } from "@azara/chain/blocks";
 import { chainVariables, listMaxPools, optionalUrl, privateKey, readChainConfig, urlList, weiAmount } from "@azara/chain/config";
 import type { DistributorState } from "@azara/chain/distributor";
 import { Explorer } from "@azara/chain/explorer";
 import { createKeeper } from "@azara/chain/transfers";
 import { Outbox } from "@azara/chain/tx";
 import { createOutboxStore, createTransferStore } from "@azara/db";
-import type { Hex, Policy } from "@azara/protocol";
+import type { Address, Hex, Policy } from "@azara/protocol";
 import { connect, createWatch, noteTransactions, pause, repeat, startService, waitForFactory } from "@azara/shared";
 import { privateKeyToAccount } from "viem/accounts";
 import { z } from "zod";
 import { loadEngine, readVerdict, releaseSchema, WrongEngine } from "./engine.ts";
 import type { Engine } from "./engine.ts";
-import { forgetUnused, noteStart, syncDistributors, syncTokens } from "./follow.ts";
+import { noteStart, syncDistributors, syncTokens, tidyUp } from "./follow.ts";
 import type { FollowContext } from "./follow.ts";
 import { NotYet, readPolicy } from "./review.ts";
 import { attestRound, readStates } from "./submit.ts";
@@ -70,7 +70,9 @@ await startService({
       maxFee: env.MAX_TX_FEE_WEI,
       onEvent: noteTransactions({ log, alert }),
     });
-    const context: Attester = { db, client, store, config, engine, outbox, log, alert, later: new Map() };
+    const finder = new BlockFinder(client);
+    const doubted = new Set<Address>();
+    const context: Attester = { db, client, finder, store, config, engine, outbox, log, alert, later: new Map(), doubted, lastServed: "" };
     const policies = new Map<Hex, Policy>();
     const policyOf = async (hash: Hex): Promise<Policy | null> => {
       const policy = policies.get(hash) ?? (await readPolicy(db, hash).catch((error: unknown) => {
@@ -81,10 +83,12 @@ await startService({
       return policy;
     };
     const follow: FollowContext = {
-      client, store, explorer, keepFrom: createKeeper(client), policyOf, givenUp: new Map(), watch: createWatch(alert, "TASK_FAILING"), log,
+      db, client, config, store, explorer, policyOf, doubted, log, keepFrom: createKeeper(finder), watch: createWatch(alert, "TASK_FAILING"),
+      givenUp: new Map(), waiting: new Map(), round: 0,
     };
 
-    let states: DistributorState[] = [];
+    /** Null until they were read for the first time. */
+    let states: DistributorState[] | null = null;
     const everyMs = config.appEnv === "rehearsal" ? 2_000 : 15_000;
     const task = { signal, log, alert };
     await Promise.all([
@@ -95,9 +99,11 @@ await startService({
         await attestRound(context, states, round);
       }),
       repeat({ ...task, name: "tokens", everyMs, limitMs: 30 * MINUTE }, async (round) => {
-        await syncTokens(follow, states, await safeBlock(client, config.safeMode), round);
+        if (states !== null) await syncTokens(follow, states, await safeBlock(client, config.safeMode), round);
       }),
-      repeat({ ...task, name: "prune", everyMs: 60 * MINUTE, limitMs: 10 * MINUTE }, () => forgetUnused(db, store)),
+      repeat({ ...task, name: "prune", everyMs: 60 * MINUTE, limitMs: 10 * MINUTE }, async () => {
+        if (states !== null) await tidyUp(follow, states, await safeBlock(client, config.safeMode));
+      }),
     ]);
 
     /** Never works with another engine than the expected one. Stays alive, so that the alarm is seen. */

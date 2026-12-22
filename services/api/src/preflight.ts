@@ -9,7 +9,6 @@ import { creationBlock } from "@azara/chain/explorer";
 import type { Holder } from "@azara/chain/explorer";
 import { parseTransfer, readLogs, transferTopics } from "@azara/chain/logs";
 import { reconcile } from "@azara/chain/reconcile";
-import { MAX_TRANSFERS } from "@azara/chain/snapshot";
 import { ask } from "@azara/chain/strangers";
 import { cleanText, decodeNumber, readToken } from "@azara/chain/token";
 import { tokens } from "@azara/db/schema";
@@ -22,8 +21,6 @@ import type { ApiContext } from "./context.ts";
 import { createCache, createQueue, fromChain } from "./flow.ts";
 
 const DAY = 86_400n;
-/** docs/02 section 7: a token may use 60% of what one epoch can hold, so that it can grow. */
-const MOST_PER_PERIOD = (MAX_TRANSFERS * 6) / 10;
 /** A longer history would take minutes to read. */
 const LONGEST_HISTORY = 100_000;
 const LARGEST_HOLDERS = 20;
@@ -79,6 +76,8 @@ export type Preflight = {
 };
 
 export function createPreflight({ config, db, strangers: client, explorer, log }: ApiContext): Preflight {
+  /** docs/02 section 7: a token may use 60% of what one epoch can hold, so that it can grow. */
+  const mostPerPeriod = Math.floor((config.maxTransfers * 6) / 10);
   const inTurn = createQueue(LINE);
   const dayStarts = createCache<bigint>({ size: 1, keepMs: () => 5 * MINUTE_MS });
   const measured = createCache<Measured>({
@@ -119,14 +118,14 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
     const described = { ...nothing, totalSupply };
     const dayStart = await dayStarts("day", () => firstBlockAtOrAfter(client, at.timestamp - DAY, { within: 600n }));
     const activity = new Map<Address, number>();
-    const transfers24h = await visitTransfers(token, dayStart, at.number, MOST_PER_PERIOD, ({ from, to }) => {
+    const transfers24h = await visitTransfers(token, dayStart, at.number, mostPerPeriod, ({ from, to }) => {
       for (const account of [from, to]) activity.set(account, (activity.get(account) ?? 0) + 1);
     });
     if (transfers24h === null) return refuse(described, "CAPACITY");
     const mostActive = [...activity].sort(([, a], [, b]) => b - a).slice(0, MOST_ACTIVE).map(([account]) => account);
     const projections = config.allowedPeriods.map((period) => {
       const transfers = Number((BigInt(transfers24h) * period + DAY - 1n) / DAY);
-      return { periodSeconds: Number(period), transfers, fits: transfers <= MOST_PER_PERIOD };
+      return { periodSeconds: Number(period), transfers, fits: transfers <= mostPerPeriod };
     });
     const result = { ...described, transfers24h, projections, dayStart, mostActive };
     return projections.some(({ fits }) => fits) ? result : refuse(result, "CAPACITY");
@@ -198,7 +197,7 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
     const firstBlock = await creationBlock(client, token, explorer);
     if ((await visitTransfers(token, firstBlock, dayStart - 1n, mostBefore, apply)) === null) return "too long";
     const { number } = await blockTime(client, "latest");
-    if ((await visitTransfers(token, dayStart, number, MOST_PER_PERIOD, apply)) === null) return "too long";
+    if ((await visitTransfers(token, dayStart, number, mostPerPeriod, apply)) === null) return "too long";
     const { ok } = await reconcile(client, token, balances, `0x${randomBytes(32).toString("hex")}`, number);
     return ok ? balances : "contradictory";
   }

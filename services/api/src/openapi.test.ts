@@ -15,7 +15,7 @@ const client = rpc();
 const app = createApp({
   config: {
     appEnv: "production", chainId: 4_663, factory: `0x${"f".repeat(40)}`, allowedPeriods: [], safeMode: { kind: "tag" },
-    explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 5, assets: [],
+    explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 5, assets: [], maxTransfers: 500_000, maxRecipients: 100_000,
   },
   db: openDatabase({ url: "postgres://127.0.0.1:1/azara" }).db, client, strangers: client, explorer: null,
   log: { info: () => undefined } as unknown as Logger, commit: COMMIT, webOrigin: WEB_ORIGIN, hidden: [], peerSecret: null,

@@ -45,9 +45,10 @@ export const fixed = (change: Partial<FixedPolicy> = {}): FixedPolicy => ({
   shares: shares([1, 2, 3, 4, 5]), periodSeconds: String(PERIOD), minPool: "1000", minAmount: "0", ...change,
 });
 
+/** With the lowest minimum payout that the API accepts for the limit of two ether. */
 export const holders = (token: Address, change: Partial<HoldersPolicy> = {}): HoldersPolicy => ({
   version: "azara-policy-1", chainId: "46630", asset: ZERO_ADDRESS, mode: "holders-twab", token, exclude: [],
-  periodSeconds: String(PERIOD), minPool: "1000", minAmount: "0", ...change,
+  periodSeconds: String(PERIOD), minPool: "1000", minAmount: "1000000000000", ...change,
 });
 
 /** Shares for the addresses 0x…01, 0x…02 and so on. */
@@ -65,6 +66,7 @@ export async function createWorld(chain: TestChain, change: Partial<Omit<ApiCont
   const config: ChainConfig = {
     appEnv: "rehearsal", chainId: 46_630, factory: azara.factory, allowedPeriods: [60n, PERIOD],
     safeMode: { kind: "age", seconds: 0n }, explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 1_000,
+    maxTransfers: 500_000, maxRecipients: 100_000,
     assets: [
       { address: ZERO_ADDRESS, symbol: "ETH", name: "Ether", decimals: 18, maxPool: 2n * ETHER },
       { address: usd, symbol: "StagingUSD", name: "Staging USD", decimals: 6, maxPool: 5_000_000_000n },

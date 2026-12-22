@@ -1,4 +1,5 @@
 // Computes the payouts when a period ends, and proposes them. See docs/06 section 5.
+import { BlockFinder } from "@azara/chain/blocks";
 import { chainVariables, listMaxPools, privateKey, readChainConfig, urlList, weiAmount } from "@azara/chain/config";
 import { Outbox } from "@azara/chain/tx";
 import { createOutboxStore } from "@azara/db";
@@ -47,7 +48,8 @@ await startService({
     if (named.toLowerCase() !== outbox.sender) log.warn({ named, own: outbox.sender }, "the factory names another publisher for new distributors");
 
     const context: Publisher = {
-      db, client, config, outbox, publicApiUrl: env.PUBLIC_API_URL, log, alert, space: createSpace(db, env.DATABASE_MAX_GB), windows: new Map(),
+      db, client, config, outbox, publicApiUrl: env.PUBLIC_API_URL, log, alert, space: createSpace(db, env.DATABASE_MAX_GB),
+      finder: new BlockFinder(client),
     };
     const isRehearsal = config.appEnv === "rehearsal";
     const work = createRound(context, { slotSeconds: isRehearsal ? 30n : 3_600n });

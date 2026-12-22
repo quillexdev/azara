@@ -93,7 +93,7 @@ async function syncRange(
 
   const gone = stored.filter((event) => event.blockNumber <= upTo && !foundIds.has(idOf(event)));
   await confirmReorg(client, gone);
-  const fresh = await addTimes(client, added.filter(({ blockNumber }) => blockNumber <= upTo));
+  const fresh = await addTimes(context, added.filter(({ blockNumber }) => blockNumber <= upTo));
 
   let isComplete = true;
   await db.transaction(async (tx) => {
@@ -212,9 +212,10 @@ async function confirmReorg(client: PublicClient, gone: readonly ChainEvent[]): 
   }
 }
 
-async function addTimes(client: PublicClient, events: readonly FoundEvent[]): Promise<ChainEvent[]> {
+async function addTimes({ client, signal }: SyncContext, events: readonly FoundEvent[]): Promise<ChainEvent[]> {
   const times = new Map<bigint, bigint>();
   for (const { blockNumber } of events) {
+    signal.throwIfAborted(); // a full step takes minutes
     if (!times.has(blockNumber)) times.set(blockNumber, (await blockTime(client, blockNumber)).timestamp);
   }
   return events.map((event) => ({ ...event, blockTime: times.get(event.blockNumber) ?? 0n }));

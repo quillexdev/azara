@@ -1,13 +1,12 @@
 // One round of the publisher: looks at every distributor it serves, and proposes the epochs
 // that are due. Whatever a round leaves behind, the next one goes on from there.
 import { blockTime, safeBlock } from "@azara/chain/blocks";
-import type { BlockTime } from "@azara/chain/blocks";
+import type { BlockFinder, BlockTime } from "@azara/chain/blocks";
 import { isFullPool, maxPoolOf } from "@azara/chain/config";
 import type { ChainConfig } from "@azara/chain/config";
 import { policyHashFor, readDistributor } from "@azara/chain/distributor";
 import type { DistributorState } from "@azara/chain/distributor";
-import { findWindow } from "@azara/chain/snapshot";
-import type { BlockWindow } from "@azara/chain/snapshot";
+import { findSpan, partOf } from "@azara/chain/snapshot";
 import type { Outbox, OutboxTx } from "@azara/chain/tx";
 import { chunk, createOutboxStore, createTransferStore } from "@azara/db";
 import type { Db } from "@azara/db";
@@ -35,6 +34,8 @@ const MINUTE = 60_000;
 const READ_TOGETHER = 40;
 /** A proposal that waited longer than this may pay out too little by now. The attester excuses twice as long. */
 const FRESH_FOR_MS = 5 * MINUTE;
+/** After so long without an answer from the attester, or half of the time that it has, somebody should look. */
+const SILENCE_SECONDS = 7_200n;
 
 export type Publisher = {
   db: Db;
@@ -45,8 +46,7 @@ export type Publisher = {
   log: Logger;
   alert: Service<unknown>["alert"];
   space: Space;
-  /** Blocks of periods that were already looked up. Losing them costs a few requests. */
-  windows: Map<string, BlockWindow>;
+  finder: BlockFinder;
 };
 
 export const cancelPurpose = (distributor: Address, epochId: bigint) => `cancel:${distributor}:${epochId}`;
@@ -100,6 +100,7 @@ export async function publishRound(context: Publisher, signal: AbortSignal): Pro
       const distributor = part[i]?.address;
       try {
         if (read.status === "rejected") throw read.reason;
+        noteSilence(context, read.value, latest.timestamp);
         await serve(context, read.value, safe, signal);
       } catch (error) {
         if (signal.aborted) throw error;
@@ -108,6 +109,15 @@ export async function publishRound(context: Publisher, signal: AbortSignal): Pro
     }
   }
   return served.length;
+}
+
+/** Raises an alarm about a proposal that nobody answers. The attester itself can't do that when it is down. */
+function noteSilence({ alert }: Publisher, { address, last, staleAfter }: DistributorState, now: bigint): void {
+  if (last?.status !== "Proposed") return;
+  const patience = staleAfter / 2n < SILENCE_SECONDS ? staleAfter / 2n : SILENCE_SECONDS;
+  if (now - last.proposedAt <= patience) return;
+  const message = `the attester has not answered epoch ${last.id} of ${address}, which expires ${staleAfter} seconds after its proposal`;
+  alert("NO_VERDICT", message, { distributor: address, epochId: last.id.toString() });
 }
 
 /** Does the next thing for one distributor, if there is one. */
@@ -149,7 +159,7 @@ async function serve(context: Publisher, state: DistributorState, safe: BlockTim
     case "read again": {
       log.warn({ distributor: state.address, epochId }, "the attester rejected an epoch, reading its transfers again");
       const policy = await readPolicy(db, state.last?.policyHash ?? state.policyHash);
-      context.windows.clear();
+      context.finder.forget();
       if (policy?.mode === "holders-twab") await createTransferStore(db).forget(policy.token);
       await saveJob(db, key, { state: "building", epochId });
       return;
@@ -159,15 +169,16 @@ async function serve(context: Publisher, state: DistributorState, safe: BlockTim
       return;
     case "build":
       if (job !== null && job.nextRunAt.getTime() > Date.now()) return;
-      await buildAndPropose(context, { key, job, order: next.order, epochId, safe }, signal);
+      await buildAndPropose(context, { key, job, order: next.order, over: next.over, epochId, safe }, signal);
   }
 }
 
-type Build = { key: JobKey; job: JobRow | null; order: EpochOrder; epochId: number | null; safe: BlockTime };
+type Build = { key: JobKey; job: JobRow | null; order: EpochOrder; over: bigint; epochId: number | null; safe: BlockTime };
 
 async function buildAndPropose(context: Publisher, build: Build, signal: AbortSignal): Promise<void> {
-  const { db, client, config, outbox, log } = context;
-  const { key, job, epochId, safe } = build;
+  const { db, client, config, outbox, finder, log } = context;
+  const { chainId, maxTransfers, maxRecipients } = config;
+  const { key, job, over, epochId, safe } = build;
   const { distributor, periodStart, periodEnd, policy } = build.order;
   // A held job keeps saying so until another attempt has worked.
   const isHeld = job?.state === "held" && (job.lastErrorCode === "CAPACITY_EXCEEDED" || job.lastErrorCode === "RECONCILIATION_FAILED");
@@ -177,19 +188,20 @@ async function buildAndPropose(context: Publisher, build: Build, signal: AbortSi
       ...(job?.state === "building" ? { attempt: job.attempt, lastErrorCode: job.lastErrorCode, lastError: job.lastError } : {}),
     });
   }
+  const store = createTransferStore(db);
+  let covered = over;
   try {
     if (policy.mode === "holders-twab") {
       const [token] = await db.select({ status: tokens.status }).from(tokens).where(eq(tokens.address, policy.token));
       if (token?.status === "over_capacity") throw new AzaraError("CAPACITY_EXCEEDED", `${policy.token} has too many holders to follow`);
     }
-    const name = `${distributor}:${periodStart}:${periodEnd}`;
-    const window = context.windows.get(name) ?? (await findWindow(client, { start: periodStart, end: periodEnd }, safe));
-    if (context.windows.size > 1_000) context.windows.clear();
-    context.windows.set(name, window);
+    const span = await findSpan({ store, finder, maxTransfers }, { policy, periodStart, over }, safe);
+    ({ covered } = span);
     // Others may have been served since this round began, so look at the money once more.
     const available = await client.readContract({ abi: distributorAbi, address: distributor, functionName: "available" });
-    const order = { ...build.order, pool: poolOf(available, maxPoolOf(config, policy.asset)) };
-    const built = await buildEpoch({ client, store: createTransferStore(db), chainId: config.chainId }, order, window);
+    const pool = partOf(poolOf(available, maxPoolOf(config, policy.asset)), span, BigInt(policy.minPool));
+    const order = { ...build.order, periodEnd: span.periodEnd, pool };
+    const built = await buildEpoch({ client, store, chainId, maxTransfers, maxRecipients }, order, span.window);
     await context.space.require(built.result.payouts.length);
     if (policy.mode === "holders-twab") {
       // It adds up again, so an earlier failure was not the fault of the token.
@@ -198,10 +210,15 @@ async function buildAndPropose(context: Publisher, build: Build, signal: AbortSi
     await propose(context, build, order, built);
   } catch (error) {
     if (signal.aborted) throw error;
-    await noteProblem(context, build, error);
+    const isNobodyPaid = error instanceof AzaraError && error.code === "NO_RECIPIENTS";
+    // More time would not help, because the epoch can't grow.
+    const problem = isNobodyPaid && covered < over
+      ? new AzaraError("CAPACITY_EXCEEDED", `only ${covered} of ${over} periods fit into one epoch, and their part of the funds is too small to pay anybody`)
+      : error;
+    await noteProblem(context, build, problem);
     return;
   }
-  log.info({ distributor, epochId: build.order.epochId.toString() }, "computed an epoch");
+  log.info({ distributor, epochId: build.order.epochId.toString(), covered: covered.toString(), over: over.toString() }, "computed an epoch");
   await outbox.pump(signal);
 }
 

@@ -1,5 +1,5 @@
 import { gunzipSync } from "node:zlib";
-import { blockTime, firstBlockAtOrAfter } from "@azara/chain/blocks";
+import { BlockFinder, blockTime, firstBlockAtOrAfter } from "@azara/chain/blocks";
 import type { ChainConfig } from "@azara/chain/config";
 import { ATTESTER, DEPLOYER, deployAzara, ISSUER, PUBLISHER } from "@azara/chain/testing/azara";
 import type { Azara, NewDistributor } from "@azara/chain/testing/azara";
@@ -48,13 +48,15 @@ afterAll(async () => {
 function configFor(factory: Address, assets: Address[] = []): ChainConfig {
   return {
     appEnv: "rehearsal", chainId: 46_630, factory, allowedPeriods: [PERIOD], safeMode: { kind: "age", seconds: 0n },
-    explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 1_000,
+    explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 1_000, maxTransfers: 500_000, maxRecipients: 100_000,
     assets: [ZERO_ADDRESS, ...assets].map((address) => ({ address, symbol: "X", name: "X", decimals: 18, maxPool: 2n * ETHER })),
   };
 }
 
+type Options = { db?: Db; client?: PublicClient; assets?: Address[]; slotSeconds?: bigint; gigabytes?: number; maxTransfers?: number; maxRecipients?: number };
+
 /** A database with the indexer and the publisher at work, as after a fresh start. */
-async function start(azara: Azara, options: { db?: Db; client?: PublicClient; assets?: Address[]; slotSeconds?: bigint; gigabytes?: number } = {}) {
+async function start(azara: Azara, options: Options = {}) {
   const client = options.client ?? chain.reader;
   let { db } = options;
   if (db === undefined) {
@@ -63,12 +65,13 @@ async function start(azara: Azara, options: { db?: Db; client?: PublicClient; as
     ({ db } = database.app);
     await registerFactory({ db, client: chain.reader, explorer: null }, 46_630, azara.factory);
   }
-  const config = configFor(azara.factory, options.assets);
+  const { maxTransfers = 500_000, maxRecipients = 100_000 } = options;
+  const config = { ...configFor(azara.factory, options.assets), maxTransfers, maxRecipients };
   const alerts: string[] = [];
   const store = createTransferStore(db);
   const outbox = new Outbox({ store: createOutboxStore(db), client, account: chain.account(PUBLISHER), maxFee: ETHER, receiptWaitMs: 500 });
   const context: Publisher = {
-    db, client, config, outbox, log, windows: new Map(), publicApiUrl: "https://api.example", space: createSpace(db, options.gigabytes ?? 100),
+    db, client, config, outbox, log, finder: new BlockFinder(client), publicApiUrl: "https://api.example", space: createSpace(db, options.gigabytes ?? 100),
     alert: (code) => alerts.push(code),
   };
   const publish = createRound(context, { slotSeconds: options.slotSeconds ?? 1n });
@@ -195,6 +198,76 @@ describe("an epoch", () => {
     expect(await epochs(address)).toMatchObject([{ periodStart: startAt, periodEnd: startAt + 2n * PERIOD, pool: (3n * ETHER) / 2n }]);
   });
 
+  it("covers only as many periods as fit into its ledger, and pays only their part", async () => {
+    const azara = await deployAzara(chain);
+    const { db, round, epochs, jobs, alerts } = await start(azara, { maxTransfers: 4 });
+    const token = await azara.deployToken("StagingToken");
+    await azara.mint(token, chain.address(4), 1_000n);
+    await chain.wait(5);
+    const startAt = await chain.now();
+    const { address } = await open(azara, db, holders(token), { startAt, claimWindow: 100n * PERIOD });
+    /** So many transfers in the period that has just begun. */
+    const trade = async (count: number) => {
+      for (let i = 0; i < count; i++) await azara.transfer(4, token, chain.address(5 + (i % 2)), 100n);
+      await chain.wait(PERIOD);
+    };
+    await trade(2);
+    await trade(2);
+    await trade(3);
+    await round();
+    // Two of three periods, because the third one would make seven transfers.
+    expect(await epochs(address)).toMatchObject([{ periodStart: startAt, periodEnd: startAt + 2n * PERIOD, pool: (2n * ETHER) / 3n }]);
+    expect(await jobs(address)).toMatchObject([{ state: "built", periodEnd: startAt + 2n * PERIOD }]);
+    await azara.attest(address, 1n, await readEpoch(address, 1n));
+    await chain.wait(20);
+    await round();
+    const [first, second] = await epochs(address);
+    expect(second).toMatchObject({ status: "proposed", periodStart: startAt + 2n * PERIOD, periodEnd: startAt + 3n * PERIOD, pool: ETHER - (first?.total ?? 0n) });
+    expect(alerts).toEqual([]);
+  });
+
+  it("waits when one period alone has too much for a ledger, until an operator raises the limit", async () => {
+    const azara = await deployAzara(chain);
+    const first = await start(azara, { maxTransfers: 2, maxRecipients: 1 });
+    const token = await azara.deployToken("StagingToken");
+    await azara.mint(token, chain.address(4), 1_000n);
+    await chain.wait(5);
+    const { address } = await open(azara, first.db, holders(token));
+    for (const holder of [5, 6, 7]) await azara.transfer(4, token, chain.address(holder), 100n);
+    await chain.wait(PERIOD);
+    await first.round();
+    expect(await first.jobs(address)).toMatchObject([{ state: "held", lastErrorCode: "CAPACITY_EXCEEDED", lastError: expect.stringContaining("one period has more than 2 transfers") as string }]);
+    const second = await start(azara, { db: first.db, maxTransfers: 3, maxRecipients: 3 });
+    await hurry(first.db);
+    await second.round();
+    expect(await second.jobs(address)).toMatchObject([{ state: "held", lastErrorCode: "CAPACITY_EXCEEDED", lastError: "4 accounts would be paid, the limit is 3" }]);
+    const third = await start(azara, { db: first.db, maxTransfers: 3, maxRecipients: 4 });
+    await hurry(first.db);
+    await third.round();
+    expect(await third.epochs(address)).toMatchObject([{ status: "proposed", recipients: 4n }]);
+    expect([first, second, third].map(({ alerts }) => alerts)).toEqual([["EPOCH_HELD"], ["EPOCH_HELD"], []]);
+  });
+
+  it("says so when the part of the funds would pay nobody", async () => {
+    const azara = await deployAzara(chain);
+    const { db, round, epochs, jobs, alerts } = await start(azara, { maxTransfers: 2 });
+    const token = await azara.deployToken("StagingToken");
+    await azara.mint(token, chain.address(4), 1_000n);
+    await chain.wait(5);
+    const { address } = await open(azara, db, holders(token, { minAmount: String((6n * ETHER) / 10n) }));
+    for (let i = 0; i < 2; i++) {
+      for (const holder of [5, 6]) await azara.transfer(4, token, chain.address(holder), 1n);
+      await chain.wait(PERIOD);
+    }
+    await round();
+    expect(await jobs(address)).toMatchObject([{ state: "held", lastErrorCode: "CAPACITY_EXCEEDED", lastError: expect.stringContaining("only 1 of 2 periods") as string }]);
+    expect(alerts).toEqual(["EPOCH_HELD"]);
+    await chain.send(7, address, "0x", ETHER);
+    await hurry(db);
+    await round();
+    expect(await epochs(address)).toMatchObject([{ status: "proposed", pool: ETHER, recipients: 1n }]);
+  });
+
   it("pays at most the limit, and the rest later", async () => {
     const azara = await deployAzara(chain);
     const { db, round, epochs } = await start(azara);
@@ -287,13 +360,19 @@ describe("a cancelled epoch", () => {
     expect(new Set(alerts)).toEqual(new Set(["EPOCH_HELD"]));
   });
 
-  it("is proposed again when the attester never answered", async () => {
+  it("is proposed again when the attester never answered, after an alarm", async () => {
     const azara = await deployAzara(chain);
-    const { db, round, epochs } = await start(azara);
+    const { db, round, epochs, alerts } = await start(azara);
     const { address } = await open(azara, db, fixed());
     await chain.wait(PERIOD);
     await round();
-    await chain.wait(125);
+    await chain.wait(40);
+    await round();
+    expect(alerts).toEqual([]);
+    await chain.wait(30); // more than half of the 120 seconds that the attester has
+    await round();
+    expect(new Set(alerts)).toEqual(new Set(["NO_VERDICT"]));
+    await chain.wait(55);
     await round();
     expect(await epochs(address)).toMatchObject([{ status: "cancelled", cancelledAs: "publisher" }]);
     await round();

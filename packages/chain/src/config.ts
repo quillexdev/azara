@@ -26,6 +26,9 @@ export type ChainConfig = {
   explorerUrl: string | null;
   explorerApiUrl: string | null;
   requestsPerSecond: number;
+  /** The most transfers and the most recipients in one epoch. */
+  maxTransfers: number;
+  maxRecipients: number;
 };
 
 const CHAIN_IDS = { rehearsal: 46630, staging: 46630, production: 4663 } as const;
@@ -83,6 +86,13 @@ export const chainVariables = {
   EXPLORER_URL: optionalUrl,
   EXPLORER_API_URL: optionalUrl,
   RPC_REQUESTS_PER_SECOND: z.coerce.number().positive().default(5),
+  /**
+   * The most transfers and recipients in one epoch, from docs/02 section 7. An epoch with more
+   * waits until an operator raises the limit, in every service at once. Never lower them again,
+   * because an older epoch could not be computed any more.
+   */
+  MAX_EPOCH_TRANSFERS: z.coerce.number().int().positive().default(500_000),
+  MAX_EPOCH_RECIPIENTS: z.coerce.number().int().positive().default(100_000),
 };
 
 function parseAssets(chainId: number, list: string, limits: string): Asset[] {
@@ -121,17 +131,25 @@ export function readChainConfig(variables: z.infer<z.ZodObject<typeof chainVaria
     explorerUrl: variables.EXPLORER_URL,
     explorerApiUrl: variables.EXPLORER_API_URL,
     requestsPerSecond: variables.RPC_REQUESTS_PER_SECOND,
+    maxTransfers: variables.MAX_EPOCH_TRANSFERS,
+    maxRecipients: variables.MAX_EPOCH_RECIPIENTS,
   };
 }
 
 /** The value limit from docs/13 section 5. Assets without a limit are not paid out at all. */
-export function maxPoolOf(config: ChainConfig, asset: Address): bigint {
+export function maxPoolOf(config: Pick<ChainConfig, "assets">, asset: Address): bigint {
   return config.assets.find(({ address }) => address === asset)?.maxPool ?? 0n;
 }
 
 /** Whether an epoch pays out what was there. Half a percent may be missing, for what arrived in the last moment. */
 export function isFullPool(pool: bigint, free: bigint, maxPool: bigint): boolean {
   return pool * 1_000n >= (free < maxPool ? free : maxPool) * 995n;
+}
+
+/** An amount in millionths of what one epoch may pay out, so that amounts of different assets can be compared. */
+export function weighAmount(config: Pick<ChainConfig, "assets">, asset: Address, amount: bigint): bigint {
+  const maxPool = maxPoolOf(config, asset);
+  return maxPool === 0n ? 0n : (amount * 1_000_000n) / maxPool;
 }
 
 /** Every limit by symbol, in the smallest unit. Both operators report theirs, so that anybody can compare them. */

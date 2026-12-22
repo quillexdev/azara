@@ -16,6 +16,13 @@ drop index fundings_distributor_block_number_log_index_idx;
 alter table chain_cursors add column summed_up_to bigint;
 alter table attester.chain_cursors add column summed_up_to bigint;
 
+-- Where the first transfer of a token is. The attester may start there, instead of reading the
+-- whole chain through an RPC that would need hours for that. A wrong block costs it time, but it
+-- can't mislead it: without the first transfers, no balances add up to the total supply.
+alter table chain_cursors add column first_transfer bigint;
+alter table attester.chain_cursors add column first_transfer bigint;
+grant select on public.chain_cursors to azara_attester;
+
 -- A token can report any amounts, so what they add up to has no limit.
 alter table balance_checkpoints alter column balance type numeric;
 alter table attester.balance_checkpoints alter column balance type numeric;

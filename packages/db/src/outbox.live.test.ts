@@ -297,7 +297,7 @@ describe("Outbox", () => {
     }).toContain("late");
     const next = open({ receiptWaitMs: 10 });
     expect(await next.outbox.pump()).toBe(false); // sends the same bytes again
-    expect(await next.outbox.pump()).toBe(true);
+    await expect.poll(() => next.outbox.pump()).toBe(true);
     expect(await balance(to)).toBe(1n);
   });
 

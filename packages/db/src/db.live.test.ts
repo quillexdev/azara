@@ -1,8 +1,8 @@
 import type { Address, Transfer } from "@azara/protocol";
 import { balancesAt } from "@azara/chain/balances";
 import type { TransferStore } from "@azara/chain/balances";
-import { makeRoom } from "@azara/chain/transfers";
-import { getTableColumns, is, sql } from "drizzle-orm";
+import { makeRoom, shareRoom } from "@azara/chain/transfers";
+import { eq, getTableColumns, is, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { openDatabase, schemaVersion } from "./client.ts";
@@ -76,9 +76,11 @@ describe("roles", () => {
     await refuses(db.execute(sql`delete from public.policies`));
   });
 
-  it("let the attester read ledgers and policies", async () => {
+  it("let the attester read ledgers, policies, and where the transfers of a token begin", async () => {
     await database.attester.db.select().from(schema.ledgers);
     await database.attester.db.select().from(schema.policies);
+    await database.attester.db.execute(sql`select first_transfer from public.chain_cursors`);
+    await refuses(database.attester.db.execute(sql`update public.chain_cursors set first_transfer = 1`));
   });
 
   it("keep the other services from changing the attester's data", async () => {
@@ -210,7 +212,6 @@ describe("transfer store", () => {
 
   it("keeps what is needed, and only the newest transfers of a token that takes too much space", async () => {
     const store = createTransferStore(database.app.db);
-    const OTHER: Address = `0x${"0c".repeat(20)}`;
     const stored = () => store.read((view) => view.stored(TOKEN));
     const limits = { worthIt: 100, perToken: 1_000, keptPerToken: 700, inTotal: 1_500, accounts: 5_000 };
     await store.start(TOKEN, 0n);
@@ -231,18 +232,49 @@ describe("transfer store", () => {
     expect(await stored()).toEqual({ from: 101n, next: 201n });
     expect((await at(store, 201n)).size).toBe(1_400);
 
-    // All tokens together have too many. The largest one gives up half of its own.
-    await store.start(OTHER, 0n);
-    await store.append(OTHER, mints(690), 201n);
-    await makeRoomFrom(21n);
-    expect(await store.count(TOKEN)).toBe(700);
-    await makeRoomFrom(21n, { inTotal: 1_300 });
-    expect(await store.count(TOKEN)).toBe(350);
-    await makeRoomFrom(21n, { inTotal: 1_000 }); // now the other one is the largest
-    expect(await store.count(TOKEN)).toBe(350);
+    expect(await store.sizes()).toEqual([{ token: TOKEN, transfers: 700, accounts: 700 }]);
+    await expect(makeRoomFrom(190n, { accounts: 1_322 })).rejects.toMatchObject({ code: "CAPACITY_EXCEEDED", token: TOKEN }); // 189 blocks with 7
+    await store.forget(TOKEN);
+  });
 
-    await expect(makeRoomFrom(190n, { accounts: 1_322 })).rejects.toMatchObject({ code: "CAPACITY_EXCEEDED" }); // 189 blocks with 7
-    await Promise.all([store.forget(TOKEN), store.forget(OTHER)]);
+  it("takes space from the token with the least money behind it", async () => {
+    const store = createTransferStore(database.app.db);
+    const [BUSY, QUIET]: Address[] = [`0x${"0c".repeat(20)}`, `0x${"0d".repeat(20)}`];
+    if (BUSY === undefined || QUIET === undefined) throw new Error("no tokens");
+    /** Three accounts that send a coin around, so that there are many more transfers than accounts. */
+    const around = (count: number) => mints(count, (i) => `0x${String((i % 3) + 1).padStart(40, "0")}`);
+    for (const [token, count] of [[BUSY, 800], [QUIET, 1_000]] as const) {
+      await store.start(token, 0n);
+      await store.append(token, around(count), 201n);
+    }
+    const share = (inTotal: number, money: [Address, bigint][]) => shareRoom(store, { inTotal }, () => Promise.resolve(new Map(money)));
+    const counts = async () => [await store.count(BUSY), await store.count(QUIET)];
+    await share(1_800, []);
+    expect(await counts()).toEqual([800, 1_000]);
+    // Somebody is paid for the larger one, so the other gives up half of its own, twice. Blocks stay whole.
+    await share(1_250, [[QUIET, 50n]]);
+    expect(await counts()).toEqual([191, 1_000]);
+    // Without money the one with more rows is first.
+    await share(1_000, []);
+    expect(await counts()).toEqual([191, 496]);
+    // At last there is nothing left to sum up.
+    await expect(share(500, [[QUIET, 10n ** 9n]])).rejects.toMatchObject({ code: "CAPACITY_EXCEEDED", token: BUSY });
+    expect(await counts()).toEqual([2, 496]);
+    await Promise.all([store.forget(BUSY), store.forget(QUIET)]);
+  });
+
+  it("knows how many transfers a period has, and where the first one was", async () => {
+    const store = createTransferStore(database.app.db);
+    const firstOf = async () => (await database.app.db.select().from(schema.chainCursors).where(eq(schema.chainCursors.stream, `token:${TOKEN}`)))[0]?.firstTransfer;
+    await store.start(TOKEN, 0n);
+    await store.append(TOKEN, [], 1n);
+    expect(await firstOf()).toBeNull();
+    await store.append(TOKEN, mints(70), 11n);
+    await store.append(TOKEN, mints(77).slice(70), 12n);
+    expect(await firstOf()).toBe(1n);
+    const count = (from: bigint, to: bigint) => store.read((view) => view.count(TOKEN, from, to));
+    expect(await Promise.all([count(0n, 12n), count(1n, 2n), count(3n, 5n), count(11n, 11n)])).toEqual([77, 7, 14, 0]);
+    await store.forget(TOKEN);
   });
 });
 

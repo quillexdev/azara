@@ -32,6 +32,8 @@ describe("readChainConfig", () => {
       safeMode: { kind: "tag" },
       explorerApiUrl: null,
       requestsPerSecond: 5,
+      maxTransfers: 500_000,
+      maxRecipients: 100_000,
     });
   });
 

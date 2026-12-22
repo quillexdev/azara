@@ -14,7 +14,12 @@ export type TransferView = {
   opening(token: Address): Promise<Balances>;
   /** Transfers in [from, to) in chain order, in batches. */
   transfers(token: Address, from: bigint, to: bigint): AsyncIterable<Transfer[]>;
+  /** How many transfers there are in [from, to). */
+  count(token: Address, from: bigint, to: bigint): Promise<number>;
 };
+
+/** What a token takes up: transfers, and accounts in the sum of the older ones. */
+export type TokenSize = { token: Address; transfers: number; accounts: number };
 
 /** Where a service keeps the transfers it has read. */
 export type TransferStore = {
@@ -25,10 +30,10 @@ export type TransferStore = {
   start(token: Address, block: bigint): Promise<void>;
   /** Stores transfers and moves `nextBlock` forward in one step. */
   append(token: Address, transfers: readonly Transfer[], nextBlock: bigint): Promise<void>;
-  /** How many transfers are stored: of all tokens, of one, or of one before a block. */
-  count(token?: Address, before?: bigint): Promise<number>;
-  /** The token with the most stored transfers. Slow, because it counts all of them. */
-  largest(): Promise<Address | null>;
+  /** How many transfers of a token are stored, or how many of them before a block. */
+  count(token: Address, before?: bigint): Promise<number>;
+  /** What every token takes up. Slow, because it counts everything. */
+  sizes(): Promise<TokenSize[]>;
   /** The first block from which on there are at most `count` transfers. */
   startOfNewest(token: Address, count: number): Promise<bigint>;
   /** Replaces every transfer before `block` by what they add up to, and returns how many accounts have a balance. */
@@ -56,15 +61,21 @@ function change(balances: Balances, account: Address, by: bigint): void {
   else balances.set(account, balance);
 }
 
+/** Makes sure that every transfer in [from, to) is stored one by one, and returns where those begin. */
+export async function requireHistory(view: TransferView, token: Address, from: bigint, to: bigint): Promise<bigint> {
+  const stored = await view.stored(token);
+  if (stored === null || stored.next < to) {
+    throw new AzaraError("BLOCK_NOT_FOUND", `the transfers of ${token} are not read up to block ${to} yet`);
+  }
+  if (from < stored.from) throw new HistoryGone(token, stored.from);
+  return stored.from;
+}
+
 /** Balances after every transfer before `block`. */
 export async function balancesAt(view: TransferView, token: Address, block: bigint): Promise<Balances> {
-  const stored = await view.stored(token);
-  if (stored === null || stored.next < block) {
-    throw new AzaraError("BLOCK_NOT_FOUND", `the transfers of ${token} are not read up to block ${block} yet`);
-  }
-  if (block < stored.from) throw new HistoryGone(token, stored.from);
+  const first = await requireHistory(view, token, block, block);
   const balances = await view.opening(token);
-  for await (const batch of view.transfers(token, stored.from, block)) {
+  for await (const batch of view.transfers(token, first, block)) {
     for (const transfer of batch) applyTransfer(balances, transfer);
   }
   for (const [account, balance] of balances) {

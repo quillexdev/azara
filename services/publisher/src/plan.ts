@@ -51,7 +51,8 @@ export type Plan =
   /** Forget the transfers that the rejected epoch was computed from. */
   | { action: "read again" }
   | { action: "roll over"; periodEnd: bigint }
-  | { action: "build"; order: EpochOrder };
+  /** `over` counts the periods that the order covers. They may turn out to be too many for one epoch. */
+  | { action: "build"; order: EpochOrder; over: bigint };
 
 /** These last until somebody allows another proposal: the issuer by signature, or an operator. */
 const NEEDS_RELEASE: readonly (string | null)[] = ["CANCELLED_BY_ISSUER", "ATTESTER_REJECTED"];
@@ -96,6 +97,7 @@ export function plan(input: PlanInput): Plan {
   if (pool === 0n || pool < BigInt(policy.minPool)) return { action: "roll over", periodEnd: period.end };
   return {
     action: "build",
+    over: BigInt(period.covered),
     order: {
       distributor: state.address, epochId: (last?.id ?? 0n) + 1n, policy, policyHash, periodStart: period.start, periodEnd: period.end, pool,
     },

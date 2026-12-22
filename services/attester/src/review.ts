@@ -5,14 +5,14 @@ import { promisify } from "node:util";
 import { gunzip as gunzipCallback } from "node:zlib";
 import { HistoryGone } from "@azara/chain/balances";
 import type { TransferStore } from "@azara/chain/balances";
-import { firstBlockAtOrAfter, safeBlock } from "@azara/chain/blocks";
+import type { BlockFinder, BlockTime } from "@azara/chain/blocks";
 import { isFullPool, maxPoolOf } from "@azara/chain/config";
 import type { ChainConfig } from "@azara/chain/config";
 import type { DistributorState, EpochOnChain } from "@azara/chain/distributor";
 import { readLogs, transferTopics } from "@azara/chain/logs";
 import type { Log } from "@azara/chain/logs";
 import { reconcileLedger } from "@azara/chain/reconcile";
-import { buildLedgerInput, findWindow } from "@azara/chain/snapshot";
+import { buildLedgerInput, findWindow, fitsLedger, partOf } from "@azara/chain/snapshot";
 import type { Db } from "@azara/db";
 import { ledgers, policies } from "@azara/db/schema";
 import type { ReviewCheck } from "@azara/db/schema";
@@ -37,6 +37,7 @@ const LONGEST_DELAY = 6n * 3_600n;
 export type Reviewer = {
   db: Db;
   client: PublicClient;
+  finder: BlockFinder;
   store: TransferStore;
   config: ChainConfig;
   engine: Engine;
@@ -70,8 +71,8 @@ async function collectLogs(client: PublicClient, query: Parameters<typeof readLo
 }
 
 /** The parts of a proposal that the contract only writes into its events. */
-async function readProposal(client: PublicClient, distributor: Address, epoch: EpochOnChain): Promise<Proposal> {
-  const [first, latest] = [await firstBlockAtOrAfter(client, epoch.proposedAt), await client.getBlockNumber()];
+async function readProposal({ client, finder }: Reviewer, distributor: Address, epoch: EpochOnChain): Promise<Proposal> {
+  const [first, latest] = [await finder.firstAtOrAfter(epoch.proposedAt), await client.getBlockNumber()];
   const logs = await collectLogs(client, {
     address: distributor,
     topics: [[topicOf("EpochProposed"), topicOf("EpochContext")], idTopic(epoch.id)],
@@ -114,17 +115,15 @@ function difference(fields: readonly Field[]): string | null {
   return wrong === undefined ? null : `The ${wrong[0]} is ${String(wrong[1])}, and should be ${String(wrong[2])}.`;
 }
 
-/**
- * Throws when it can't tell, for example because an RPC doesn't answer. Money is only
- * looked at while the proposal is fresh: later, nobody can say what was there before it.
- */
-export async function review(
-  reviewer: Reviewer,
-  state: DistributorState,
-  epoch: EpochOnChain,
-  { withMoney }: { withMoney: boolean },
-): Promise<Review> {
-  const { db, client, store, config, engine } = reviewer;
+export type ReviewOptions = {
+  /** Money is only looked at while the proposal is fresh: later, nobody can say what was there before it. */
+  withMoney: boolean;
+  safe: BlockTime;
+};
+
+/** Throws when it can't tell, for example because an RPC doesn't answer. */
+export async function review(reviewer: Reviewer, state: DistributorState, epoch: EpochOnChain, { withMoney, safe }: ReviewOptions): Promise<Review> {
+  const { db, client, finder, store, config, engine } = reviewer;
   const checks: ReviewCheck[] = [];
   /** Notes what is wrong, or `fine` when `problem` is null. */
   const check = (id: string, problem: string | null, fine: string) => {
@@ -138,8 +137,6 @@ export async function review(
   check("A2", isRight ? null : "The stored ledger has another hash than the contract.", "The ledger has the hash that the contract stores.");
   if (!isRight) return conclude("wrong input");
 
-  const proposal = await readProposal(client, state.address, epoch);
-  const { pool, startBlock, endBlock } = proposal;
   const policy = await readPolicy(db, epoch.policyHash);
   if (policy === null) {
     check("A4", "The stored policy has another hash than the contract.", "");
@@ -152,6 +149,16 @@ export async function review(
     check("A3", `The header of the ledger can't be read: ${String(error)}`, "");
     return conclude("wrong input");
   }
+  // Everything after this costs requests, which others need while this one has to wait anyway.
+  if (policy.mode === "holders-twab" && header.mode === "holders-twab" && header.token === policy.token && header.endBlock <= safe.number) {
+    const next = await store.nextBlock(policy.token);
+    if (next === null || next < header.endBlock) {
+      throw new NotYet(`the transfers of ${policy.token} are read up to block ${next ?? 0n}, and the period ends at block ${header.endBlock}`);
+    }
+  }
+
+  const proposal = await readProposal(reviewer, state.address, epoch);
+  const { pool, startBlock, endBlock } = proposal;
   const unlikeChain = difference([
     ["chain", header.chainId, BigInt(config.chainId)],
     ["distributor", header.distributor, state.address],
@@ -171,35 +178,47 @@ export async function review(
     ["asset of the policy", policy.asset, state.asset],
     ["chain of the policy", policy.chainId, String(config.chainId)],
   ]);
-  check("A4", unlikePolicy, "The ledger follows the policy that the contract applied to this period.");
+  const tooSmall = pool < BigInt(policy.minPool) ? `The pool is ${pool}, and the policy wants at least ${policy.minPool}.` : null;
+  check("A4", unlikePolicy ?? tooSmall, "The ledger follows the policy that the contract applied to this period.");
   if (checks.some(({ passed }) => !passed)) return conclude("wrong input");
 
   // From here on a difference may be our own fault, so every check gets its turn.
-  const safe = await safeBlock(client, config.safeMode);
-  const window = await findWindow(client, { start: epoch.periodStart, end: epoch.periodEnd }, safe);
+  const window = await findWindow(finder, { start: epoch.periodStart, end: epoch.periodEnd }, safe);
   const step = BigInt(policy.periodSeconds);
-  const lateBy = epoch.proposedAt - epoch.periodEnd - LONGEST_DELAY;
+  const covered = (epoch.periodEnd - epoch.periodStart) / step;
+  // How many periods were over when it was proposed, and how many at least when it was computed.
+  const over = (epoch.proposedAt - epoch.periodStart) / step;
+  const overBefore = (epoch.proposedAt - LONGEST_DELAY - epoch.periodStart) / step;
+  /** Whether it could not cover more, because one more period would not fit into its ledger. */
+  const isCut = async (): Promise<boolean> => {
+    if (policy.mode === "fixed-split" || covered >= over) return false;
+    const longer = await findWindow(finder, { start: epoch.periodStart, end: epoch.periodEnd + step }, safe);
+    return !(await fitsLedger({ store, maxTransfers: config.maxTransfers }, policy.token, longer));
+  };
   const wrongWindow = difference([
     ["first block", startBlock, window.startBlock],
     ["block after the last", endBlock, window.endBlock],
     ["remainder of the period's length", (epoch.periodEnd - epoch.periodStart) % step, 0n],
     // An epoch covers every period that is over. Leaving some out would favor certain holders.
-    ["number of periods left out", lateBy > 0n ? lateBy / step : 0n, 0n],
+    ["number of periods left out", covered < overBefore && !(await isCut()) ? overBefore - covered : 0n, 0n],
   ]);
   check("A5", wrongWindow, "The blocks of the period are the same through this service's own RPC, and final.");
 
   const own: LedgerInput | { problem: string } = await buildLedgerInput({
     store, chainId: BigInt(config.chainId), distributor: state.address, epochId: epoch.id, policy, policyHash: epoch.policyHash,
-    periodStart: epoch.periodStart, periodEnd: epoch.periodEnd, window: { startBlock, endBlock }, pool,
+    periodStart: epoch.periodStart, periodEnd: epoch.periodEnd, window: { startBlock, endBlock }, pool, maxTransfers: config.maxTransfers,
   }).catch(asProblem);
   check("A6", "problem" in own ? own.problem : firstDifference(bytes, writeLedger(own)), "The rows are the same as those from this service's own RPC.");
 
   if (withMoney) {
     const limit = maxPoolOf(config, state.asset);
-    const most = state.available + epoch.total < limit ? state.available + epoch.total : limit;
+    const minPool = BigInt(policy.minPool);
+    const held = state.available + epoch.total;
+    const most = partOf(held < limit ? held : limit, { covered, over: overBefore }, minPool);
     check("A7", pool <= most ? null : `The pool is ${pool}, and may be at most ${most}.`, "The pool is within the limit and what the distributor holds.");
-    const least = await leastPool(client, state, epoch, proposal, limit);
-    check("A8", isFullPool(pool, least, limit) ? null : `The pool is ${pool}, although at least ${least} was there.`, "The pool pays out what was there.");
+    let least = await leastPool(reviewer, state, epoch, proposal, limit);
+    if (!isFullPool(pool, least, limit) && (await isCut())) least = partOf(least, { covered, over }, minPool);
+    check("A8", isFullPool(pool, least, limit) ? null : `The pool is ${pool}, and should be at least ${least}.`, "The pool pays out what was there.");
   }
 
   const answer = await engine.run(bytes);
@@ -248,7 +267,7 @@ function firstDifference(theirs: Uint8Array, ours: Uint8Array): string | null {
  * publisher may have looked before that. Otherwise anybody could have an epoch rejected
  * by sending a little, or by closing an old epoch, at the right moment.
  */
-async function leastPool(client: PublicClient, state: DistributorState, epoch: EpochOnChain, proposal: Proposal, limit: bigint): Promise<bigint> {
+async function leastPool({ client, finder }: Reviewer, state: DistributorState, epoch: EpochOnChain, proposal: Proposal, limit: bigint): Promise<bigint> {
   const { address, asset } = state;
   const read = { abi: distributorAbi, address, functionName: "available" } as const;
   const atMost = (free: bigint) => (free < limit ? free : limit);
@@ -261,7 +280,7 @@ async function leastPool(client: PublicClient, state: DistributorState, epoch: E
     free = now + epoch.total - (await fundedIn(since)) - (await returnedIn(since));
   }
   if (isFullPool(proposal.pool, free, limit)) return atMost(free);
-  const before = { client, address, asset, fromBlock: await firstBlockAtOrAfter(client, epoch.proposedAt - RECENT_SECONDS), toBlock: proposal.block - 1n };
+  const before = { client, address, asset, fromBlock: await finder.firstAtOrAfter(epoch.proposedAt - RECENT_SECONDS), toBlock: proposal.block - 1n };
   const recent = (await fundedIn(before)) + (await returnedIn(before));
   return free > recent ? atMost(free - recent) : 0n;
 }
@@ -282,13 +301,13 @@ async function returnedIn({ client, address, fromBlock, toBlock }: LogRange): Pr
 }
 
 /** Who confirmed an epoch. Null when the RPC no longer finds the event. */
-export async function attestedBy(client: PublicClient, distributor: Address, epochId: bigint): Promise<Address | null> {
+export async function attestedBy({ client, finder }: Reviewer, distributor: Address, epochId: bigint): Promise<Address | null> {
   const read = { abi: distributorAbi, address: distributor } as const;
   const [{ claimableAt }, reviewPeriod] = await Promise.all([
     client.readContract({ ...read, functionName: "epoch", args: [epochId] }),
     client.readContract({ ...read, functionName: "reviewPeriod" }),
   ]);
-  const first = await firstBlockAtOrAfter(client, claimableAt - reviewPeriod);
+  const first = await finder.firstAtOrAfter(claimableAt - reviewPeriod);
   const latest = await client.getBlockNumber();
   const [found] = await collectLogs(client, {
     address: distributor,

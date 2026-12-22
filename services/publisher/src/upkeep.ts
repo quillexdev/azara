@@ -135,7 +135,10 @@ async function recover(context: Publisher, readAgain: Set<Address>, epoch: Epoch
   let built: BuiltEpoch | null = null;
   try {
     // Nobody can have computed anything from blocks that don't exist yet.
-    if (endBlock <= now.number) built = await computeOrder({ store, chainId: config.chainId }, order, { startBlock, endBlock });
+    if (endBlock <= now.number) {
+      const { chainId, maxTransfers } = config;
+      built = await computeOrder({ store, chainId, maxTransfers }, order, { startBlock, endBlock });
+    }
   } catch (error) {
     if (!(error instanceof AzaraError)) throw error;
     if (error.code === "BLOCK_NOT_FOUND") return 0; // the indexer is still reading

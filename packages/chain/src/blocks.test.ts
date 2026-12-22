@@ -1,6 +1,6 @@
 import type { PublicClient } from "viem";
 import { describe, expect, test } from "vitest";
-import { firstBlockAtOrAfter, safeBlock } from "./blocks.ts";
+import { BlockFinder, firstBlockAtOrAfter, safeBlock } from "./blocks.ts";
 
 /** A chain whose block times come from a function, counting every request. */
 function fakeChain(height: bigint, timeOf: (block: bigint) => bigint, safe = height) {
@@ -47,6 +47,55 @@ describe("firstBlockAtOrAfter", () => {
     const uneven = fakeChain(60_000_000n, (block) => (block < 50_000_000n ? block / 100n : 500_000n + (block - 50_000_000n) * 2n));
     expect(await firstBlockAtOrAfter(uneven.client, 500_011n)).toBe(50_000_006n);
     expect(uneven.requests.length).toBeLessThan(60);
+  });
+});
+
+describe("BlockFinder", () => {
+  const steady = () => fakeChain(60_000_000n, (block) => 1_700_000_000n + block / 10n);
+  const NOON = 1_703_456_789n;
+
+  test("needs no request for what it has found before, and few for something close to it", async () => {
+    const { client, requests } = steady();
+    const finder = new BlockFinder(client);
+    const safe = { number: 59_990_000n, timestamp: 1_705_999_000n };
+    finder.settle(safe);
+    const alone = async (timestamp: bigint) => {
+      requests.length = 0;
+      const block = await finder.firstAtOrAfter(timestamp);
+      return [block, requests.length] as const;
+    };
+    const [first, cost] = await alone(NOON);
+    expect(first).toBe(34_567_890n);
+    expect(await alone(NOON)).toEqual([34_567_890n, 0]);
+    const [next, nextCost] = await alone(NOON + 900n);
+    expect(next).toBe(34_576_890n);
+    expect(nextCost).toBeLessThan(cost / 2);
+    finder.forget();
+    finder.settle(safe);
+    expect((await alone(NOON))[1]).toBe(cost);
+  });
+
+  test("finds the same as a search on its own, whatever it knows already", async () => {
+    // The pace changes all the time, and many blocks share a second.
+    const uneven = (block: bigint) => 1_000n + (block / 3n) * 2n + (block > 40n ? 4_000n : 0n) + (block / 50n) * 7n;
+    const { client } = fakeChain(300n, uneven);
+    const finder = new BlockFinder(client);
+    finder.settle({ number: 250n, timestamp: uneven(250n) });
+    for (let i = 0n; i < 400n; i++) {
+      const wanted = 990n + ((i * 7_919n) % 4_300n);
+      const [found, expected] = await Promise.all([finder, new BlockFinder(client)].map((each) => each.firstAtOrAfter(wanted).catch(() => null)));
+      expect(found).toBe(expected);
+    }
+  });
+
+  test("does not rely on blocks that may still be replaced", async () => {
+    let shift = 0n;
+    const { client } = fakeChain(100_000n, (block) => 1_700_000_000n + block / 10n + (block > 95_000n ? shift : 0n));
+    const finder = new BlockFinder(client);
+    finder.settle({ number: 95_000n, timestamp: 1_700_009_500n });
+    expect(await finder.firstAtOrAfter(1_700_009_900n)).toBe(99_000n);
+    shift = 50n;
+    expect(await finder.firstAtOrAfter(1_700_009_900n)).toBe(98_500n);
   });
 });
 

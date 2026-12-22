@@ -1,7 +1,7 @@
 import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Transfer } from "@azara/protocol";
-import type { TransferStore, TransferView } from "@azara/chain/balances";
-import { and, asc, count, desc, eq, lt, sql } from "drizzle-orm";
+import type { TokenSize, TransferStore, TransferView } from "@azara/chain/balances";
+import { and, asc, count, desc, eq, gte, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "./client.ts";
 import { balanceCheckpoints, chainCursors, tokenTransfers } from "./schema.ts";
 
@@ -58,6 +58,12 @@ function createView(tx: Tx): TransferView {
         after = last;
       }
     },
+
+    async count(token, from, to) {
+      const { token: name, blockNumber } = tokenTransfers;
+      const [row] = await tx.select({ count: count() }).from(tokenTransfers).where(and(eq(name, token), gte(blockNumber, from), lt(blockNumber, to)));
+      return row?.count ?? 0;
+    },
   };
 }
 
@@ -80,7 +86,8 @@ export function createTransferStore(db: Db): TransferStore {
 
     async append(token, transfers, next) {
       await db.transaction(async (tx) => {
-        const { rowCount } = await tx.update(chainCursors).set({ nextBlock: next, updatedAt: sql`now()` }).where(cursorOf(token));
+        const firstTransfer = sql`coalesce(${chainCursors.firstTransfer}, ${transfers[0]?.block ?? null}::bigint)`;
+        const { rowCount } = await tx.update(chainCursors).set({ nextBlock: next, firstTransfer, updatedAt: sql`now()` }).where(cursorOf(token));
         // Another process may have forgotten the token to have it read again from the start.
         if (rowCount !== 1) throw new Error(`${token} was forgotten while its transfers were read`);
         const rows = transfers.map(({ block, logIndex, from, to, amount }) => ({
@@ -94,23 +101,18 @@ export function createTransferStore(db: Db): TransferStore {
       const [row] = await db
         .select({ count: count() })
         .from(tokenTransfers)
-        .where(
-          and(
-            token === undefined ? undefined : eq(tokenTransfers.token, token),
-            before === undefined ? undefined : lt(tokenTransfers.blockNumber, before),
-          ),
-        );
+        .where(and(eq(tokenTransfers.token, token), before === undefined ? undefined : lt(tokenTransfers.blockNumber, before)));
       return row?.count ?? 0;
     },
 
-    async largest() {
-      const [row] = await db
-        .select({ token: tokenTransfers.token })
-        .from(tokenTransfers)
-        .groupBy(tokenTransfers.token)
-        .orderBy(desc(count()), asc(tokenTransfers.token))
-        .limit(1);
-      return row?.token ?? null;
+    async sizes() {
+      const { rows } = await db.execute<TokenSize>(sql`
+        select token, sum(transfers)::integer as transfers, sum(accounts)::integer as accounts from (
+          select token, count(*) as transfers, 0 as accounts from ${tokenTransfers} group by token
+          union all select token, 0, count(*) from ${balanceCheckpoints} group by token
+        ) as parts
+        group by token order by token`);
+      return rows;
     },
 
     async startOfNewest(token, newest) {

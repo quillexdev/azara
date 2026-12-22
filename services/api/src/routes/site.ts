@@ -1,5 +1,4 @@
 // What a client needs before anything else, and the numbers on the home page.
-import { MAX_RECIPIENTS, MAX_TRANSFERS } from "@azara/chain/snapshot";
 import { START_RANGE } from "@azara/chain/transfers";
 import { readSetting } from "@azara/db";
 import { distributors, epochs, factories, ledgers } from "@azara/db/schema";
@@ -79,8 +78,8 @@ export function addSite(app: App, context: ApiContext): void {
         startRange: Number(START_RANGE),
         maxShares: MAX_SHARES,
         maxExcluded: MAX_EXCLUDED,
-        maxTransfers: MAX_TRANSFERS,
-        maxRecipients: MAX_RECIPIENTS,
+        maxTransfers: config.maxTransfers,
+        maxRecipients: config.maxRecipients,
       },
       version: packageJson.version,
       commit: context.commit,

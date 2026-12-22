@@ -1,7 +1,7 @@
 // Turns an order into a ledger, its payouts and its Merkle tree.
 import type { TransferStore } from "@azara/chain/balances";
 import { reconcileLedger } from "@azara/chain/reconcile";
-import { buildLedgerInput, MAX_RECIPIENTS } from "@azara/chain/snapshot";
+import { buildLedgerInput } from "@azara/chain/snapshot";
 import type { BlockWindow } from "@azara/chain/snapshot";
 import { AzaraError, computeEpoch, writeLedger } from "@azara/protocol";
 import type { EpochResult, LedgerInput } from "@azara/protocol";
@@ -29,27 +29,23 @@ function compute(bytes: Uint8Array): EpochResult {
   }
 }
 
+export type BuildContext = { store: TransferStore; chainId: number; maxTransfers: number };
+
 /** Throws BLOCK_NOT_FOUND while the transfers are not read far enough, and NO_RECIPIENTS when nobody gets anything. */
-export async function computeOrder(
-  { store, chainId }: { store: TransferStore; chainId: number },
-  order: EpochOrder,
-  window: BlockWindow,
-): Promise<BuiltEpoch> {
-  const input = await buildLedgerInput({ store, chainId: BigInt(chainId), window, ...order });
+export async function computeOrder({ store, chainId, maxTransfers }: BuildContext, order: EpochOrder, window: BlockWindow): Promise<BuiltEpoch> {
+  const input = await buildLedgerInput({ store, chainId: BigInt(chainId), window, maxTransfers, ...order });
   const bytes = writeLedger(input);
   return { input, bytes, result: compute(bytes) };
 }
 
 /** Computes a new epoch and checks its balances against the token. */
 export async function buildEpoch(
-  context: { client: PublicClient; store: TransferStore; chainId: number },
-  order: EpochOrder,
-  window: BlockWindow,
+  context: BuildContext & { client: PublicClient; maxRecipients: number }, order: EpochOrder, window: BlockWindow,
 ): Promise<BuiltEpoch> {
   const built = await computeOrder(context, order, window);
   const { input, result } = built;
-  if (result.payouts.length > MAX_RECIPIENTS) {
-    throw new AzaraError("CAPACITY_EXCEEDED", `${result.payouts.length} accounts would be paid, the limit is ${MAX_RECIPIENTS}`);
+  if (result.payouts.length > context.maxRecipients) {
+    throw new AzaraError("CAPACITY_EXCEEDED", `${result.payouts.length} accounts would be paid, the limit is ${context.maxRecipients}`);
   }
   if (built.bytes.length > LARGEST_LEDGER) {
     throw new AzaraError("CAPACITY_EXCEEDED", `the ledger would have ${built.bytes.length} bytes, the limit is ${LARGEST_LEDGER}`);

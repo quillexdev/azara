@@ -1,14 +1,16 @@
-import { createReader } from "@azara/chain/clients";
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
 import { deployAzara, ISSUER, PUBLISHER } from "@azara/chain/testing/azara";
 import type { Azara } from "@azara/chain/testing/azara";
-import { distributors, chainCursors, chainEvents, claims, epochs, fundings, policies, splitters, tokens } from "@azara/db/schema";
+import {
+  chainCursors, chainEvents, claims, contractArtifacts, distributors, epochs, fundings, policies, sourceChecks, splitters, tokens,
+} from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
 import type { TestDatabase } from "@azara/db/testing";
 import { createTransferStore } from "@azara/db";
 import type { Db } from "@azara/db";
 import { balancesAt } from "@azara/chain/balances";
+import { BlockFinder } from "@azara/chain/blocks";
 import { createKeeper } from "@azara/chain/transfers";
 import { canonicalizePolicy, hashPolicy, proofFor, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Policy } from "@azara/protocol";
@@ -17,11 +19,13 @@ import { createLogger, createWatch } from "@azara/shared";
 import { asc, eq } from "drizzle-orm";
 import { custom, createPublicClient, erc20Abi, numberToHex } from "viem";
 import type { PublicClient } from "viem";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { syncContracts } from "./contracts.ts";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { storeHead, syncContracts } from "./contracts.ts";
 import { noteWaiting, registerFactory } from "./factory.ts";
+import { checkLag } from "./jobs/check-lag.ts";
 import { prune } from "./jobs/prune.ts";
-import { neededFrom, syncTokens } from "./token.ts";
+import { verifySources } from "./jobs/verify-source.ts";
+import { followedTokens, moneyBehind, neededFrom, syncTokens } from "./token.ts";
 import type { TokenContext } from "./token.ts";
 
 const HOUR = 3_600n;
@@ -56,6 +60,8 @@ const config = (safeSeconds = 0n) => ({
     { address: usd, symbol: "SUSD", name: "Staging USD", decimals: 6, maxPool: 10n ** 12n },
   ],
   safeMode: { kind: "age", seconds: safeSeconds } as const,
+  maxTransfers: 500_000,
+  maxRecipients: 100_000,
 });
 
 async function start(db: Db): Promise<void> {
@@ -360,21 +366,67 @@ describe("an unreliable view of the chain", () => {
 });
 
 describe("tokens", () => {
+  const holders = (token: Address): Policy => ({
+    version: "azara-policy-1", chainId: "46630", asset: ZERO_ADDRESS, mode: "holders-twab", token, exclude: [],
+    periodSeconds: "3600", minPool: "1", minAmount: "0",
+  });
+  const contextFor = (db: Db): TokenContext => ({
+    db, client: chain.reader, config: config(), store: createTransferStore(db), explorer: null, keepFrom: createKeeper(new BlockFinder(chain.reader)), round: 0, watch, log,
+  });
+  const save = (db: Db, policy: Policy) => db.insert(policies).values({ hash: hashPolicy(policy), body: policy, canonical: canonicalizePolicy(policy) });
+
+  it("are followed only for distributors that Azara can pay out for, and weighed by the money in them", async () => {
+    const db = await newDatabase();
+    await start(db);
+    const [paid, idle, strange] = [await azara.deployToken("StagingToken"), await azara.deployToken("StagingToken"), await azara.deployToken("StagingToken")];
+    for (const token of [paid, idle, strange]) await save(db, holders(token));
+    const startAt = await chain.now();
+    const inEther = await azara.createDistributor({ policyHash: hashPolicy(holders(paid)), startAt });
+    const inDollars = await azara.createDistributor({ policyHash: hashPolicy(holders(paid)), startAt, asset: usd });
+    await azara.createDistributor({ policyHash: hashPolicy(holders(idle)), startAt });
+    await azara.createDistributor({ policyHash: hashPolicy(holders(strange)), startAt, asset: strange });
+    await chain.send(7, inEther.address, "0x", 10n ** 18n); // a thousandth of the limit in `config`
+    await azara.mint(usd, inDollars.address, 2n * 10n ** 9n); // two thousandths
+    await sync(db);
+    const context = contextFor(db);
+    expect(new Set(await followedTokens(context))).toEqual(new Set([paid, idle]));
+    expect(await moneyBehind(context)).toEqual(new Map([[paid, 3_000n], [idle, 0n]]));
+  });
+
+  it("get another chance a day after they took too much space", async () => {
+    const db = await newDatabase();
+    await start(db);
+    const token = await azara.deployToken("StagingToken");
+    await azara.mint(token, chain.address(4), 1_000n);
+    await save(db, holders(token));
+    await azara.createDistributor({ policyHash: hashPolicy(holders(token)), startAt: await chain.now() });
+    await sync(db);
+    const context = contextFor(db);
+    const { number, timestamp } = await chain.client.getBlock();
+    const look = async () => {
+      await syncTokens(context, { number, timestamp }, signal);
+      return await context.store.nextBlock(token);
+    };
+    expect(await look()).toBe(number + 1n);
+    await context.store.forget(token);
+    await db.update(tokens).set({ status: "over_capacity" }).where(eq(tokens.address, token));
+    expect(await look()).toBeNull();
+    await db.update(tokens).set({ checkedAt: new Date(Date.now() - 25 * 3_600_000) });
+    expect(await look()).toBe(number + 1n);
+    expect(await db.select().from(tokens).where(eq(tokens.address, token))).toMatchObject([{ status: "ok" }]);
+  });
+
   it("are read when a policy names them, and match the token itself", async () => {
     const db = await newDatabase();
     await start(db);
     const token = await azara.deployToken("StagingToken");
-    const policy: Policy = {
-      version: "azara-policy-1", chainId: "46630", asset: ZERO_ADDRESS, mode: "holders-twab", token, exclude: [],
-      periodSeconds: "3600", minPool: "1", minAmount: "0",
-    };
+    const policy = holders(token);
     const policyHash = hashPolicy(policy);
     await azara.mint(token, chain.address(4), 1_000n);
     await azara.createDistributor({ policyHash, startAt: await chain.now() });
     await sync(db);
-    const store = createTransferStore(db);
-    const client = createReader({ chainId: 46630, urls: [chain.url], requestsPerSecond: 1_000 });
-    const context: TokenContext = { db, client, store, explorer: null, keepFrom: createKeeper(client), watch, log };
+    const context = contextFor(db);
+    const { store } = context;
     const balancesNow = (block: bigint) => store.read((view) => balancesAt(view, token, block));
     const safe = async () => {
       const { number, timestamp } = await chain.client.getBlock();
@@ -383,7 +435,7 @@ describe("tokens", () => {
     await syncTokens(context, await safe(), signal);
     expect(await store.nextBlock(token)).toBeNull(); // nobody has published the policy yet
 
-    await db.insert(policies).values({ hash: policyHash, body: policy, canonical: canonicalizePolicy(policy) });
+    await save(db, policy);
     await syncTokens(context, await safe(), signal);
     for (let i = 5; i < 10; i++) await azara.transfer(4, token, chain.address(i), BigInt(i));
     await azara.transfer(5, token, chain.address(9), 5n);
@@ -407,5 +459,64 @@ describe("tokens", () => {
     const kept = await neededFrom(context, token, later);
     expect(kept).toBeLessThanOrEqual(now.number + 1n);
     expect(kept).toBeGreaterThan(0n);
+  });
+});
+
+describe("the age of what is stored", () => {
+  it("is worth an alarm after five minutes, whatever the task that reads the chain is doing", async () => {
+    const db = await newDatabase();
+    const raised: string[] = [];
+    const alert = (code: string, message: string) => void raised.push(`${code} ${message}`);
+    const now = 1_800_000_000_000;
+    await checkLag({ db, alert }, now);
+    await storeHead(db, { number: 10n, timestamp: 1_800_000_000n - 300n }, { number: 9n, timestamp: 1_799_999_000n });
+    await checkLag({ db, alert }, now);
+    expect(raised).toEqual([]);
+    await checkLag({ db, alert }, now + 1_000);
+    expect(raised).toEqual(["INDEXER_LAG the newest block that is stored is 301 seconds old"]);
+  });
+});
+
+describe("the source of a new contract", () => {
+  const address: Address = `0x${"ab".repeat(20)}`;
+
+  /** A contract that waits, an explorer and Sourcify. Returns what is stored after each look. */
+  async function waiting(explorer: { isVerified: () => Promise<boolean>; submitSource: () => Promise<void> }, verify: () => Promise<void>) {
+    const db = await newDatabase();
+    await db.insert(contractArtifacts).values({ name: "AzaraDistributor", commit: "0000000", standardJson: { language: "Solidity" }, abi: [], bytecode: "0x00" });
+    await db.insert(sourceChecks).values({ address, name: "AzaraDistributor", constructorArgs: "0x" });
+    const sourcify = { isVerified: () => Promise.resolve(false), verify: vi.fn(verify) };
+    const look = async () => {
+      await db.update(sourceChecks).set({ nextRunAt: new Date(0) });
+      await verifySources({ db, explorer, sourcify, log }, signal);
+      return (await db.select().from(sourceChecks))[0];
+    };
+    return { look, sourcify };
+  }
+
+  it("goes to the explorer, which shows it a while later", async () => {
+    let isShown = false;
+    const submitSource = vi.fn(() => Promise.resolve());
+    const { look, sourcify } = await waiting({ isVerified: () => Promise.resolve(isShown), submitSource }, () => Promise.resolve());
+    expect(await look()).toMatchObject({ state: "waiting", attempt: 1, lastError: null });
+    isShown = true;
+    expect(await look()).toMatchObject({ state: "verified" });
+    expect(submitSource).toHaveBeenCalledTimes(1);
+    expect(sourcify.verify).not.toHaveBeenCalled();
+  });
+
+  it("goes to Sourcify when the explorer turns servers away, or never shows it", async () => {
+    const refuses = await waiting({ isVerified: () => Promise.reject(new Error("status 403")), submitSource: () => Promise.resolve() }, () => Promise.resolve());
+    expect(await refuses.look()).toMatchObject({ state: "verified", attempt: 0 });
+    const silent = await waiting({ isVerified: () => Promise.resolve(false), submitSource: () => Promise.resolve() }, () => Promise.resolve());
+    await silent.look();
+    expect(await silent.look()).toMatchObject({ state: "waiting", attempt: 2 });
+    expect(await silent.look()).toMatchObject({ state: "verified" });
+  });
+
+  it("is given up when nobody takes it", async () => {
+    const { look } = await waiting({ isVerified: () => Promise.reject(new Error("status 403")), submitSource: () => Promise.resolve() }, () => Promise.reject(new Error("no match")));
+    for (let attempt = 1; attempt <= 6; attempt++) expect(await look()).toMatchObject({ state: "waiting", attempt, lastError: "Error: no match" });
+    expect(await look()).toMatchObject({ state: "given_up" });
   });
 });
