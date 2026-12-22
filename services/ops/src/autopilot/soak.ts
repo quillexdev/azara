@@ -149,8 +149,10 @@ async function look({ db }: Ops, { since, distributors }: Watch, longestGapMs: n
   ]);
   const [stopped] = held;
   if (stopped !== undefined) throw new NeedsAgent(`The next epoch of ${stopped.distributor} was held: ${stopped.lastError ?? stopped.lastErrorCode ?? "no reason given"}`);
-  const cancelled = known.find(({ status }) => status === "cancelled");
-  if (cancelled !== undefined) throw new NeedsAgent(`Epoch ${cancelled.id} of ${cancelled.distributor} was cancelled.`);
+  // A proposal that nobody answered in time is replaced without any help. A rejected one means
+  // that the publisher and the attester don't agree.
+  const rejected = known.find(({ cancelledAs }) => cancelledAs === "attester" || cancelledAs === "issuer");
+  if (rejected !== undefined) throw new NeedsAgent(`Epoch ${rejected.id} of ${rejected.distributor} was cancelled by its ${String(rejected.cancelledAs)}.`);
   if (checks.some(({ summary }) => Array.isArray(summary.differences) && summary.differences.length > 0)) {
     throw new NeedsAgent("The database differed from the contracts.");
   }
