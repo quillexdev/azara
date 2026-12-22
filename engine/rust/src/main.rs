@@ -7,8 +7,8 @@ use azara_core::run;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-/// Far above the largest epoch that Azara accepts. It keeps an endless input from
-/// using up the memory of the service.
+/// More than the 120 MB that docs/02 allows for a ledger. The limit keeps an endless
+/// input from using up the memory of the service.
 const MAX_LEDGER_BYTES: usize = 160 * 1024 * 1024;
 
 /// For trouble that says nothing about the ledger, such as a closed pipe. The codes

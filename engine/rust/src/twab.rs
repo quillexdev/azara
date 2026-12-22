@@ -132,8 +132,8 @@ fn empty_holder(account: Address) -> Holder {
     }
 }
 
-/// `list_holders` has already made a place for every account, so nothing is ever
-/// inserted here. The answer would be right without it as well, only slow.
+/// `list_holders` has already made a place for every account, so the insertion never
+/// runs. It is there so that this function has an answer in every case.
 fn holder_of(holders: &mut Vec<Holder>, account: Address) -> &mut Holder {
     let position = match holders.binary_search_by(|holder| holder.account.cmp(&account)) {
         Ok(position) => position,
