@@ -152,7 +152,6 @@ export async function readLogs(
     let logs: Log[];
     try {
       logs = await getLogs(client, query, from, last);
-      if (logs.length >= SUSPICIOUS_LENGTH && asked > 1n) throw new Error(`${logs.length} logs may not be all of them`);
     } catch (error) {
       if (isTooBusy(error)) {
         timesTooBusy += 1;
@@ -170,6 +169,10 @@ export async function readLogs(
     }
     failures = 0;
     timesTooBusy = 0;
+    if (logs.length >= SUSPICIOUS_LENGTH && asked > 1n) {
+      slowDown(pace, asked);
+      continue;
+    }
     await sink(logs, last);
     if (asked === span) speedUp(pace, logs.length); // a shorter query says nothing about the limit
     from = last + 1n;

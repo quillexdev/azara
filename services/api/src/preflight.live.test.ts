@@ -147,28 +147,34 @@ describe("a token that can't be used", () => {
 
 describe("a token that is busy", () => {
   const [TRANSFER] = encodeEventTopics({ abi: erc20Abi, eventName: "Transfer" });
-  /** As many transfers as wanted in one block, back and forth between two accounts. */
-  const busy = (count: number, other = chain.address(6)) => {
+  /**
+   * Adds transfers to the three real ones of the last day until there are `total`. All of them are
+   * in the newest block and go back and forth between two accounts, so that no balance changes.
+   */
+  const busy = (total: number, other = chain.address(6)) => {
     const [a, b] = [pad(chain.address(5)), pad(other)];
+    const count = total - 3;
+    // An odd number adds up as well when the first one brings two there and the next two bring them back.
+    const goesThere = (i: number) => (count % 2 === 0 ? i % 2 === 0 : i === 0 || (i > 2 && i % 2 === 1));
+    const amount = (i: number) => pad(count % 2 === 1 && i === 0 ? "0x2" : "0x1");
     return through(async (method, params, answer) => {
       if (method !== "eth_getLogs") return answer();
       const [{ fromBlock, toBlock }] = params as [{ fromBlock: Hex; toBlock: Hex }];
       const latest = await chain.client.getBlockNumber();
-      if (BigInt(fromBlock) > latest || BigInt(toBlock) < latest) return [];
-      return Array.from({ length: count }, (_, i) => ({
-        address: token, blockNumber: numberToHex(latest), blockHash: pad("0x1"), logIndex: numberToHex(i), transactionHash: pad("0x2"),
-        topics: [TRANSFER, i % 2 === 0 ? a : b, i % 2 === 0 ? b : a], data: pad("0x1"), removed: false,
-      }));
+      const real = (await answer()) as unknown[];
+      if (BigInt(fromBlock) > latest || BigInt(toBlock) < latest) return real;
+      return [...real, ...Array.from({ length: count }, (_, i) => ({
+        address: token, blockNumber: numberToHex(latest), blockHash: pad("0x1"), logIndex: numberToHex(100 + i), transactionHash: pad("0x2"),
+        topics: [TRANSFER, goesThere(i) ? a : b, goesThere(i) ? b : a], data: amount(i), removed: false,
+      }))];
     });
   };
 
   it("fits only into periods that are short enough", async () => {
     // At this pace a week and a half has 300,000 transfers, which is as much as an epoch should have.
     const config = { ...world.config, allowedPeriods: [3_600n, 1_036_800n, 1_036_900n] };
-    const holder: Holder = { address: chain.address(5), balance: 1n, isContract: false, name: null };
-    const app = fresh({ config, strangers: busy(25_000), explorer: explorer(() => Promise.resolve([holder])) });
-    expect(await inspect(app, token)).toMatchObject({
-      eligible: true, transfers24h: 25_000,
+    expect(await inspect(fresh({ config, strangers: busy(25_000) }), token)).toMatchObject({
+      eligible: true, transfers24h: 25_000, contracts: [{ address: pool }, { address: DEAD }],
       projections: [{ periodSeconds: 3_600, transfers: 1_042, fits: true }, { periodSeconds: 1_036_800, transfers: 300_000, fits: true }, { periodSeconds: 1_036_900, transfers: 300_029, fits: false }],
     });
   });

@@ -1,9 +1,21 @@
 import type { Hex } from "@azara/protocol";
 import { RpcRequestError } from "viem";
 import type { PublicClient } from "viem";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { addressToTopic, parseTransfer, readLogs, transferTopics } from "./logs.ts";
 import type { Log } from "./logs.ts";
+
+/** Every pause that the code asks for. None of them takes any time here. */
+const pauses = vi.hoisted((): number[] => []);
+vi.mock("node:timers/promises", () => ({
+  setTimeout: (ms: number) => {
+    pauses.push(ms);
+    return Promise.resolve();
+  },
+}));
+beforeEach(() => {
+  pauses.length = 0;
+});
 
 type Filter = { fromBlock: Hex; toBlock: Hex };
 
@@ -149,27 +161,20 @@ describe("readLogs", () => {
       }),
     ).rejects.toThrow("range too large");
     expect(seen.at(-1)).toBe(99n);
-  }, 10_000);
+    expect(pauses).toEqual([500, 1_000, 2_000]);
+  });
 
   it("waits for an RPC that is too busy, and does not take that for a range that is too long", async () => {
-    vi.useFakeTimers();
-    try {
-      const { client, queries } = fakeClient({ step: 1_000n });
-      const answer = client.request as unknown as (request: unknown) => Promise<unknown>;
-      let refusals = 4;
-      const request = (query: unknown) => (refusals-- > 0 ? Promise.reject(refusal("Too Many Requests", 429)) : answer(query));
-      const reading = collect({ request } as unknown as PublicClient, 0n, 30_000n);
-      await vi.runAllTimersAsync();
-      expect((await reading).blocks).toHaveLength(31);
-      expect(queries.map(({ from, to }) => to - from + 1n)).toEqual([10_000n, 20_000n, 1n]);
+    const { client, queries } = fakeClient({ step: 1_000n });
+    const answer = client.request as unknown as (request: unknown) => Promise<unknown>;
+    let refusals = 4;
+    const request = (query: unknown) => (refusals-- > 0 ? Promise.reject(refusal("Too Many Requests", 429)) : answer(query));
+    expect((await collect({ request } as unknown as PublicClient, 0n, 30_000n)).blocks).toHaveLength(31);
+    expect(queries.map(({ from, to }) => to - from + 1n)).toEqual([10_000n, 20_000n, 1n]);
+    expect(pauses).toEqual([3_000, 6_000, 9_000, 12_000]);
 
-      const busy = { request: () => Promise.reject(refusal("Too Many Requests", 429)) } as unknown as PublicClient;
-      const failing = expect(collect(busy, 0n, 10n)).rejects.toThrow("Too Many Requests");
-      await vi.runAllTimersAsync();
-      await failing;
-    } finally {
-      vi.useRealTimers();
-    }
+    const busy = { request: () => Promise.reject(refusal("Too Many Requests", 429)) } as unknown as PublicClient;
+    await expect(collect(busy, 0n, 10n)).rejects.toThrow("Too Many Requests");
   });
 
   it("stops at once when the RPC doesn't answer anything", async () => {
