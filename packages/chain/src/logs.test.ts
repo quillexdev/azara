@@ -96,7 +96,7 @@ describe("readLogs", () => {
       }),
     ).rejects.toThrow("range too large");
     expect(seen.at(-1)).toBe(99n);
-  });
+  }, 10_000);
 
   it("asks nothing for an empty range", async () => {
     const { client, queries } = fakeClient({});

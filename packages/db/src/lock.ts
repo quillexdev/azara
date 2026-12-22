@@ -27,7 +27,9 @@ export async function holdLock<T>(
     if (!lost.signal.aborted) lost.abort(reason);
   };
   client.on("error", lose);
-  client.on("end", () => lose(new Error(`the connection holding the lock "${name}" ended`)));
+  client.on("end", () => {
+    lose(new Error(`the connection holding the lock "${name}" ended`));
+  });
   // Ending the connection is the only way to stop waiting for a lock.
   const stopWaiting = () => void client.end().catch(lose);
 

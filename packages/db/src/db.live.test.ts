@@ -3,7 +3,7 @@ import { balancesAt } from "@azara/chain/balances";
 import { getTableColumns, is, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { schemaVersion } from "./client.ts";
+import { openDatabase, schemaVersion } from "./client.ts";
 import { migrate } from "./migrate.ts";
 import * as schema from "./schema.ts";
 import { createTestDatabase } from "./testing/index.ts";
@@ -26,12 +26,15 @@ describe("migrations", () => {
   });
 
   it("create exactly the tables and columns of the typed schema", async () => {
-    const { rows } = await database.app.db.execute<{ name: string; columns: string[] }>(sql`
+    // Postgres shows each role only the columns it may use, and the migrator owns them all.
+    const migrator = openDatabase({ url: database.urls.migrator });
+    const { rows } = await migrator.db.execute<{ name: string; columns: string[] }>(sql`
       select c.table_schema || '.' || c.table_name as name,
         array_agg(c.column_name || ' ' || c.udt_name || case c.is_nullable when 'NO' then ' required' else '' end order by c.column_name) as columns
       from information_schema.columns c
       where c.table_schema in ('public', 'attester') and c.table_name <> 'schema_migrations'
       group by 1`);
+    await migrator.close();
     const inDatabase = new Map(rows.map(({ name, columns }) => [name, columns]));
     const typeNames: Record<string, string> = {
       bigint: "int8", "numeric(78, 0)": "numeric", integer: "int4", boolean: "bool", "timestamp with time zone": "timestamptz", "text[]": "_text",

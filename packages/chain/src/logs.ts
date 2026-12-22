@@ -29,7 +29,7 @@ const FIRST_SPAN = 10_000n;
 const LARGEST_SPAN = 1_000_000n;
 /** An answer this long may have been cut off without saying so. */
 const SUSPICIOUS_LENGTH = 10_000;
-const FAILURES_AT_ONE_BLOCK = 5;
+const FAILURES_AT_ONE_BLOCK = 4;
 const SUCCESSES_BEFORE_TRYING_MORE = 100;
 
 /** What the last queries taught about one client. All three count blocks. */
@@ -116,7 +116,7 @@ export async function readLogs(
       // A refusal can look like any other failure, so every failure makes the range smaller.
       failures = asked === 1n ? failures + 1 : 0;
       if (failures >= FAILURES_AT_ONE_BLOCK) throw error;
-      if (failures > 0) await sleep(500 * 2 ** failures, undefined, query.signal === undefined ? {} : { signal: query.signal });
+      if (failures > 0) await sleep(250 * 2 ** failures, undefined, query.signal === undefined ? {} : { signal: query.signal });
       slowDown(pace, asked);
       continue;
     }

@@ -13,7 +13,7 @@ function toOutboxTx(row: Row): OutboxTx {
 /** Keeps transactions in the schema that `db` looks in first. */
 export function createOutboxStore(db: Db): OutboxStore {
   const change = async (id: bigint, values: Partial<Row>) => {
-    await db.update(outboxTxs).set({ ...values, updatedAt: sql`now()` as unknown as Date }).where(eq(outboxTxs.id, id));
+    await db.update(outboxTxs).set({ ...values, updatedAt: sql`now()` }).where(eq(outboxTxs.id, id));
   };
   return {
     async enqueue(sender, { purpose, to, data, value = 0n }) {
