@@ -1,0 +1,55 @@
+// The payouts of one address, as the claim page shows them. Nothing here asks the chain, see
+// claims.ts for that.
+import type { AccountPayoutsResponse, Asset, PayoutStatus } from "@azara/protocol/api";
+
+export type Payout = AccountPayoutsResponse["items"][number];
+
+/** The order in which the groups appear. */
+export const PAYOUT_GROUPS = ["claimable", "upcoming", "claimed", "expired"] as const satisfies readonly PayoutStatus[];
+export type PayoutGroups = Record<PayoutStatus, Payout[]>;
+
+const LAST_DAYS = 7 * 86_400;
+
+export function payoutKey({ distributor, epochId }: Pick<Payout, "distributor" | "epochId">): string {
+  return `${distributor}/${epochId}`;
+}
+
+export type Total = { asset: Asset; amount: bigint };
+
+/** One sum for each asset. Two tokens can carry the same symbol, so what counts is the address. */
+export function totalsOf(payouts: readonly Payout[]): Total[] {
+  const totals = new Map<string, Total>();
+  for (const { asset, amount } of payouts) {
+    totals.set(asset.address, { asset, amount: (totals.get(asset.address)?.amount ?? 0n) + BigInt(amount) });
+  }
+  return [...totals.values()].sort((a, b) => (a.asset.address < b.asset.address ? -1 : 1));
+}
+
+export function countDistributors(payouts: readonly Payout[]): number {
+  return new Set(payouts.map(({ distributor }) => distributor)).size;
+}
+
+/** Time to say what happens to a payout that nobody claims. */
+export function isEnding({ expiresAt }: Payout, now: number): boolean {
+  return expiresAt !== null && expiresAt - now <= LAST_DAYS;
+}
+
+/**
+ * The API is always some seconds behind the chain. So whatever this visit has seen being claimed
+ * is taken out of the other groups and heads the claimed ones, until the API says the same.
+ */
+export function withClaimed(groups: PayoutGroups, claimed: ReadonlyMap<string, Payout>): PayoutGroups {
+  const known = new Set(groups.claimed.map(payoutKey));
+  const isOpen = (payout: Payout) => !claimed.has(payoutKey(payout));
+  return {
+    claimable: groups.claimable.filter(isOpen),
+    upcoming: groups.upcoming.filter(isOpen),
+    claimed: [...[...claimed].filter(([key]) => !known.has(key)).map(([, payout]) => payout), ...groups.claimed],
+    expired: groups.expired.filter(isOpen),
+  };
+}
+
+/** True while the API still offers something that has been claimed. */
+export function isBehind({ claimable }: PayoutGroups, claimed: ReadonlyMap<string, Payout>): boolean {
+  return claimable.some((payout) => claimed.has(payoutKey(payout)));
+}
