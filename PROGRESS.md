@@ -8,8 +8,9 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 
 - **Active step:** S5 and S6. Written and green: `packages/db`, `packages/chain`,
   `services/_shared`, `services/indexer`, `services/publisher`, `services/attester`
-- **Next action:** set up the services of `rehearsal` on Railway, deploy the contracts
-  there with `ops contracts-deploy`, and pass the gates of S5 and S6
+- **Next action:** the whole of `rehearsal` runs on Railway at `a698759` and waits for
+  contracts. As soon as `ops acceptance` exists, run it there and pass the gates of S5 and
+  S6. Then start the second round of helpers for the pages of the web app
 - **In parallel:** a workflow with helper agents writes `services/api`, the base of
   `apps/web`, the website texts and `services/ops`, one folder each, on this branch. A
   second one follows for the pages, the web suite and the visual review
@@ -45,7 +46,11 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | Railway service `Postgres`, in all three | `b3aec51e-d29f-48d6-b903-f22a94792a53` |
 | Railway service `workbench`, in rehearsal | `0e2acc5c-f627-4268-90ae-890b60ebb705`, volume `7df137d7-77d9-476c-9263-736cd901260c` at `/data` |
 | Railway service `chain`, in rehearsal | `cc3a5562-84bf-425d-98cd-1f67b23b39ea`, volume `fc49790b-5c60-492d-8042-923c415200b2` at `/data`, `chain-rehearsal.up.railway.app` |
-| Railway service `indexer` | `2c1785d9-5291-476b-8b9a-ca86f797620f`, not deployed yet |
+| Railway service `api` | `14f10c17-018d-4a61-a420-de191e9438f7`, in rehearsal `api-rehearsal-6e162f0a.up.railway.app` |
+| Railway service `indexer` | `2c1785d9-5291-476b-8b9a-ca86f797620f` |
+| Railway service `publisher` | `f6b43d8c-e207-479a-85d1-2289b65fe226`, two replicas in rehearsal (D-48) |
+| Railway service `attester` | `bd46350a-76ac-4281-af42-8c9b55379bb9` |
+| Railway service `ops` | `1995299d-ad77-463c-87f5-c4b7e6276dd7` |
 | Vercel project `azara` | `prj_8uwWru8jebHnyE4UpU1CyQsea47e`, `azara-psi.vercel.app` |
 | Vercel project `azara-staging` | `prj_tCMFMZUyMkyRLGRjNhxEARDYXAcB` |
 | Vercel project `azara-rehearsal` | `prj_uHv9HqkQP1DcJHT9Cyu0MTpyoTkF` |
@@ -72,11 +77,14 @@ Running cloud jobs: none. Stop the workbench when it is idle for more than an ho
   `git archive <sha> | tar -x -C <empty folder>`, then
   `railway up <folder> --path-as-root --project … --environment … --service … --detach`.
 - No dependency may be younger than three days. pnpm enforces it.
-- The three Postgres services were cloned from one another. Give each its own
-  password before staging and production hold data.
-
-## Failed attempts
-
+- To prepare an environment: `set-environment.mjs <env>` creates its services and stops,
+  `create-wallets.mjs --environment <env> > .run/<env>.wallets.txt` makes the wallets, and
+  running `set-environment.mjs <env> [--commit <sha>]` again sets every variable on Railway
+  and Vercel. Do this before each deployment, because it also sets `APP_COMMIT`.
+- `ops` runs the command in its variable `OPS_COMMAND` once and stops. In rehearsal: set
+  that variable, then `railway up` or `railway redeploy`, and read the log.
+- The wallets of rehearsal exist. Backups are in `.secrets/`, addresses in
+  `.run/rehearsal.wallets.txt`.
 - `railway usage` gave no answer within 40 seconds. A background job with a longer
   limit returned the numbers.
 - The first RPC measurement sent bursts and was answered with status 429. Every
