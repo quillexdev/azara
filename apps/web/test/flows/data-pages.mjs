@@ -4,13 +4,15 @@
 //   pnpm --filter @azara/web run pictures --then "node --input-type=module - < ../../apps/web/test/flows/data-pages.mjs"
 import { readFile } from "node:fs/promises";
 import { computeEpoch, readLedgerHeader, writeLedger } from "@azara/protocol";
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect as base } from "@playwright/test";
 import { address, VISITOR } from "../../apps/web/test/fixture-world.mjs";
 
 const { SITE_URL, WALLET_SCRIPT } = process.env;
 const wallet = await readFile(WALLET_SCRIPT, "utf8");
 const API = `http://localhost:${/FIXTURE_PORT = (\d+)/.exec(wallet)?.[1]}`;
 const browser = await chromium.launch();
+/** The workbench is slow while others use it. */
+const expect = base.configure({ timeout: 30_000 });
 
 const ROSE = address("distributor Rose Garden");
 const FERN = address("distributor The Fern and Bracken Exchange Fee Return");
@@ -26,7 +28,7 @@ const ledgerOf = async (path) => {
 
 async function open(path, { hasWallet = false, waitUntil = "load", prepare, ...options } = {}) {
   const context = await browser.newContext({ baseURL: SITE_URL, viewport: { width: 1280, height: 900 }, ...options });
-  context.setDefaultTimeout(15_000);
+  context.setDefaultTimeout(30_000);
   if (hasWallet) await context.addInitScript({ content: wallet });
   // The browser is silent about some of them.
   await context.addInitScript(() => {
@@ -46,7 +48,7 @@ async function open(path, { hasWallet = false, waitUntil = "load", prepare, ...o
 }
 
 const recompute = (page) => page.getByRole("button", { name: "Recompute" }).first();
-const says = (page, text) => expect(page.getByText(text, { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+const says = (page, text) => expect(page.getByText(text, { exact: true }).first()).toBeVisible();
 const rows = (page, caption) => page.getByRole("table", { name: caption }).getByRole("row");
 
 async function saved(page, press) {
@@ -72,15 +74,17 @@ const changeChain = (change) => async (page) => {
 const flows = {
   async "finds distributors without JavaScript"() {
     const page = await open("/explore", { javaScriptEnabled: false });
-    await expect(page.getByRole("link", { name: "Meadow 18" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sage Collective" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Meadow 18" })).toHaveCount(0); // the oldest one is on the second page
     await page.getByRole("searchbox", { name: "Name, token symbol or address" }).fill("rose garden");
     await page.getByRole("button", { name: "Search" }).click();
     await expect(page).toHaveURL(/\/explore\?.*q=rose\+garden/);
     await expect(page.getByRole("link", { name: "Rose Garden" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Meadow 18" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /Meadow/ })).toHaveCount(0);
     await page.goto("/explore");
     await page.getByRole("link", { name: "Next page" }).click();
     await expect(page.getByRole("link", { name: "First page" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Meadow 18" })).toBeVisible();
     return page;
   },
   async "keeps the filters in the link, also on the way back"() {

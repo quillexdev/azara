@@ -9,6 +9,9 @@ import {
 import { blockAt, CHAIN_ID, FACTORY, hash, OPERATORS } from "./fixture-world.mjs";
 
 const MULTICALL = "0xca11bde05977b3631167028862be2a173976ca11";
+const ZEROS = `0x${"0".repeat(64)}`;
+/** What the contract answers for a number that no epoch has. */
+const NO_EPOCH = { root: ZEROS, dataHash: ZEROS, policyHash: ZEROS, total: 0, claimed: 0, periodStart: 0, periodEnd: 0, proposedAt: 0 };
 /** Of every address: 0.25 ETH. */
 const BALANCE = 25n * 10n ** 16n;
 const GWEI = 10n ** 9n;
@@ -35,8 +38,7 @@ function readDistributor({ of, epochs }, functionName, args) {
   const payoutOf = (account) => epoch?.payouts.find((payout) => payout.account === account.toLowerCase());
   switch (functionName) {
     case "epoch": {
-      if (epoch === undefined) break;
-      const { detail } = epoch;
+      const detail = epoch?.detail ?? NO_EPOCH;
       return {
         root: detail.root, dataHash: detail.dataHash, policyHash: detail.policyHash, total: BigInt(detail.total), claimed: BigInt(detail.claimed),
         periodStart: BigInt(detail.periodStart), periodEnd: BigInt(detail.periodEnd), proposedAt: BigInt(detail.proposedAt),
