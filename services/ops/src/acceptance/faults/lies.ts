@@ -2,8 +2,9 @@
 // token says about its own balances. Nobody may be paid because of it.
 import { gunzipSync, gzipSync } from "node:zlib";
 import { firstBlockAtOrAfter, safeBlock } from "@azara/chain/blocks";
+import { maxPoolOf } from "@azara/chain/config";
 import { ledgers, tokens } from "@azara/db/schema";
-import { computeEpoch, hashLedger, nextPeriod, writeLedger, writeResult } from "@azara/protocol";
+import { computeEpoch, hashLedger, nextPeriod, writeLedger, writeResult, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
 import { distributorResponse, epochResponse } from "@azara/protocol/api";
@@ -14,7 +15,7 @@ import { NeedsAgent } from "../../autopilot/steps.ts";
 import { creationCode } from "../../contracts/build.ts";
 import { must, mustEqual, present } from "../check.ts";
 import {
-  countEpochs, createDistributor, HOLDER_POOL, holderRules, mintAbi, mustRefuse, payIn, POOL, publishRules, startPaying, stayQuiet, untilOpen, untilProposed, untilSafe,
+  countEpochs, createDistributor, holderRules, mintAbi, mustRefuse, payIn, POOL, publishRules, startPaying, stayQuiet, untilOpen, untilProposed, untilSafe,
 } from "../distributors.ts";
 import type { Notes } from "../runner.ts";
 import { patiently, readNow } from "../wallets.ts";
@@ -168,7 +169,10 @@ async function recomputeInBrowser({ env, log, signal }: FaultWorld, distributor:
 
 /** F8 */
 async function distrustToken(world: FaultWorld, notes: Notes): Promise<void> {
-  const { api, builds, client, database: { db }, minter, period, recipients, watch } = world;
+  const { api, builds, chain, client, config, database: { db }, minter, period, recipients, watch } = world;
+  const pool = maxPoolOf(config, ZERO_ADDRESS) / 1_000n + 7n; // with less, nobody is told that it waits
+  const issuer = world.nextIssuer();
+  await chain.client.setBalance({ address: issuer.address, value: (await client.getBalance({ address: issuer.address })) + pool });
   const token = await minter.deploy(creationCode(builds.contracts.SilentToken, [minter.address]));
   const holders = recipients.slice(0, 3).map(({ address }) => address);
   for (const holder of holders) {
@@ -176,7 +180,7 @@ async function distrustToken(world: FaultWorld, notes: Notes): Promise<void> {
   }
   const hash = await publishRules(world, holderRules(world, token, []));
   const { timestamp } = await client.getBlock();
-  const { address, startAt } = await startPaying(world, notes, hash, { startAt: timestamp + LATER, pool: HOLDER_POOL });
+  const { address, startAt } = await startPaying(world, notes, hash, { startAt: timestamp + LATER, pool, issuer });
   await watch.untilTime(startAt + period / 2n);
   const victim = present(holders[0], "nobody holds the token");
   const { transactionHash, logs } = await minter.send({ to: token, data: encodeFunctionData({ abi: shaveAbi, functionName: "shave", args: [victim, TOKEN] }) });
@@ -188,7 +192,7 @@ async function distrustToken(world: FaultWorld, notes: Notes): Promise<void> {
   const alarm = await untilAlarm(world, "publisher", "EPOCH_HELD", address);
   await stayQuiet(world);
   mustEqual("the number of epochs", await countEpochs(world, address), 0n);
-  mustEqual("the money", await readMoney(world, address), { available: HOLDER_POOL, reserved: 0n });
+  mustEqual("the money", await readMoney(world, address), { available: pool, reserved: 0n });
   const [row] = await db.select({ status: tokens.status }).from(tokens).where(eq(tokens.address, token));
   mustEqual("what is noted about the token", row?.status, "unreliable");
   notes.evidence({ alarm, token, account: victim });
