@@ -323,12 +323,13 @@ for (const [name, flow] of Object.entries(flows)) {
   try {
     const page = await flow();
     expect(page.problems).toEqual([]);
-    await page.context().close();
     console.log(`ok    ${name} (${Date.now() - started} ms)`);
   } catch (error) {
     failed += 1;
     console.log(`FAIL  ${name}: ${String(error).slice(0, 1_500)}`);
   }
+  // An open page keeps asking for news, also after its flow has failed.
+  await Promise.all(browser.contexts().map((context) => context.close()));
 }
 await browser.close();
 process.exit(failed === 0 ? 0 : 1);

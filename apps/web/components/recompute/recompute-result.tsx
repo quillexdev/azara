@@ -31,7 +31,7 @@ export function RecomputeResult({ outcome, isFile }: { outcome: Outcome; isFile:
       return (
         <Title
           kind="wrong"
-          text="The first lines don't look like the ones of a ledger. The page of every epoch offers its ledger as a download."
+          text="The first lines don't look like the ones of a ledger. The page of an epoch offers its ledger as a download after a recompute."
           title="This file isn't a ledger."
         />
       );
