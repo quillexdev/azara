@@ -124,6 +124,8 @@ export const WALLET_TEXT = {
   replaced: "This transaction was replaced in your wallet.",
   failedOnChain: "The transaction failed on chain, so nothing changed. The network still charged for gas.",
   refused: "The contract refused this transaction. Nothing was sent.",
+  /** One of many claims in a transaction that worked, and the contract has no reason against it. */
+  notClaimed: "This claim didn't go through. Try again.",
 } as const;
 
 export function gasText(gas: string): string {

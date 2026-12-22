@@ -19,8 +19,8 @@ import { useSite } from "./use-site.ts";
 import { getSender } from "./wallet.ts";
 
 type SendOptions = {
-  /** What has been achieved, in the words of the button: `Claimed 3 payouts`. */
-  done: string | ((receipt: TransactionReceipt) => string);
+  /** What has been achieved, in the words of the button: `Claimed 3 payouts`. Null when the receipt says that it was nothing. */
+  done: string | ((receipt: TransactionReceipt) => string | null);
   /** Better words for contract errors that mean something special in this call. */
   texts?: RevertTexts;
 };
@@ -50,7 +50,7 @@ export function useTransaction() {
       ]);
       const receipt = await runTransaction({ client: publicClient, ...sender, call, texts, onStep: setState });
       const text = typeof done === "string" ? done : done(receipt);
-      showToast({ tone: "done", text, link: explorerLink(receipt.transactionHash) });
+      if (text !== null) showToast({ tone: "done", text, link: explorerLink(receipt.transactionHash) });
       return receipt;
     } catch (error) {
       if (!(error instanceof WalletError)) console.error("the transaction failed:", error);
