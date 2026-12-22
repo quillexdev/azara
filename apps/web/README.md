@@ -86,6 +86,13 @@ checks one after the other.
   `useQuery({ queryKey: ["status"], queryFn: ({ signal }) => api.status({ signal }), refetchInterval: 15_000 })`.
 - Public pages stay below 180 KB of JavaScript. Whatever needs viem comes with `await import("@/lib/chain.ts")`, after
   somebody has asked for it.
+- **The acceptance tests read every page that another one links to**, with the rules in
+  `services/ops/src/acceptance/content`: it answers 200, has exactly one `<h1>`, and uses none of the words that promise
+  too much. Nothing that production loads names the test network, which is why `api.launch()` brings its schema along only
+  when it is called.
+- **The autopilot uses the site by the names of its buttons** (`services/ops/src/autopilot/browser.ts`). On `/claim` it
+  presses `Connect wallet` and `Claim all` and waits for the text `Claimed`. On the page of an epoch it presses
+  `Recompute` and waits for `Match` or `No match`.
 
 ## Look
 
