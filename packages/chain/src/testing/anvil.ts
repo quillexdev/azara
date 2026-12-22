@@ -37,7 +37,9 @@ export async function startChain(startTime = 1_767_225_600) {
   ], { stdio: "ignore" });
   const failed = new Promise<never>((_, reject) => {
     child.once("error", reject);
-    child.once("exit", (code) => reject(new Error(`anvil stopped with code ${code}`)));
+    child.once("exit", (code) => {
+      reject(new Error(`anvil stopped with code ${code}`));
+    });
   });
   failed.catch(() => undefined); // it also "fails" when the test stops it
 

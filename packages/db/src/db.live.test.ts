@@ -33,8 +33,11 @@ describe("migrations", () => {
       where c.table_schema in ('public', 'attester') and c.table_name <> 'schema_migrations'
       group by 1`);
     const inDatabase = new Map(rows.map(({ name, columns }) => [name, columns]));
-    const typeNames: Record<string, string> = { "bigint": "int8", "numeric(78)": "numeric", "integer": "int4", "boolean": "bool", "timestamp with time zone": "timestamptz", "text[]": "_text" };
-    const typed = Object.values(schema).filter((value): value is PgTable => is(value, PgTable));
+    const typeNames: Record<string, string> = {
+      bigint: "int8", "numeric(78, 0)": "numeric", integer: "int4", boolean: "bool", "timestamp with time zone": "timestamptz", "text[]": "_text",
+    };
+    const exported: unknown[] = Object.values(schema);
+    const typed = exported.filter((value) => is(value, PgTable));
     for (const table of typed) {
       const { name, schema: inSchema } = getTableConfig(table);
       const columns = Object.entries(getTableColumns(table)).map(([key, column]) => {
@@ -173,7 +176,11 @@ describe("singleton lock", () => {
 
   it("stops the work when the connection that holds the lock is lost", async () => {
     const work = database.app.withSingleton("fragile", (signal) =>
-      new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason as Error))));
+      new Promise((_, reject) => {
+        signal.addEventListener("abort", () => {
+          reject(signal.reason as Error);
+        });
+      }));
     const outcome = expect(work).rejects.toThrow();
     await expect.poll(async () => {
       const { rows } = await database.app.db.execute<{ pid: number }>(sql`
@@ -189,7 +196,9 @@ describe("singleton lock", () => {
     const holder = database.app.withSingleton("busy", () => new Promise<void>((resolve) => void (release = resolve)));
     const waiting = database.app.withSingleton("busy", () => Promise.resolve(), {
       signal: shutdown.signal,
-      onWaiting: () => shutdown.abort(new Error("shutting down")),
+      onWaiting: () => {
+        shutdown.abort(new Error("shutting down"));
+      },
     });
     await expect(waiting).rejects.toThrow();
     release();

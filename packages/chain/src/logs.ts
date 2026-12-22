@@ -30,21 +30,22 @@ const LARGEST_SPAN = 1_000_000n;
 /** An answer this long may have been cut off without saying so. */
 const SUSPICIOUS_LENGTH = 10_000;
 const FAILURES_AT_ONE_BLOCK = 5;
-const SUCCESSES_BEFORE_TRYING_MORE = 25;
+const SUCCESSES_BEFORE_TRYING_MORE = 100;
 
-/** What the last queries taught about one client. */
-type Pace = { span: bigint; refused: bigint | null; successes: number };
+/** What the last queries taught about one client. All three count blocks. */
+type Pace = { span: bigint; worked: bigint; refused: bigint | null; successes: number };
 const paces = new WeakMap<PublicClient, Pace>();
 
 function paceOf(client: PublicClient): Pace {
   const known = paces.get(client);
   if (known !== undefined) return known;
-  const fresh: Pace = { span: FIRST_SPAN, refused: null, successes: 0 };
+  const fresh: Pace = { span: FIRST_SPAN, worked: 0n, refused: null, successes: 0 };
   paces.set(client, fresh);
   return fresh;
 }
 
 function speedUp(pace: Pace): void {
+  pace.worked = pace.span;
   pace.successes += 1;
   if (pace.refused === null) {
     pace.span = pace.span * 2n < LARGEST_SPAN ? pace.span * 2n : LARGEST_SPAN;
@@ -58,13 +59,12 @@ function speedUp(pace: Pace): void {
 }
 
 function slowDown(pace: Pace, refused: bigint): void {
+  // Back to the length that worked. When that was refused, halve it.
+  if (pace.worked >= refused) pace.worked = 0n;
+  const half = refused / 2n > 0n ? refused / 2n : 1n;
+  pace.span = pace.worked > 0n ? pace.worked : half;
   pace.refused = refused;
-  pace.span = refused / 2n > 0n ? refused / 2n : 1n;
 }
-
-type RpcLog = {
-  address: Hex; blockNumber: Hex; blockHash: Hex; logIndex: Hex; transactionHash: Hex; topics: Hex[]; data: Hex; removed?: boolean;
-};
 
 async function getLogs(client: PublicClient, query: LogQuery, fromBlock: bigint, toBlock: bigint): Promise<Log[]> {
   const filter = {
@@ -73,18 +73,21 @@ async function getLogs(client: PublicClient, query: LogQuery, fromBlock: bigint,
     fromBlock: numberToHex(fromBlock),
     toBlock: numberToHex(toBlock),
   };
-  const logs = (await client.request({ method: "eth_getLogs", params: [filter] })) as RpcLog[];
+  const logs = await client.request({ method: "eth_getLogs", params: [filter] });
   return logs
-    .filter((log) => log.removed !== true)
-    .map((log) => ({
-      address: log.address.toLowerCase() as Address,
-      blockNumber: BigInt(log.blockNumber),
-      blockHash: log.blockHash,
-      logIndex: Number(log.logIndex),
-      transactionHash: log.transactionHash,
-      topics: log.topics,
-      data: log.data,
-    }))
+    .flatMap(({ address, blockNumber, blockHash, logIndex, transactionHash, topics, data, removed }) => {
+      const isMined = blockNumber !== null && blockHash !== null && logIndex !== null && transactionHash !== null;
+      if (!isMined || removed) return [];
+      return [{
+        address: address.toLowerCase() as Address,
+        blockNumber: BigInt(blockNumber),
+        blockHash,
+        logIndex: Number(logIndex),
+        transactionHash,
+        topics: [...topics],
+        data,
+      }];
+    })
     .sort((a, b) => (a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1));
 }
 

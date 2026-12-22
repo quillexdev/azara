@@ -11,7 +11,7 @@ const ALICE = `0x${"a1".repeat(20)}` as const;
 const BOB = `0x${"b0".repeat(20)}` as const;
 
 /** A chain with one log in every block that `step` divides, served by an RPC with limits. */
-function fakeClient(limits: { blocks?: bigint; logs?: number; step?: bigint; broken?: (from: bigint) => boolean }) {
+function fakeClient(limits: { blocks?: bigint; logs?: number; step?: bigint; brokenFrom?: bigint }) {
   const { step = 1n } = limits;
   const queries: { from: bigint; to: bigint; refused: boolean }[] = [];
   const request = ({ params }: { params: [Filter] }) => {
@@ -22,7 +22,7 @@ function fakeClient(limits: { blocks?: bigint; logs?: number; step?: bigint; bro
     const refused =
       (limits.blocks !== undefined && to - from + 1n > limits.blocks) ||
       (limits.logs !== undefined && count > limits.logs) ||
-      limits.broken?.(from) === true;
+      (limits.brokenFrom !== undefined && to >= limits.brokenFrom);
     queries.push({ from, to, refused });
     if (refused) return Promise.reject(new Error("range too large"));
     const logs = Array.from({ length: count }, (_, i) => ({
@@ -87,7 +87,7 @@ describe("readLogs", () => {
   });
 
   it("gives up when even one block cannot be read, and keeps what came before", async () => {
-    const { client } = fakeClient({ step: 10n, broken: (from) => from >= 100n });
+    const { client } = fakeClient({ step: 10n, brokenFrom: 100n });
     const seen: bigint[] = [];
     await expect(
       readLogs(client, { fromBlock: 0n, toBlock: 200n }, (_, upTo) => {

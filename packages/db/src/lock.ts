@@ -39,8 +39,9 @@ export async function holdLock<T>(
       [name],
     );
     if (attempt.rows[0]?.held !== true) {
-      onWaiting?.();
       signal?.addEventListener("abort", stopWaiting, { once: true });
+      onWaiting?.();
+      signal?.throwIfAborted();
       await client.query("select pg_advisory_lock(hashtextextended($1, 0))", [name]);
       signal?.removeEventListener("abort", stopWaiting);
     }

@@ -285,6 +285,9 @@ importers:
       '@types/pg':
         specifier: 8.23.1
         version: 8.23.1
+      viem:
+        specifier: 'catalog:'
+        version: 2.58.14(typescript@5.9.3)(zod@4.6.7)
 
   packages/protocol:
     dependencies:
