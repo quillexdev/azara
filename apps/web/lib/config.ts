@@ -17,7 +17,8 @@ export type Settings = {
   repoUrl: string;
 };
 
-const CHAIN_IDS: Record<AppEnv, number> = { rehearsal: 46630, staging: 46630, production: 4663 };
+/** Robinhood Chain. Production runs there, and nothing else does. */
+const MAIN_CHAIN_ID = "4663";
 const LOCAL_HOSTS = ["localhost", "127.0.0.1"];
 
 /** Checks everything at once, and names each variable that is wrong but never shows its value. */
@@ -32,7 +33,7 @@ export function readSettings(variables: Record<string, string | undefined>): Set
 
   const env = read("NEXT_PUBLIC_APP_ENV", "rehearsal, staging or production", parseEnv);
   const chainId = read("NEXT_PUBLIC_CHAIN_ID", "the chain of this environment", (value) =>
-    env === null || value === String(CHAIN_IDS[env]) ? Number(value) : null,
+    /^[1-9]\d*$/.test(value) && (env === "production") === (value === MAIN_CHAIN_ID) ? Number(value) : null,
   );
   const factory = read("NEXT_PUBLIC_FACTORY_ADDRESS", "an address", parseAddress);
   const apiUrl = url("NEXT_PUBLIC_API_URL");

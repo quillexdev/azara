@@ -5,7 +5,8 @@ import type { Chain, PublicClient, Transport } from "viem";
 import { robinhood, robinhoodTestnet } from "viem/chains";
 import { settings } from "./config.ts";
 
-const known = settings.chainId === robinhood.id ? robinhood : robinhoodTestnet;
+// Next replaces the variable while it builds, so production doesn't carry the other network along.
+const known = process.env.NEXT_PUBLIC_APP_ENV === "production" ? robinhood : robinhoodTestnet;
 
 /** The endpoints come from the settings, because the private chain shares its ID with the test network. */
 export const chain: Chain = defineChain({

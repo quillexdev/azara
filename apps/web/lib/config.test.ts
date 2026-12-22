@@ -24,6 +24,7 @@ describe("the settings of a build", () => {
     ["NEXT_PUBLIC_APP_ENV", "live"],
     ["NEXT_PUBLIC_CHAIN_ID", "4663"],
     ["NEXT_PUBLIC_CHAIN_ID", undefined],
+    ["NEXT_PUBLIC_CHAIN_ID", "0xb626"],
     ["NEXT_PUBLIC_API_URL", "http://api.example"],
     ["NEXT_PUBLIC_API_URL", "api.example"],
     ["NEXT_PUBLIC_RPC_URL", "javascript:alert(1)"],
