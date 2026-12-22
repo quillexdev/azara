@@ -49,6 +49,8 @@ const SHORTEST_LEAF = 7;
 const BARE_STEM = 1;
 const GAP = 0.05;
 const STEP = 0.05;
+/** Far more than any branch needs. It only makes sure that every search ends. */
+const MOST_STEPS = 600;
 const TWIG_ANGLE = 52;
 const LEAF_ANGLE = 50;
 
@@ -85,19 +87,15 @@ export function layoutBranch(root: Hex, payouts: readonly BranchPayout[], recipi
     const isTip = index === twigs.length - 1 && !hasBud;
     const angle = isTip ? 0 : side * (TWIG_ANGLE + 10 * (random() - 0.5));
     const twig = growTwig(part, isTip ? null : angle, random);
-    for (;;) {
-      const start = pointAt(spine, from);
-      const leaves = twig.leaves.map((leaf) => moveLeaf(leaf, start, start.angle + angle));
-      const circles = leaves.flatMap(cover);
-      if (!touches(circles, taken) && (isTip || !touches(circles, stemAround(spine, from)))) {
-        taken.push(...circles);
-        placed.push({ leaves, from, to: isTip ? null : endOf(start, start.angle + angle, twig.length), length: twig.length });
-        break;
-      }
-      from += STEP;
-    }
+    const { at, leaves } = findRoom(from, taken, (distance) => {
+      const start = pointAt(spine, distance);
+      return twig.leaves.map((leaf) => moveLeaf(leaf, start, start.angle + angle));
+    });
+    const start = pointAt(spine, at);
+    taken.push(...leaves.flatMap(cover));
+    placed.push({ leaves, from: at, to: isTip ? null : endOf(start, start.angle + angle, twig.length), length: twig.length });
     side = -side;
-    from += 2 * STEP;
+    from = at + 2 * STEP;
   });
 
   const last = placed.at(-1);
@@ -153,26 +151,32 @@ function growTwig(tree: Tree, angle: number | null, random: Random): Twig {
   const taken: Circle[] = angle === null ? [] : stemAcross(angle);
   const leaves: Placed[] = [];
   let side = random() < 0.5 ? -1 : 1;
-  let at = 0.1;
+  let at = 0;
   nodes.forEach((node, index) => {
     const isEnd = index === nodes.length - 1 && node.length === 1;
     const angles = node.map((_, position) =>
       isEnd ? 8 * (random() - 0.5) : (position === 0 ? side : -side) * (LEAF_ANGLE + 14 * (random() - 0.5)),
     );
-    for (;;) {
-      const here = node.map((leaf, position) => attach(leaf, at, angles[position] ?? 0));
-      const circles = here.flatMap(cover);
-      if (!touches(circles, taken)) {
-        taken.push(...circles);
-        leaves.push(...here);
-        break;
-      }
-      at += STEP;
-    }
+    const found = findRoom(at + 2 * STEP, taken, (distance) =>
+      node.map((leaf, position) => attach(leaf, distance, angles[position] ?? 0)),
+    );
+    at = found.at;
+    taken.push(...found.leaves.flatMap(cover));
+    leaves.push(...found.leaves);
     side = -side;
-    if (!(index === nodes.length - 1)) at += 2 * STEP;
   });
   return { leaves, length: at };
+}
+
+/** Moves on in small steps until the leaves touch nothing that is already there. */
+function findRoom(from: number, taken: readonly Circle[], place: (at: number) => Placed[]): { at: number; leaves: Placed[] } {
+  let at = from;
+  let leaves = place(at);
+  for (let step = 0; step < MOST_STEPS && touches(leaves.flatMap(cover), taken); step++) {
+    at += STEP;
+    leaves = place(at);
+  }
+  return { at, leaves };
 }
 
 /** A short stalk keeps the leaf off the twig. */
@@ -206,21 +210,15 @@ function pointAt(spine: Spine, at: number): Point & { angle: number } {
   return spine[Math.min(spine.length - 1, Math.round(at / STEP))] ?? { x: 0, y: 0, angle: -90 };
 }
 
-/** The part of the stem that a twig could run into. */
-function stemAround(spine: Spine, at: number): Circle[] {
-  const from = Math.round(at / STEP);
-  return spine.slice(Math.max(0, from - 60), from + 90).map(({ x, y }) => ({ x, y, r: 0.03 }));
-}
-
-/** The same in the frame of a twig that leaves the stem at an angle. */
+/** The stem in the frame of a twig that leaves it at an angle. It is thick enough to make up for the bend. */
 function stemAcross(angle: number): Circle[] {
-  return Array.from({ length: 80 }, (_, index) => ({ ...endOf({ x: 0, y: 0 }, -angle, (index - 30) * 0.1), r: 0.03 }));
+  return Array.from({ length: 80 }, (_, index) => ({ ...endOf({ x: 0, y: 0 }, -angle, (index - 30) * 0.1), r: 0.12 }));
 }
 
 /** How far the stem has to go so that the bud stands free. */
 function clearTip(spine: Spine, from: number, taken: readonly Circle[]): number {
   let at = from + 0.6;
-  while (touches([{ ...pointAt(spine, at + 0.15), r: 0.3 }], taken)) at += STEP;
+  for (let step = 0; step < MOST_STEPS && touches([{ ...pointAt(spine, at + 0.15), r: 0.3 }], taken); step++) at += STEP;
   return at;
 }
 

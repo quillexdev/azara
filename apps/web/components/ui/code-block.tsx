@@ -28,7 +28,7 @@ export function CodeBlock({ code, label }: Props) {
       <pre
         aria-label={label}
         className="max-h-112 overflow-auto p-4 font-mono text-15 -outline-offset-2"
-        role="region"
+        role="group"
         tabIndex={0}
       >
         <code>{code}</code>

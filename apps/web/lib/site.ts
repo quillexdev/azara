@@ -10,10 +10,12 @@ import type { SiteState } from "./use-site.ts";
 
 /** Open pages refresh until the contracts exist, so this may not be old. See docs/08 section 2. */
 const CONFIG_SECONDS = 10;
+/** Every page waits for this answer, and shows its texts rather than wait much longer. */
+const PATIENCE_MS = 2_500;
 
 export const getSite = cache(async (): Promise<SiteState & { isMismatched: boolean }> => {
   try {
-    const config = await api.config({ revalidate: CONFIG_SECONDS });
+    const config = await api.config({ revalidate: CONFIG_SECONDS, signal: AbortSignal.timeout(PATIENCE_MS) });
     // The build and the server have to name the same contracts, or funds could go to a wrong address.
     const isMismatched = config.factory !== settings.factory || config.chainId !== settings.chainId;
     const reason = isMismatched ? SETTINGS_MISMATCH : config.contractsReady ? null : CONTRACTS_NOT_LIVE;
