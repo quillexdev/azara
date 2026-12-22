@@ -12,7 +12,7 @@ import type { Abi } from "viem";
 const TOKENS = "test/mocks/Tokens.sol";
 const WALLETS = "test/mocks/Wallets.sol";
 
-/** Where each contract is written. The last three exist for the test suites only. */
+/** Where each contract is written. The last four exist for the test suites only. */
 const FILES = {
   AzaraFactory: "src/AzaraFactory.sol",
   AzaraDistributor: "src/AzaraDistributor.sol",
@@ -21,6 +21,7 @@ const FILES = {
   StagingToken: TOKENS,
   RehearsalWETH: TOKENS,
   SilentToken: TOKENS,
+  BusyToken: TOKENS,
   LegacyPayer: WALLETS,
   RejectingWallet: WALLETS,
 } as const;

@@ -14,7 +14,13 @@ const GAS_MARGIN_PERCENT = 130n;
 const SEND_AGAIN_MS = 15_000;
 const TIMES_SENT = 8;
 
-export type Call = { to: Address | null; data?: Hex; value?: bigint };
+export type Call = {
+  to: Address | null;
+  data?: Hex;
+  value?: bigint;
+  /** How much gas to allow. The RPC estimates it when this is left out. */
+  gas?: bigint;
+};
 
 /** What everybody in a run shares who works with the chain. */
 export type Link = {
@@ -83,19 +89,18 @@ export class Wallet {
     return lowercase(present(contractAddress, "the transaction created no contract"));
   }
 
-  async #sendNow({ to, data = "0x", value = 0n }: Call, beforeSending?: () => Promise<void>): Promise<TransactionReceipt> {
+  async #sendNow({ to, data = "0x", value = 0n, gas: allowed }: Call, beforeSending?: () => Promise<void>): Promise<TransactionReceipt> {
     const link = this.#link;
     const { client, chainId, signal } = link;
     const target = to === null ? {} : { to };
     const { address } = this;
+    const estimate = async (blockNumber: bigint) =>
+      ((await client.estimateGas({ account: address, data, value, blockNumber, ...target })) * GAS_MARGIN_PERCENT) / 100n;
     const { gas, count, baseFee } = await patiently(signal, async () => {
       // Everything is read at one block, so that an RPC with several servers can't mix two states.
       const { number: blockNumber, baseFeePerGas } = await newestBlock(link);
-      const [estimate, transactions] = await Promise.all([
-        client.estimateGas({ account: address, data, value, blockNumber, ...target }),
-        client.getTransactionCount({ address, blockNumber }),
-      ]);
-      return { gas: (estimate * GAS_MARGIN_PERCENT) / 100n, count: transactions, baseFee: baseFeePerGas ?? 0n };
+      const [limit, transactions] = await Promise.all([allowed ?? estimate(blockNumber), client.getTransactionCount({ address, blockNumber })]);
+      return { gas: limit, count: transactions, baseFee: baseFeePerGas ?? 0n };
     }).catch((error: unknown) => {
       const reason = revertName(error);
       throw reason === null ? error : new Error(`a call to ${to ?? "a new contract"} would fail: ${reason}`);

@@ -76,6 +76,31 @@ contract SilentToken is MintedToken {
     }
 }
 
+/// @dev Moves tokens between numbered accounts by itself, so that few transactions fill a whole ledger.
+contract BusyToken is MintedToken {
+    constructor(address minter_) ERC20("Busy Token", "BUSY") MintedToken(minter_) {}
+
+    function accountOf(uint256 number) public pure returns (address) {
+        return address(uint160(uint256(keccak256(abi.encode(number)))));
+    }
+
+    /// @dev Gives every account from `first` on the same amount.
+    function mintMany(uint256 first, uint256 count, uint256 amount) external {
+        if (msg.sender != minter) revert NotMinter();
+        for (uint256 i = first; i < first + count; i++) {
+            _mint(accountOf(i), amount);
+        }
+    }
+
+    /// @dev Transfer `i` goes from account `i` to the one `step` places after it, in a circle of `accounts`.
+    function moveMany(uint256 first, uint256 count, uint256 accounts, uint256 step, uint256 unit) external {
+        if (msg.sender != minter) revert NotMinter();
+        for (uint256 i = first; i < first + count; i++) {
+            _transfer(accountOf(i % accounts), accountOf((i + step) % accounts), (1 + i % 1000) * unit);
+        }
+    }
+}
+
 /// @dev Like the oldest dollar tokens: transfers return nothing.
 contract NoReturnToken {
     mapping(address account => uint256) public balanceOf;

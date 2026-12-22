@@ -4,14 +4,15 @@ import type { Outcome } from "../../command.ts";
 import { shareWorld } from "../chain/shared.ts";
 import { runScenarios } from "../runner.ts";
 import { withWorld } from "../world.ts";
+import { LARGE } from "./large.ts";
 import { LIES } from "./lies.ts";
 import { LOSSES } from "./losses.ts";
 import { OUTAGES } from "./outages.ts";
 import { faultVariables, openPrivateChain } from "./shared.ts";
 import type { FaultRun } from "./shared.ts";
 
-/** The database is lost last, when there is most to bring back. */
-const SCENARIOS = [...LIES, ...OUTAGES, ...LOSSES];
+/** The database is lost when there is something to bring back, and before the largest epoch would make that slow. */
+const SCENARIOS = [...LIES, ...OUTAGES, ...LOSSES, ...LARGE];
 
 export const faultSuite = {
   environments: ["rehearsal"],
