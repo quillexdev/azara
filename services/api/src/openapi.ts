@@ -174,6 +174,7 @@ export function addDocument(app: App, version: string): void {
 function writeDocument(app: App, version: string): object {
   const document = app.getOpenAPI31Document({
     openapi: "3.1.0", info: { title: "Azara API", version, description: ABOUT }, tags: TAGS,
+    security: [], // nobody needs a key
   });
   // The generator of the routes can't express "a named schema or null". Zod can.
   return { ...document, components: { schemas: describeSchemas() } };
