@@ -19,7 +19,6 @@ pub enum Mode {
 }
 
 /// The part of the header that the calculation uses.
-#[derive(Debug)]
 pub struct Header {
     pub chain_id: U256,
     pub distributor: Address,

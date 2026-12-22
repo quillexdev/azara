@@ -18,7 +18,9 @@ pub struct U256 {
 
 impl U256 {
     pub const ZERO: U256 = U256 { limbs: [0; LIMBS] };
-    pub const MAX: U256 = U256 { limbs: [u32::MAX; LIMBS] };
+    pub const MAX: U256 = U256 {
+        limbs: [u32::MAX; LIMBS],
+    };
 
     pub fn is_zero(self) -> bool {
         self == U256::ZERO
@@ -243,10 +245,8 @@ mod tests {
     fn halves(product: [u32; 2 * LIMBS]) -> (U256, U256) {
         let mut high = U256::ZERO;
         let mut low = U256::ZERO;
-        for i in 0..LIMBS {
-            low.limbs[i] = product[i];
-            high.limbs[i] = product[LIMBS + i];
-        }
+        low.limbs.copy_from_slice(&product[..LIMBS]);
+        high.limbs.copy_from_slice(&product[LIMBS..]);
         (high, low)
     }
 
@@ -364,7 +364,10 @@ mod tests {
         let half = power_of_two(255);
         let above_half = half.checked_add(U256::from(1)).expect("fits");
         assert_eq!(half.mul_div(above_half, above_half), Some(half));
-        assert_eq!(max.mul_div(half, above_half), max.checked_sub(U256::from(2)));
+        assert_eq!(
+            max.mul_div(half, above_half),
+            max.checked_sub(U256::from(2))
+        );
     }
 
     #[test]

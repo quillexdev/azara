@@ -15,9 +15,7 @@ pub struct Payout {
 pub fn sum_weights(weights: &[Weighted]) -> Result<U256, Failure> {
     let mut sum = U256::ZERO;
     for weighted in weights {
-        sum = sum
-            .checked_add(weighted.weight)
-            .ok_or(Failure::Overflow)?;
+        sum = sum.checked_add(weighted.weight).ok_or(Failure::Overflow)?;
     }
     Ok(sum)
 }

@@ -87,10 +87,7 @@ pub fn weigh(ledger: &Ledger) -> Result<Vec<Weighted>, Failure> {
             || account == header.distributor
             || excluded.binary_search(&account).is_ok();
         // Nobody can send more than they hold, so this is never below zero.
-        let weight = holder
-            .gained
-            .checked_sub(holder.lost)
-            .unwrap_or(U256::ZERO);
+        let weight = holder.gained.checked_sub(holder.lost).unwrap_or(U256::ZERO);
         if !left_out && !weight.is_zero() {
             weights.push(Weighted { account, weight });
         }
