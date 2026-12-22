@@ -9,7 +9,7 @@ import { eq, sql } from "drizzle-orm";
 import { CACHE } from "../caching.ts";
 import type { ApiContext, App } from "../context.ts";
 import { listProblems, TokenNotEligible } from "../errors.ts";
-import { answers, hashParams, policySchema, rawAnswers } from "../openapi.ts";
+import { bodyAnswers, hashParams, policySchema, rawAnswers } from "../openapi.ts";
 import type { Preflight } from "../preflight.ts";
 
 /**
@@ -31,7 +31,7 @@ const writeRoute = createRoute({
     "Do this before the transaction that creates a distributor or changes its rules. Sending the same rules again changes nothing. " +
     "Rules that no distributor uses are deleted after 7 days.",
   request: { body: { required: true, content: { "application/json": { schema: policySchema } } } },
-  responses: answers("Azara has the rules.", policyCreatedResponse, ["BAD_REQUEST", "POLICY_INVALID", "TOKEN_NOT_ELIGIBLE"]),
+  responses: bodyAnswers("Azara has the rules.", policyCreatedResponse, ["POLICY_INVALID", "TOKEN_NOT_ELIGIBLE"]),
 });
 
 export function addPolicies(app: App, { config, db }: ApiContext, preflight: Preflight): void {

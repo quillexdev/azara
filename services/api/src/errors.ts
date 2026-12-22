@@ -44,8 +44,8 @@ export class TokenNotEligible extends AzaraError {
   }
 }
 
-/** What Hono refuses by itself, before a route sees the request. */
-const REFUSALS: Partial<Record<ContentfulStatusCode, string>> = {
+/** What can be wrong with a body before a route sees it. All of them are BAD_REQUEST. */
+export const BODY_ERRORS: Partial<Record<ContentfulStatusCode, string>> = {
   400: "The body isn't valid JSON.",
   413: `The body is larger than ${MAX_BODY_KB} KB.`,
   415: "Send JSON with the header Content-Type: application/json.",
@@ -57,7 +57,7 @@ export type Explained = Omit<ErrorResponse["error"], "requestId"> & { status: Co
 export function explain(error: unknown): Explained {
   if (error instanceof HTTPException) {
     const { status } = error;
-    return { status, code: "BAD_REQUEST", message: REFUSALS[status] ?? ERRORS.BAD_REQUEST.message };
+    return { status, code: "BAD_REQUEST", message: BODY_ERRORS[status] ?? ERRORS.BAD_REQUEST.message };
   }
   if (error instanceof AzaraError && isApiCode(error.code)) {
     const { code, message } = error;

@@ -65,7 +65,9 @@ it("says what each endpoint is for, what it takes and how it can fail", () => {
     const inPath = [...name.matchAll(/\{(\w+)\}/g)].map(([, parameter]) => parameter);
     expect((operation.parameters ?? []).filter((parameter) => parameter.in === "path").map((parameter) => parameter.name), name).toEqual(inPath);
     for (const parameter of operation.parameters ?? []) expect(parameter.description, `${name} ${parameter.name}`).toMatch(/\.$/);
-    if (name.startsWith("post")) expect(operation.requestBody?.required, name).toBe(true);
+    if (!name.startsWith("post")) continue;
+    expect(operation.requestBody?.required, name).toBe(true);
+    expect(Object.keys(operation.responses), name).toEqual(expect.arrayContaining(["400", "413", "415"]));
   }
 });
 

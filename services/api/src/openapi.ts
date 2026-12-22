@@ -12,7 +12,7 @@ import { createRoute } from "@hono/zod-openapi";
 import { z } from "zod";
 import type { App } from "./context.ts";
 import { FIELD_TEXTS, SCHEMA_TEXTS } from "./descriptions.ts";
-import { ERRORS } from "./errors.ts";
+import { BODY_ERRORS, ERRORS } from "./errors.ts";
 
 export const policySchema = distributorResponse.shape.policy.unwrap();
 
@@ -92,6 +92,8 @@ export const epochParams = distributorParams.extend({
 /** Any route can end this way. */
 const COMMON: readonly ApiCode[] = ["RATE_LIMITED", "UPSTREAM_UNAVAILABLE", "INTERNAL"];
 
+const failure = (description: string) => ({ description, content: { "application/json": { schema: errorResponse } } });
+
 /** One answer for each status, because several codes can share one. */
 function refusals(codes: readonly ApiCode[]) {
   const byStatus = Map.groupBy([...codes, ...COMMON], (code) => ERRORS[code].status);
@@ -99,8 +101,7 @@ function refusals(codes: readonly ApiCode[]) {
     [...byStatus].map(([status, same]) => [
       status,
       {
-        description: same.map((code) => `\`${code}\`: ${ERRORS[code].message}`).join(" "),
-        content: { "application/json": { schema: errorResponse } },
+        ...failure(same.map((code) => `\`${code}\`: ${ERRORS[code].message}`).join(" ")),
         ...(status === 429
           ? { headers: { "Retry-After": { description: "Seconds to wait.", required: true, schema: { type: "integer" as const } } } }
           : {}),
@@ -119,6 +120,12 @@ export function answers<Schema extends z.ZodType>(
   codes: readonly ApiCode[] = [],
 ): { 200: { description: string; content: { "application/json": { schema: Schema } } } } {
   return { 200: { description, content: { "application/json": { schema } } }, ...refusals(codes) };
+}
+
+/** For a route that takes a body. */
+export function bodyAnswers<Schema extends z.ZodType>(description: string, schema: Schema, codes: readonly ApiCode[]): ReturnType<typeof answers<Schema>> {
+  const unread = Object.fromEntries(Object.entries(BODY_ERRORS).map(([status, message]) => [status, failure(`\`BAD_REQUEST\`: ${message}`)]));
+  return { ...unread, ...answers(description, schema, ["BAD_REQUEST", ...codes]) };
 }
 
 /** For a route that sends text as it was stored. The type leaves the content out, so that it can return any `Response`. */
@@ -172,7 +179,9 @@ function writeDocument(app: App, version: string): object {
   return { ...document, components: { schemas: describeSchemas() } };
 }
 
-type JsonSchema = { description?: string; properties?: Record<string, JsonSchema>; items?: JsonSchema; anyOf?: (JsonSchema & { type?: string })[]; [key: string]: unknown };
+type JsonSchema = {
+  description?: string; properties?: Record<string, JsonSchema>; items?: JsonSchema; anyOf?: JsonSchema[]; oneOf?: JsonSchema[]; [key: string]: unknown;
+};
 
 function describeSchemas(): Record<string, JsonSchema> {
   const { schemas } = z.toJSONSchema(z.globalRegistry, { uri: (id) => `#/components/schemas/${id}` }) as { schemas: Record<string, JsonSchema> };
@@ -186,15 +195,18 @@ function describeSchemas(): Record<string, JsonSchema> {
   }
   for (const [path, text] of Object.entries(SCHEMA_TEXTS)) {
     const [name = "", ...fields] = path.split(".");
-    const found = fields.reduce<JsonSchema | undefined>((schema, field) => propertiesOf(schema)?.[field], schemas[name]);
-    if (found === undefined) throw new Error(`the document has no ${path} to describe`);
-    found.description = text;
+    const named = schemas[name];
+    const found = fields.reduce((parents, field) => parents.flatMap((parent) => fieldsOf(parent, field)), named === undefined ? [] : [named]);
+    if (found.length === 0) throw new Error(`the document has no ${path} to describe`);
+    for (const schema of found) schema.description = text;
   }
   return schemas;
 }
 
-/** The fields of an object, also when it is the item of a list or can be null. */
-function propertiesOf(schema: JsonSchema | undefined): JsonSchema["properties"] {
-  const inner = schema?.items ?? schema?.anyOf?.find(({ type }) => type !== "null");
-  return inner === undefined ? schema?.properties : propertiesOf(inner);
+/** The fields with this name: of an object, of the items in a list, or of any variant. */
+function fieldsOf(schema: JsonSchema, field: string): JsonSchema[] {
+  const own = schema.properties?.[field];
+  const { items, anyOf = [], oneOf = [] } = schema;
+  const inner = [...(items === undefined ? [] : [items]), ...anyOf, ...oneOf];
+  return [...(own === undefined ? [] : [own]), ...inner.flatMap((part) => fieldsOf(part, field))];
 }

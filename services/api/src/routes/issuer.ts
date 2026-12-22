@@ -9,7 +9,7 @@ import { hashTypedData } from "viem";
 import { CACHE } from "../caching.ts";
 import type { ApiContext, App } from "../context.ts";
 import { readDistributor } from "../directory.ts";
-import { answers, distributorParams } from "../openapi.ts";
+import { bodyAnswers, distributorParams } from "../openapi.ts";
 import { checkDeadline, checkOwner } from "../signatures.ts";
 
 const LONGEST_NAME = 40;
@@ -23,8 +23,8 @@ const profileRoute = createRoute({
   method: "post", path: "/v1/distributors/{address}/profile", tags: ["Distributors"], summary: "Name a distributor",
   description: `${HOW_TO_SIGN} The type is \`Profile(string name,string description,string website,uint256 nonce,uint256 deadline)\`. \`nonce\` is the \`profileNonce\` of the distributor.`,
   request: { params: distributorParams, body: { required: true, content: { "application/json": { schema: profileRequest } } } },
-  responses: answers("The profile is public now.", acceptedResponse, [
-    "BAD_REQUEST", "DISTRIBUTOR_NOT_FOUND", "SIGNATURE_INVALID", "SIGNATURE_EXPIRED", "NOT_OWNER",
+  responses: bodyAnswers("The profile is public now.", acceptedResponse, [
+    "DISTRIBUTOR_NOT_FOUND", "SIGNATURE_INVALID", "SIGNATURE_EXPIRED", "NOT_OWNER",
   ]),
 });
 
@@ -32,8 +32,8 @@ const retryRoute = createRoute({
   method: "post", path: "/v1/distributors/{address}/retry", tags: ["Distributors"], summary: "Propose a stopped period again",
   description: `For a period whose epoch the owner cancelled. ${HOW_TO_SIGN} The type is \`Retry(uint256 periodStart,uint256 nonce,uint256 deadline)\`. \`nonce\` is the number of the cancelled epoch.`,
   request: { params: distributorParams, body: { required: true, content: { "application/json": { schema: retryRequest } } } },
-  responses: answers("The publisher computes the period again.", acceptedResponse, [
-    "BAD_REQUEST", "DISTRIBUTOR_NOT_FOUND", "SIGNATURE_INVALID", "SIGNATURE_EXPIRED", "NOT_OWNER", "RETRY_NOT_ALLOWED",
+  responses: bodyAnswers("The publisher computes the period again.", acceptedResponse, [
+    "DISTRIBUTOR_NOT_FOUND", "SIGNATURE_INVALID", "SIGNATURE_EXPIRED", "NOT_OWNER", "RETRY_NOT_ALLOWED",
   ]),
 });
 

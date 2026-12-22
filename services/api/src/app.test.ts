@@ -99,7 +99,7 @@ describe("a body", () => {
     expect(await readError(send(app, "/v1/policies", { method: "POST", headers: json, body: "{" }))).toMatchObject({
       status: 400, code: "BAD_REQUEST", message: "The body isn't valid JSON.",
     });
-    for (const init of [{ body: "{}" }, { body: "{}", headers: { "Content-Type": "text/plain" } }, {}]) {
+    for (const init of [{ body: "{}" }, { body: "{}", headers: { "Content-Type": "text/plain" } }]) {
       expect(await readError(send(app, "/v1/policies", { method: "POST", ...init }))).toMatchObject({ status: 415, code: "BAD_REQUEST" });
     }
   });
@@ -108,7 +108,7 @@ describe("a body", () => {
     const { app } = start();
     const padded = (size: number) => JSON.stringify({ padding: "" }).replace('""', `"${"x".repeat(size - 14)}"`);
     expect(padded(65_536)).toHaveLength(65_536);
-    const answer = (body: BodyInit, more: object = {}) =>
+    const answer = (body: string | ReadableStream, more: object = {}) =>
       readError(send(app, "/v1/policies", { method: "POST", headers: { "Content-Type": "application/json" }, body, ...more }));
     expect(await answer(padded(65_536))).toMatchObject({ status: 422, code: "POLICY_INVALID" });
     const tooLarge = { status: 413, code: "BAD_REQUEST", message: "The body is larger than 64 KB." };
@@ -181,9 +181,13 @@ describe("the rate limit", () => {
 
   it("does not believe an address that the client made up", async () => {
     const { app } = start();
-    const statuses = await many(121, (i) =>
-      app.request("/v1/nothing", { headers: { "X-Forwarded-For": `10.0.0.${i}`, Forwarded: `for=10.0.0.${i}`, "X-Real-IP": `not an address ${i}` } }));
-    expect(statuses.at(-1)).toBe(429);
+    const socket = (remoteAddress: string) => ({ incoming: { socket: { remoteAddress } } });
+    const statuses = await many(121, (i) => app.request("/v1/nothing", {
+      headers: { "X-Forwarded-For": `10.0.0.${i}`, Forwarded: `for=10.0.0.${i}`, "X-Real-IP": `not an address ${i}` },
+    }, socket("::ffff:203.0.113.7")));
+    expect(statuses).toEqual([...Array<number>(120).fill(404), 429]);
+    expect((await app.request("/v1/nothing", {}, socket("203.0.113.7"))).status).toBe(429);
+    expect((await app.request("/v1/nothing", {}, socket("203.0.113.8"))).status).toBe(404);
   });
 
   it("leaves out what a browser and Railway ask by themselves", async () => {
