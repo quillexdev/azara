@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { z } from "zod";
 import { defineCommand } from "./command.ts";
 import type { Outcome } from "./command.ts";
+import rehearsalReset from "./commands/rehearsal-reset.ts";
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 let database: TestDatabase;
@@ -60,6 +61,13 @@ describe("every command", () => {
     expect(await toy(run, { environments: ["rehearsal"] })([])).toBe(false);
     expect(run).not.toHaveBeenCalled();
     expect(await lastRun()).toMatchObject({ summary: { error: "toy only runs in rehearsal, and this is staging" } });
+  });
+
+  it("never empties the database of another environment", async () => {
+    vi.stubEnv("DATABASE_ADMIN_URL", database.urls.admin);
+    expect(await rehearsalReset([])).toBe(false);
+    expect(await lastRun()).toMatchObject({ command: "rehearsal-reset", summary: { error: "rehearsal-reset only runs in rehearsal, and this is staging" } });
+    expect(await database.app.db.$count(opsRuns)).toBeGreaterThan(1);
   });
 
   it("is recorded only at the end when it creates the tables anew", async () => {

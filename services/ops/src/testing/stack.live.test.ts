@@ -89,6 +89,11 @@ it("deploys only once, and says that the contracts are as they were built", asyn
   expect((await database.db.select().from(contractArtifacts)).map(({ commit }) => commit)).toEqual(Array.from({ length: 3 }, () => stack.env.APP_COMMIT));
 }, LONG);
 
+it("prepares the database again without losing anything", async () => {
+  expect(await run("database-setup")).toMatchObject({ code: 0, summary: { migrations: [] } });
+  expect(await database.db.$count(contractArtifacts)).toBe(3);
+}, LONG);
+
 it("knows what a launch would cost, and which commands there are", async () => {
   const estimate = await run("estimate-funding");
   expect(estimate.code).toBe(0);
