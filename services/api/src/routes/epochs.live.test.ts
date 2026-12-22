@@ -10,7 +10,7 @@ import { distributorAbi, EPOCH_STATUSES } from "@azara/protocol/abi";
 import { accountPayoutsResponse, epochResponse, epochsResponse, payoutsResponse, proofResponse } from "@azara/protocol/api";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createWorld, ETHER, fixed, get, PERIOD, readError, send, shares } from "../testing/world.ts";
+import { createWorld, ETHER, fixed, get, getPages, PERIOD, readError, send, shares } from "../testing/world.ts";
 import type { World } from "../testing/world.ts";
 
 const REVIEW = 15n;
@@ -144,10 +144,8 @@ describe("an epoch", () => {
 
     const { items } = await get(world.app, epochsResponse, `/v1/distributors/${address}/epochs`);
     expect(items.map(({ id, status }) => [id, status])).toEqual([[4, "cancelled"], [3, "cancelled"], [2, "cancelled"], [1, "cancelled"]]);
-    const page = await get(world.app, epochsResponse, `/v1/distributors/${address}/epochs?limit=3`);
-    const rest = await get(world.app, epochsResponse, `/v1/distributors/${address}/epochs?limit=3&cursor=${page.nextCursor ?? ""}`);
-    expect([page, rest].map((part) => part.items.map(({ id }) => id))).toEqual([[4, 3, 2], [1]]);
-    expect(rest.nextCursor).toBeNull();
+    const pages = await getPages(world.app, epochsResponse, `/v1/distributors/${address}/epochs?limit=3`);
+    expect(pages.map((page) => page.map(({ id }) => id))).toEqual([[4, 3, 2], [1]]);
   });
 
   it("shows what the attester checked, but only about this ledger", async () => {
@@ -200,17 +198,10 @@ describe("the payouts of an epoch", () => {
     await chain.wait(PERIOD);
     const { payouts: computed } = await world.propose(address, many, { id: 1, start: startAt, pool: ETHER });
     await world.index();
-    const seen: { account: Address; amount: string }[] = [];
-    let cursor: string | null = "";
-    for (let page = 0; cursor !== null && page < 10; page++) {
-      const path = `/v1/distributors/${address}/epochs/1/payouts?limit=20${cursor === "" ? "" : `&cursor=${cursor}`}`;
-      const { items, nextCursor }: { items: typeof seen; nextCursor: string | null } = await get(world.app, payoutsResponse, path);
-      expect(items.length).toBe(nextCursor === null ? 3 : 20);
-      seen.push(...items);
-      cursor = nextCursor;
-    }
+    const pages = await getPages(world.app, payoutsResponse, `/v1/distributors/${address}/epochs/1/payouts?limit=20`);
+    expect(pages.map((page) => page.length)).toEqual([20, 20, 20, 3]);
     const expected = [...computed].sort((a, b) => (a.amount === b.amount ? (a.account < b.account ? 1 : -1) : a.amount < b.amount ? 1 : -1));
-    expect(seen.map(({ account, amount }) => [account, amount])).toEqual(expected.map(({ account, amount }) => [account, String(amount)]));
+    expect(pages.flat().map(({ account, amount }) => [account, amount])).toEqual(expected.map(({ account, amount }) => [account, String(amount)]));
   });
 
   it("belong to the ledger that is on chain, and to no other one", async () => {
@@ -253,8 +244,8 @@ describe("the payouts of an account", () => {
     const opened = [];
     for (let i = 0; i < 3; i++) opened.push(await world.open(policy, { claimWindow: 100_000n }));
     await chain.wait(PERIOD);
-    for (const { address, startAt } of opened) await world.azara.attest(address, 1n, await world.propose(address, policy, { id: 1, start: startAt, pool: ETHER }));
-    await chain.wait(REVIEW);
+    const results = [];
+    for (const { address, startAt } of opened) results.push(await world.payOut(address, policy, { id: 1, start: startAt, pool: ETHER }));
     const [a, b, c] = opened.map(({ address }) => address);
     await world.index();
     const claimable = await listFor(world, fifth, "claimable");
@@ -262,34 +253,31 @@ describe("the payouts of an account", () => {
     expect(claimable.every(({ proof }) => proof !== null && proof.length > 0)).toBe(true);
     expect(await listFor(world, fifth, "claimed")).toEqual([]);
 
-    const chosen = claimable.find(({ distributor }) => distributor === b);
-    await world.azara.call(STRANGER, b ?? "0x", distributorAbi, "claim", [1n, fifth, BigInt(chosen?.amount ?? 0), chosen?.proof]);
+    const [, second] = results;
+    if (b === undefined || second === undefined) throw new Error("there are three distributors");
+    await world.claim(b, 1, second, fifth);
     await world.index();
     expect((await listFor(world, fifth, "claimed")).map(({ distributor }) => distributor)).toEqual([b]);
     expect((await listFor(world, fifth, "claimable")).map(({ distributor }) => distributor)).toEqual([c, a]);
     expect((await listFor(world, fifth)).map(({ status }) => status)).toEqual(["claimable", "claimed", "claimable"]);
 
-    const page = await get(world.app, accountPayoutsResponse, `/v1/accounts/${fifth}/payouts?limit=2`);
-    const rest = await get(world.app, accountPayoutsResponse, `/v1/accounts/${fifth}/payouts?limit=2&cursor=${page.nextCursor ?? ""}`);
-    expect([...page.items, ...rest.items].map(({ distributor }) => distributor)).toEqual([c, b, a]);
-    expect(rest.nextCursor).toBeNull();
+    const pages = await getPages(world.app, accountPayoutsResponse, `/v1/accounts/${fifth}/payouts?limit=2`);
+    expect(pages.map((page) => page.map(({ distributor }) => distributor))).toEqual([[c, b], [a]]);
   });
 
   it("include a claim from an epoch that Azara did not compute, and leave out the proof of a lost ledger", async () => {
     const world = await start();
     const { address, startAt } = await startPeriod(world, { claimWindow: 100_000n });
-    await world.azara.attest(address, 1n, await world.propose(address, policy, { id: 1, start: startAt, pool: ETHER }));
-    await chain.wait(REVIEW);
+    const result = await world.payOut(address, policy, { id: 1, start: startAt, pool: ETHER });
     await world.index();
-    const [payout] = await listFor(world, fifth);
     await world.db.delete(ledgers);
     expect(await listFor(world, fifth)).toMatchObject([{ status: "claimable", proof: null }]);
 
     await world.db.delete(payouts);
     expect(await listFor(world, fifth)).toEqual([]);
-    await world.azara.call(STRANGER, address, distributorAbi, "claim", [1n, fifth, BigInt(payout?.amount ?? 0), payout?.proof]);
+    const amount = await world.claim(address, 1, result, fifth);
     await world.index();
-    expect(await listFor(world, fifth)).toMatchObject([{ status: "claimed", amount: payout?.amount, epochId: 1, claim: { sentTo: fifth } }]);
+    expect(await listFor(world, fifth)).toMatchObject([{ status: "claimed", amount: String(amount), epochId: 1, claim: { sentTo: fifth } }]);
   });
 });
 

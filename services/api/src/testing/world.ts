@@ -9,8 +9,9 @@ import type { TestChain } from "@azara/chain/testing/anvil";
 import { chunk, createTransferStore } from "@azara/db";
 import { ledgers, payouts, policies } from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
-import { canonicalizePolicy, hashPolicy, writeResult, ZERO_ADDRESS } from "@azara/protocol";
-import type { Address, FixedPolicy, HoldersPolicy, Policy } from "@azara/protocol";
+import { canonicalizePolicy, hashPolicy, proofAt, writeResult, ZERO_ADDRESS } from "@azara/protocol";
+import type { Address, EpochResult, FixedPolicy, HoldersPolicy, Policy } from "@azara/protocol";
+import { distributorAbi } from "@azara/protocol/abi";
 import { errorResponse } from "@azara/protocol/api";
 import type { ErrorResponse } from "@azara/protocol/api";
 import { createLogger } from "@azara/shared";
@@ -56,6 +57,7 @@ export const shares = (sizes: readonly number[]): FixedPolicy["shares"] =>
   sizes.map((share, i) => ({ account: `0x${(i + 1).toString(16).padStart(40, "0")}`, share: String(share) }));
 
 export type World = Awaited<ReturnType<typeof createWorld>>;
+type NewEpoch = { id: number; start: bigint; end?: bigint; pool: bigint };
 
 export async function createWorld(chain: TestChain, change: Partial<Omit<ApiContext, "config">> & { config?: Partial<ChainConfig> } = {}) {
   const database = await createTestDatabase(inject("postgresPort"));
@@ -78,6 +80,23 @@ export async function createWorld(chain: TestChain, change: Partial<Omit<ApiCont
   const store = createTransferStore(db);
   const { signal } = new AbortController();
   let isRegistered = false;
+
+  /** The publisher's part, as docs/06 section 5 describes it: stores a ledger with its payouts and proposes it. */
+  async function propose(distributor: Address, policy: FixedPolicy, { id, start, end = start + PERIOD, pool }: NewEpoch) {
+    const result = await azara.propose(distributor, {
+      epochId: BigInt(id), policyHash: hashPolicy(policy), periodStart: start, periodEnd: end, pool,
+      shares: policy.shares.map(({ account, share }) => ({ account, share: BigInt(share) })),
+    });
+    const { dataHash, ledger, tree } = result;
+    await db.transaction(async (tx) => {
+      await tx.insert(ledgers).values({
+        dataHash, bodyGzip: gzipSync(ledger), rawBytes: ledger.length, resultGzip: gzipSync(writeResult(result)), tree: tree.nodes,
+      });
+      const rows = result.payouts.map((payout) => ({ distributor, epochId: id, dataHash, ...payout }));
+      for (const part of chunk(rows)) await tx.insert(payouts).values(part);
+    });
+    return result;
+  }
 
   return {
     azara, config, context, database, db, usd,
@@ -106,21 +125,22 @@ export async function createWorld(chain: TestChain, change: Partial<Omit<ApiCont
       return { ...created, startAt };
     },
 
-    /** The publisher's part, as docs/06 section 5 describes it: stores a ledger with its payouts and proposes it. */
-    async propose(distributor: Address, policy: FixedPolicy, { id, start, end = start + PERIOD, pool }: { id: number; start: bigint; end?: bigint; pool: bigint }) {
-      const result = await azara.propose(distributor, {
-        epochId: BigInt(id), policyHash: hashPolicy(policy), periodStart: start, periodEnd: end, pool,
-        shares: policy.shares.map(({ account, share }) => ({ account, share: BigInt(share) })),
-      });
-      const { dataHash, ledger, tree } = result;
-      await db.transaction(async (tx) => {
-        await tx.insert(ledgers).values({
-          dataHash, bodyGzip: gzipSync(ledger), rawBytes: ledger.length, resultGzip: gzipSync(writeResult(result)), tree: tree.nodes,
-        });
-        const rows = result.payouts.map((payout) => ({ distributor, epochId: id, dataHash, ...payout }));
-        for (const part of chunk(rows)) await tx.insert(payouts).values(part);
-      });
+    propose,
+
+    /** Proposes an epoch, confirms it and waits until it can be claimed. */
+    async payOut(distributor: Address, policy: FixedPolicy, epoch: NewEpoch) {
+      const result = await propose(distributor, policy, epoch);
+      await azara.attest(distributor, BigInt(epoch.id), result);
+      await chain.wait(15);
       return result;
+    },
+
+    /** Somebody claims for `account`. Returns the amount. */
+    async claim(distributor: Address, id: number, { tree, payouts: owed }: EpochResult, account: Address): Promise<bigint> {
+      const payout = owed.find((one) => one.account === account);
+      if (payout === undefined) throw new Error(`epoch ${id} has nothing for ${account}`);
+      await azara.call(9, distributor, distributorAbi, "claim", [BigInt(id), account, payout.amount, proofAt(tree, payout.treeIndex)]);
+      return payout.amount;
     },
   };
 }
@@ -149,6 +169,18 @@ export async function read<T>(schema: z.ZodType<T>, answer: Response | Promise<R
 }
 
 export const get = <T>(app: App, schema: z.ZodType<T>, path: string): Promise<T> => read(schema, send(app, path));
+
+/** The items of a whole list, page by page. `path` has to have a query. */
+export async function getPages<Item>(app: App, schema: z.ZodType<{ items: Item[]; nextCursor: string | null }>, path: string): Promise<Item[][]> {
+  const pages: Item[][] = [];
+  let cursor: string | null = null;
+  do {
+    const next: { items: Item[]; nextCursor: string | null } = await get(app, schema, cursor === null ? path : `${path}&cursor=${cursor}`);
+    pages.push(next.items);
+    cursor = next.nextCursor;
+  } while (cursor !== null);
+  return pages;
+}
 
 /** The status and the error of an answer that is no good one. */
 export async function readError(answer: Response | Promise<Response>): Promise<{ status: number } & ErrorResponse["error"]> {

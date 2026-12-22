@@ -1,0 +1,242 @@
+import { ISSUER } from "@azara/chain/testing/azara";
+import { startChain } from "@azara/chain/testing/anvil";
+import type { TestChain } from "@azara/chain/testing/anvil";
+import { tokenStream } from "@azara/db";
+import { chainCursors, epochJobs, policies, profiles, sourceChecks, tokens } from "@azara/db/schema";
+import { canonicalizePolicy, hashPolicy, ZERO_ADDRESS } from "@azara/protocol";
+import type { Address } from "@azara/protocol";
+import { distributorAbi } from "@azara/protocol/abi";
+import { distributorResponse } from "@azara/protocol/api";
+import type { DistributorResponse } from "@azara/protocol/api";
+import { HOLD_CODES } from "@azara/protocol/errors";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { storeHead } from "../../../indexer/src/contracts.ts";
+import { createWorld, ETHER, fixed, get, holders, PERIOD, readError, rpc, send } from "../testing/world.ts";
+import type { World } from "../testing/world.ts";
+
+const policy = fixed();
+const FIFTH: Address = "0x0000000000000000000000000000000000000005";
+
+let chain: TestChain;
+let world: World;
+
+beforeAll(async () => {
+  chain = await startChain();
+  world = await createWorld(chain);
+});
+afterAll(async () => {
+  await world.database.drop();
+  chain.stop();
+});
+
+/** A new app each time, because the funds of a distributor are remembered for some seconds. */
+async function read(address: Address): Promise<DistributorResponse> {
+  await world.index();
+  return get(world.another({}), distributorResponse, `/v1/distributors/${address}`);
+}
+const asIssuer = (address: Address, name: string, values: readonly unknown[] = []) =>
+  world.azara.call(ISSUER, address, distributorAbi, name, values);
+
+describe("a distributor", () => {
+  it("is described from its first block on", async () => {
+    const { address, startAt, receipt, splitter } = await world.open(policy, {
+      fund: 0n, reviewPeriod: 20n, claimWindow: 700n, splitter: { beneficiary: chain.address(6), shareBps: 4_000 },
+    });
+    const { timestamp } = await chain.client.getBlock({ blockNumber: receipt.blockNumber });
+    const body = await read(address);
+    expect(body).toEqual({
+      address, factory: world.azara.factory, owner: chain.address(ISSUER), pendingOwner: null,
+      asset: { address: ZERO_ADDRESS, symbol: "ETH", name: "Ether", decimals: 18 },
+      profile: null, profileNonce: "1",
+      operators: { publisher: chain.address(1), attester: chain.address(2), azara: true },
+      reviewPeriod: 20, claimWindow: 700, roleDelay: 120, staleAfter: 120, startAt: Number(startAt),
+      policyHash: hashPolicy(policy), policy, recipients: { kind: "fixed", count: 5 },
+      pendingPolicy: null, pendingOperators: null,
+      totals: { received: "0", claimed: "0", waiting: "0", available: "0" },
+      nextEpoch: {
+        periodStart: Number(startAt), periodEnd: Number(startAt + PERIOD), periodsCovered: 1, pool: "0", minPool: "1000", belowMinimum: true,
+      },
+      hold: null, indexing: null,
+      splitters: [{
+        address: splitter, beneficiary: chain.address(6), shareBps: 4_000, totalReceived: "0", totalShared: "0", createdTx: receipt.transactionHash,
+      }],
+      epochCount: 0, maxPool: String(2n * ETHER), sourceVerified: false,
+      createdAt: Number(timestamp), createdTx: receipt.transactionHash,
+      asOfBlock: String(await chain.client.getBlockNumber()), asOfTime: Number(await chain.now()),
+    });
+  });
+
+  it("adds up what came in, what was claimed and what waits, as the contract sees it", async () => {
+    const { address, startAt } = await world.open(policy);
+    await chain.wait(PERIOD);
+    const result = await world.payOut(address, policy, { id: 1, start: startAt, pool: ETHER });
+    const amount = await world.claim(address, 1, result, FIFTH);
+    await chain.send(7, address, "0x", 5n);
+    const { totals, epochCount } = await read(address);
+    expect(totals).toEqual({
+      received: String(ETHER + 5n), claimed: String(amount), waiting: String(result.total - amount), available: String(ETHER - result.total + 5n),
+    });
+    expect(epochCount).toBe(1);
+    expect(BigInt(totals.waiting) + BigInt(totals.available)).toBe(await chain.client.getBalance({ address }));
+  });
+
+  it("shows its profile, its next owner and that its source can be read", async () => {
+    const { address } = await world.open(policy);
+    await world.index();
+    const values = { name: "Bakery", description: "", website: "https://bakery.example/", signer: chain.address(ISSUER), nonce: 7n, updatedAt: new Date(1_800_000_000_900) };
+    await world.db.insert(profiles).values({ distributor: address, ...values });
+    await world.db.update(sourceChecks).set({ state: "verified" }).where(eq(sourceChecks.address, address));
+    await asIssuer(address, "transferOwnership", [chain.address(4)]);
+    expect(await read(address)).toMatchObject({
+      profile: { name: "Bakery", description: "", website: "https://bakery.example/", updatedAt: 1_800_000_000 }, profileNonce: "8",
+      owner: chain.address(ISSUER), pendingOwner: chain.address(4), sourceVerified: true,
+    });
+    await world.azara.call(4, address, distributorAbi, "acceptOwnership");
+    expect(await read(address)).toMatchObject({ owner: chain.address(4), pendingOwner: null });
+  });
+
+  it("answers NOT_FOUND for any other address", async () => {
+    for (const address of [ZERO_ADDRESS, world.usd, world.azara.factory]) {
+      expect(await readError(send(world.app, `/v1/distributors/${address}`))).toMatchObject({ status: 404, code: "DISTRIBUTOR_NOT_FOUND" });
+    }
+  });
+
+  it("works with an asset that Azara does not support, but promises no payout", async () => {
+    const token = await world.azara.deployToken("StagingToken");
+    const { address } = await world.open(fixed({ asset: token }));
+    await world.azara.mint(token, address, 5_000n);
+    expect(await read(address)).toMatchObject({
+      asset: { address: token, symbol: "StagingToken" }, maxPool: "0", totals: { available: "5000", received: "5000" }, nextEpoch: { pool: "0", belowMinimum: true },
+    });
+  });
+});
+
+describe("the next epoch", () => {
+  it("is the running period, and then all periods that have ended", async () => {
+    const { address, startAt } = await world.open(policy, { fund: 3n * ETHER });
+    const next = async () => (await read(address)).nextEpoch;
+    const running = { periodStart: Number(startAt), periodEnd: Number(startAt + PERIOD), periodsCovered: 1, minPool: "1000", belowMinimum: false };
+    expect(await next()).toEqual({ ...running, pool: String(2n * ETHER) }); // the most for one epoch
+    await chain.wait(PERIOD);
+    expect(await next()).toMatchObject(running);
+    await chain.wait(2n * PERIOD);
+    expect(await next()).toMatchObject({ periodStart: Number(startAt), periodEnd: Number(startAt + 3n * PERIOD), periodsCovered: 3 });
+  });
+
+  it("starts where the last one ended", async () => {
+    const { address, startAt } = await world.open(policy);
+    await chain.wait(PERIOD);
+    await world.payOut(address, policy, { id: 1, start: startAt, pool: 1_000n });
+    expect((await read(address)).nextEpoch).toMatchObject({ periodStart: Number(startAt + PERIOD), periodEnd: Number(startAt + 2n * PERIOD), periodsCovered: 1 });
+  });
+
+  it("follows new rules from the first period on for which they count", async () => {
+    const quick = fixed({ periodSeconds: "60", minPool: String(5n * ETHER) });
+    const { address, startAt } = await world.open(policy);
+    await asIssuer(address, "schedulePolicy", [hashPolicy(quick)]);
+    const effectiveAt = Number(await chain.now()) + 120;
+    const unknown = await read(address);
+    expect(unknown).toMatchObject({
+      policy, pendingPolicy: { policyHash: hashPolicy(quick), effectiveAt, policy: null, recipients: { kind: "unknown" } },
+      nextEpoch: { periodStart: Number(startAt), periodEnd: Number(startAt + PERIOD), belowMinimum: false },
+    });
+
+    // The second period begins after the change, so it needs the new rules, which nobody has uploaded yet.
+    await chain.wait(PERIOD);
+    await world.payOut(address, policy, { id: 1, start: startAt, pool: 1_000n });
+    expect(await read(address)).toMatchObject({ policy, nextEpoch: null });
+    await world.db.insert(policies).values({ hash: hashPolicy(quick), body: quick, canonical: canonicalizePolicy(quick) });
+    await chain.wait(120);
+    expect(await read(address)).toMatchObject({
+      policyHash: hashPolicy(policy), pendingPolicy: { policy: quick, recipients: { kind: "fixed", count: 5 } },
+      nextEpoch: { periodStart: Number(startAt + PERIOD), periodEnd: Number(startAt + PERIOD) + 120, periodsCovered: 2, minPool: String(5n * ETHER), belowMinimum: true },
+    });
+  });
+
+  it("is unknown while the rules are", async () => {
+    const { address } = await world.open(fixed({ minAmount: "3" }), { isUnknown: true });
+    expect(await read(address)).toMatchObject({ policy: null, recipients: { kind: "unknown" }, nextEpoch: null, indexing: null });
+  });
+});
+
+describe("what holds up the next epoch", () => {
+  it("is shown for every reason, with the epoch that was cancelled", async () => {
+    const { address, startAt } = await world.open(policy);
+    await world.index();
+    const job = { distributor: address, periodStart: startAt, state: "held" as const, epochId: 4 };
+    await world.db.insert(epochJobs).values(job);
+    const hold = async () => (await read(address)).hold;
+    expect(await hold()).toBeNull(); // no reason was given
+    for (const code of HOLD_CODES) {
+      await world.db.update(epochJobs).set({ lastErrorCode: code }).where(eq(epochJobs.distributor, address));
+      const epochId = code === "CANCELLED_BY_ISSUER" || code === "ATTESTER_REJECTED" ? 4 : null;
+      expect(await hold()).toEqual({ code, periodStart: Number(startAt), epochId });
+    }
+    // Only the period that comes next can be held up, and only while the job is held.
+    await world.db.update(epochJobs).set({ state: "building" }).where(eq(epochJobs.distributor, address));
+    expect(await hold()).toBeNull();
+    await world.db.update(epochJobs).set({ state: "held", periodStart: startAt - PERIOD }).where(eq(epochJobs.distributor, address));
+    expect(await hold()).toBeNull();
+  });
+
+  it("is not Azara's to say once the issuer has other operators", async () => {
+    const { address, startAt } = await world.open(policy);
+    await world.db.insert(epochJobs).values({ distributor: address, periodStart: startAt, state: "held", lastErrorCode: "POLICY_UNKNOWN" });
+    await asIssuer(address, "scheduleRoles", [chain.address(5), chain.address(6)]);
+    const effectiveAt = Number(await chain.now()) + 120;
+    expect(await read(address)).toMatchObject({
+      operators: { publisher: chain.address(1), azara: true }, hold: { code: "POLICY_UNKNOWN" },
+      pendingOperators: { publisher: chain.address(5), attester: chain.address(6), effectiveAt },
+    });
+    await chain.wait(120);
+    await asIssuer(address, "applyRoles");
+    expect(await read(address)).toMatchObject({
+      operators: { publisher: chain.address(5), attester: chain.address(6), azara: false }, pendingOperators: null, hold: null,
+    });
+  });
+});
+
+describe("reading the history of a token", () => {
+  it("shows how far it is, until it has caught up or has given up", async () => {
+    const token: Address = `0x${"7e".repeat(20)}`;
+    const { address } = await world.open(holders(token));
+    await world.index();
+    const stream = tokenStream(token);
+    const { db } = world;
+    await db.delete(chainCursors).where(eq(chainCursors.stream, stream));
+    const indexing = async () => (await get(world.another({}), distributorResponse, `/v1/distributors/${address}`)).indexing;
+    await storeHead(db, { number: 101_000n, timestamp: 1_900_000_000n }, { number: 101_000n, timestamp: 1_900_000_000n });
+    expect(await indexing()).toEqual({ token, percent: 0 });
+    await db.insert(chainCursors).values({ stream, startBlock: 1_000n, nextBlock: 1_000n });
+    for (const [nextBlock, percent] of [[1_000n, 0], [43_999n, 42], [95_999n, 94]] as const) {
+      await db.update(chainCursors).set({ nextBlock }).where(eq(chainCursors.stream, stream));
+      expect(await indexing()).toEqual({ token, percent });
+    }
+    await db.update(chainCursors).set({ nextBlock: 96_001n }).where(eq(chainCursors.stream, stream));
+    expect(await indexing()).toBeNull();
+    await db.update(chainCursors).set({ nextBlock: 50_000n }).where(eq(chainCursors.stream, stream));
+    await db.update(tokens).set({ status: "over_capacity" }).where(eq(tokens.address, token));
+    expect(await indexing()).toBeNull();
+  });
+});
+
+describe("an RPC that fails", () => {
+  it("is no reason to invent an amount", async () => {
+    const { address } = await world.open(policy);
+    await world.index();
+    const path = `/v1/distributors/${address}`;
+    for (const client of [rpc(), rpc((method) => (method === "eth_call" ? Promise.resolve("0x") : chain.reader.request({ method } as never)))]) {
+      expect(await readError(send(world.another({ client }), path))).toMatchObject({ status: 503, code: "UPSTREAM_UNAVAILABLE" });
+    }
+  });
+
+  it("never keeps a visitor waiting", async () => {
+    const { address } = await world.open(policy);
+    await world.index();
+    const startedAt = performance.now();
+    const silent = rpc(() => new Promise(() => undefined));
+    expect(await readError(send(world.another({ client: silent }), `/v1/distributors/${address}`))).toMatchObject({ status: 503, code: "UPSTREAM_UNAVAILABLE" });
+    expect(performance.now() - startedAt).toBeLessThan(7_500); // the website waits for eight seconds
+  });
+});

@@ -1,0 +1,200 @@
+import { DEPLOYER } from "@azara/chain/testing/azara";
+import { startChain } from "@azara/chain/testing/anvil";
+import type { TestChain } from "@azara/chain/testing/anvil";
+import type { Explorer, Holder } from "@azara/chain/explorer";
+import { tokens } from "@azara/db/schema";
+import { ZERO_ADDRESS } from "@azara/protocol";
+import type { Address, Hex } from "@azara/protocol";
+import { preflightResponse } from "@azara/protocol/api";
+import { encodeEventTopics, erc20Abi, numberToHex, pad } from "viem";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { ApiContext, App } from "./context.ts";
+import { createWorld, get, readError, rpc, send } from "./testing/world.ts";
+import type { World } from "./testing/world.ts";
+
+const DEAD: Address = "0x000000000000000000000000000000000000dead";
+const DAY = 86_400;
+
+let chain: TestChain;
+let world: World;
+let token: Address;
+/** Any contract that holds tokens. */
+let pool: Address;
+
+beforeAll(async () => {
+  chain = await startChain();
+  world = await createWorld(chain);
+  const { azara } = world;
+  pool = azara.factory;
+  token = await azara.deployToken("StagingToken");
+  await azara.mint(token, chain.address(DEPLOYER), 1_000_000n);
+  await chain.wait(2 * DAY);
+  await azara.transfer(DEPLOYER, token, pool, 400_000n);
+  await azara.transfer(DEPLOYER, token, DEAD, 250_001n);
+  await azara.transfer(DEPLOYER, token, chain.address(5), 300_000n);
+});
+afterAll(async () => {
+  await world.database.drop();
+  chain.stop();
+});
+beforeEach(async () => {
+  await world.db.delete(tokens);
+});
+
+/** Every new app starts with nothing remembered. */
+const fresh = (change: Partial<ApiContext> = {}) => world.another(change);
+const inspect = (app: App, address: Address) => get(app, preflightResponse, `/v1/tokens/${address}/preflight`);
+
+/** The chain through a function that sees, and can change, every answer. */
+const through = (change: (method: string, params: unknown, answer: () => Promise<unknown>) => Promise<unknown>) =>
+  rpc((method, params) => change(method, params, () => chain.client.request({ method, params } as never)));
+
+const explorer = (topHolders: () => Promise<Holder[]>) => ({ topHolders, creationTx: () => Promise.resolve(null) }) as unknown as Explorer;
+
+describe("a token that can be used", () => {
+  it("is described with its transfers of one day and the contracts among its holders", async () => {
+    const body = await inspect(fresh(), token);
+    expect(body).toMatchObject({
+      token: { address: token, symbol: "StagingToken", name: "Staging Token", decimals: 18 }, eligible: true, reasons: [], totalSupply: "1000000",
+      transfers24h: 3, // the first transfer is older than a day
+      projections: [{ periodSeconds: 60, transfers: 1, fits: true }, { periodSeconds: 3_600, transfers: 1, fits: true }],
+    });
+    expect(body.contracts).toEqual([
+      { address: pool, name: null, balance: "400000", shareOfSupplyBps: 4_000, isBurn: false },
+      { address: DEAD, name: null, balance: "250001", shareOfSupplyBps: 2_500, isBurn: true },
+    ]);
+    expect(body.asOfBlock).toBe(String(await chain.client.getBlockNumber()));
+  });
+
+  it("is looked at once, however many ask", async () => {
+    let requests = 0;
+    const app = fresh({ strangers: through((_method, _params, answer) => { requests += 1; return answer(); }) });
+    const [first, ...others] = await Promise.all(Array.from({ length: 8 }, () => inspect(app, token)));
+    const needed = requests;
+    expect(needed).toBeLessThan(60);
+    for (const other of others) expect(other).toEqual(first);
+    expect(await inspect(app, token)).toEqual(first);
+    expect(requests).toBe(needed);
+  });
+
+  it("gets the names of its holders from the explorer, if there is one", async () => {
+    const holders: Holder[] = [
+      { address: chain.address(5), balance: 300_000n, isContract: false, name: null },
+      { address: pool, balance: 200_000n, isContract: true, name: "Pool \u202e of <b>tokens</b>" },
+      { address: ZERO_ADDRESS, balance: 100_000n, isContract: false, name: null },
+      { address: DEAD, balance: 9_000_000n, isContract: false, name: null },
+    ];
+    const { contracts } = await inspect(fresh({ explorer: explorer(() => Promise.resolve(holders)) }), token);
+    expect(contracts).toEqual([
+      { address: pool, name: "Pool of <b>tokens</b>", balance: "200000", shareOfSupplyBps: 2_000, isBurn: false },
+      { address: DEAD, name: null, balance: "9000000", shareOfSupplyBps: 10_000, isBurn: true }, // more than there is
+    ]);
+  });
+
+  it("gets them from its transfers when the explorer fails or knows nobody", async () => {
+    for (const answer of [() => Promise.reject(new Error("the explorer is down")), () => Promise.resolve([])]) {
+      const { contracts, eligible } = await inspect(fresh({ explorer: explorer(answer) }), token);
+      expect(eligible).toBe(true);
+      expect(contracts.map(({ address }) => address)).toEqual([pool, DEAD]);
+    }
+  });
+
+  it("can be so new that nobody holds it", async () => {
+    const empty = await world.azara.deployToken("StagingToken");
+    expect(await inspect(fresh(), empty)).toMatchObject({ eligible: true, totalSupply: "0", transfers24h: 0, contracts: [] });
+  });
+});
+
+describe("a token that can't be used", () => {
+  it("is none at all", async () => {
+    for (const address of [ZERO_ADDRESS, chain.address(5), world.azara.factory]) {
+      expect(await inspect(fresh(), address)).toMatchObject({
+        token: null, eligible: false, reasons: ["NOT_ERC20"], totalSupply: null, transfers24h: null, projections: [], contracts: [],
+      });
+    }
+  });
+
+  it("changes balances without saying so", async () => {
+    const silent = await world.azara.deployToken("SilentToken");
+    await world.azara.mint(silent, chain.address(5), 1_000n);
+    expect(await inspect(fresh(), silent)).toMatchObject({ eligible: true });
+    const shave = [{ type: "function", name: "shave", stateMutability: "nonpayable", inputs: [{ type: "address" }, { type: "uint256" }], outputs: [] }] as const;
+    await world.azara.call(DEPLOYER, silent, shave, "shave", [chain.address(5), 1n]);
+    expect(await inspect(fresh(), silent)).toMatchObject({ token: { symbol: "SILENT" }, eligible: false, reasons: ["BALANCES_DONT_RECONCILE"], contracts: [] });
+  });
+
+  it("was found out by the indexer, whatever its last day looks like", async () => {
+    const app = fresh();
+    expect(await inspect(app, token)).toMatchObject({ eligible: true });
+    const row = { address: token, symbol: "StagingToken", name: "Staging Token", decimals: 18 };
+    await world.db.insert(tokens).values({ ...row, status: "unreliable" });
+    expect(await inspect(app, token)).toMatchObject({ eligible: false, reasons: ["BALANCES_DONT_RECONCILE"], contracts: [] });
+    await world.db.update(tokens).set({ status: "over_capacity" });
+    expect(await inspect(app, token)).toMatchObject({ eligible: false, reasons: ["CAPACITY"], contracts: [] });
+  });
+});
+
+describe("a token that is busy", () => {
+  const [TRANSFER] = encodeEventTopics({ abi: erc20Abi, eventName: "Transfer" });
+  /** As many transfers as wanted in one block, back and forth between two accounts. */
+  const busy = (count: number) => {
+    const [a, b] = [pad(chain.address(5)), pad(chain.address(6))];
+    return through(async (method, params, answer) => {
+      if (method !== "eth_getLogs") return answer();
+      const [{ fromBlock, toBlock }] = params as [{ fromBlock: Hex; toBlock: Hex }];
+      const latest = await chain.client.getBlockNumber();
+      if (BigInt(fromBlock) > latest || BigInt(toBlock) < latest) return [];
+      return Array.from({ length: count }, (_, i) => ({
+        address: token, blockNumber: numberToHex(latest), blockHash: pad("0x1"), logIndex: numberToHex(i), transactionHash: pad("0x2"),
+        topics: [TRANSFER, i % 2 === 0 ? a : b, i % 2 === 0 ? b : a], data: pad("0x1"), removed: false,
+      }));
+    });
+  };
+
+  it("fits only into periods that are short enough", async () => {
+    // At this pace a week and a half has 300,000 transfers, which is as much as an epoch should have.
+    const config = { ...world.config, allowedPeriods: [3_600n, 1_036_800n, 1_036_900n] };
+    const found = await inspect(fresh({ config, strangers: busy(25_000), explorer: explorer(() => Promise.resolve([])) }), token).catch((error: unknown) => error);
+    expect(found).toMatchObject({
+      eligible: true, transfers24h: 25_000,
+      projections: [{ periodSeconds: 3_600, transfers: 1_042, fits: true }, { periodSeconds: 1_036_800, transfers: 300_000, fits: true }, { periodSeconds: 1_036_900, transfers: 300_029, fits: false }],
+    });
+  });
+
+  it("is refused when no period is short enough, or when nobody can even count", async () => {
+    const config = { ...world.config, allowedPeriods: [1_036_900n] };
+    expect(await inspect(fresh({ config, strangers: busy(25_000) }), token)).toMatchObject({
+      eligible: false, reasons: ["CAPACITY"], transfers24h: 25_000, projections: [{ fits: false }], contracts: [],
+    });
+    expect(await inspect(fresh({ strangers: busy(300_001) }), token)).toMatchObject({
+      token: { symbol: "StagingToken" }, eligible: false, reasons: ["CAPACITY"], transfers24h: null, projections: [], contracts: [],
+    });
+  });
+});
+
+describe("a chain that does not answer", () => {
+  it("is no verdict about the token", async () => {
+    const unavailable = { status: 503, code: "UPSTREAM_UNAVAILABLE" };
+    const path = `/v1/tokens/${token}/preflight`;
+    expect(await readError(send(fresh({ strangers: rpc() }), path))).toMatchObject(unavailable);
+
+    let isDown = true;
+    const app = fresh({ strangers: through((method, _params, answer) => (isDown && method === "eth_getLogs" ? Promise.reject(new Error("limit exceeded")) : answer())) });
+    expect(await readError(send(app, path))).toMatchObject(unavailable);
+    isDown = false;
+    expect(await inspect(app, token)).toMatchObject({ eligible: true });
+  });
+
+  it("turns visitors away before too many wait for it", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const app = fresh({ strangers: through(async (_method, _params, answer) => { await held; return answer(); }) });
+    const wanted = Array.from({ length: 25 }, (_, i): Address => `0x${(i + 256).toString(16).padStart(40, "0")}`);
+    const answers = wanted.map((address) => send(app, `/v1/tokens/${address}/preflight`));
+    // Two are looked at and twenty wait, so three are one too many.
+    const refused = await Promise.all(answers.slice(22).map((answer) => readError(answer)));
+    expect(refused.map(({ code }) => code)).toEqual(Array<string>(3).fill("UPSTREAM_UNAVAILABLE"));
+    release();
+    for (const answer of await Promise.all(answers.slice(0, 22))) expect(answer.status).toBe(200);
+  });
+});
