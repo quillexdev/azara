@@ -70,15 +70,16 @@ const [name, ...rest] = process.argv.slice(2);
 
 /**
  * The Hobby plan allows 8 vCPU and 8 GB for one replica. See D-21. A service starts again
- * whatever ended it. A command of `ops` runs once, except for the autopilot. The rehearsal
- * has a second publisher, to prove that only one of them works. See D-48.
+ * whatever ended it. A command of `ops` runs once, except for the autopilot, which nobody
+ * watches for months: it has to start again after every failure, and keeps the copies of the
+ * database. The rehearsal has a second publisher, to prove that only one of them works. See D-48.
  */
 const SERVICES = {
   api: { cpu: 1, memory: 1, restart: "ALWAYS", health: "/readyz", migrates: true },
   indexer: { cpu: 2, memory: 2, restart: "ALWAYS", health: "/readyz" },
   publisher: { cpu: 2, memory: 4, restart: "ALWAYS", health: "/readyz", replicas: name === "rehearsal" ? 2 : 1 },
   attester: { cpu: 2, memory: 4, restart: "ALWAYS", health: "/readyz" },
-  ops: { cpu: 4, memory: 8, restart: name === "rehearsal" ? "NEVER" : "ON_FAILURE" },
+  ops: { cpu: 4, memory: 8, ...(name === "rehearsal" ? { restart: "NEVER" } : { restart: "ON_FAILURE", retries: 10_000, volume: "/backups" }) },
 };
 
 function fail(message) {
@@ -122,12 +123,13 @@ for (const service of Object.keys(SERVICES)) {
   console.log(`created the service ${service}`);
 }
 
-const settings = Object.entries(SERVICES).map(([service, { cpu, memory, restart, health, migrates, replicas = 1 }]) => [
+const settings = Object.entries(SERVICES).map(([service, { cpu, memory, restart, retries, health, migrates, replicas = 1 }]) => [
   idOf[service],
   {
     deploy: {
       limitOverride: { containers: { cpu, memoryBytes: memory * GB } },
       restartPolicyType: restart,
+      ...(retries === undefined ? {} : { restartPolicyMaxRetries: retries }),
       multiRegionConfig: { [REGION]: { numReplicas: replicas } },
       ...(health === undefined ? {} : { healthcheckPath: health, healthcheckTimeout: 300 }),
       ...(migrates ? { preDeployCommand: ["node dist/migrate.js"] } : {}),
@@ -140,6 +142,13 @@ ask(
 );
 
 const configOf = (id) => ask("query ($id: String!) { environment(id: $id) { config } }", { id }).environment.config;
+const mountsOf = (service) => Object.values(configOf(environment.id).services[idOf[service]]?.volumeMounts ?? {}).map(({ mountPath }) => mountPath);
+for (const [service, { volume: mountPath }] of Object.entries(SERVICES)) {
+  if (mountPath === undefined || mountsOf(service).includes(mountPath)) continue;
+  const input = { projectId: PROJECT, environmentId: environment.id, serviceId: idOf[service], mountPath, region: REGION };
+  ask("mutation ($input: VolumeCreateInput!) { volumeCreate(input: $input) { id } }", { input });
+  console.log(`created a volume at ${mountPath} for ${service}`);
+}
 const domainOf = (config) => Object.keys(config.services[idOf.api]?.networking?.serviceDomains ?? {})[0];
 if (domainOf(configOf(environment.id)) === undefined) {
   const input = { serviceId: idOf.api, environmentId: environment.id, targetPort: 8080 };

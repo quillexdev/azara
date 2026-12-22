@@ -16,17 +16,21 @@ repo → workbench → rehearsal (gladi penuh) → staging dan production siap �
 - Deploy: `railway up --service <svc> --environment <env> --detach`, lalu pantau status sampai sukses atau gagal. Jangan memakai GitHub Actions.
 - Variabel yang dibutuhkan saat build dideklarasikan dengan `ARG` di tahap yang memakainya. **Private key tidak pernah menjadi `ARG`.**
 
-| Service | Environment | Healthcheck | Sumber daya | Catatan |
-|---|---|---|---|---|
-| `postgres` | semua | bawaan | 2 GB, volume 20 GB | |
-| `api` | semua | `/readyz` | 1 vCPU / 1 GB | Domain publik. Pre-deploy: migrasi |
-| `indexer` | semua | `/readyz` | 2 vCPU / 2 GB | |
-| `publisher` | semua | `/readyz` | 2 vCPU / 4 GB | |
-| `attester` | semua | `/readyz` | 2 vCPU / 4 GB | Biner mesin dengan SHA-256 |
-| `ops` | semua | `/readyz` saat `autopilot` | 4 vCPU / 8 GB | Foundry, Node, Playwright |
-| `chain` | `rehearsal` | RPC | 2 vCPU / 4 GB, volume 5 GB | `anvil`, domain publik agar browser uji bisa membaca |
-| `workbench` | `rehearsal` | `/healthz` | 8 vCPU / 16 GB, volume 30 GB | Tanpa rahasia |
-| `rattle-forge` | `rehearsal` | n/a | Maksimum satu replika, volume 60 GB | Tanpa rahasia |
+Paket Hobby membatasi satu replika pada 8 vCPU dan 8 GB, dan satu volume pada 5 GB (D-21). Kelima service aplikasi diatur oleh `services/ops/scripts/set-environment.mjs`, jadi berkas itu yang menentukan bila tabel ini berbeda.
+
+| Service | Environment | Healthcheck | Sumber daya | Restart | Catatan |
+|---|---|---|---|---|---|
+| `Postgres` | semua | bawaan | Volume 5 GB | bawaan | Versi 18, tanpa alamat publik |
+| `api` | semua | `/readyz` | 1 vCPU / 1 GB | `ALWAYS` | Domain publik. Pre-deploy: migrasi |
+| `indexer` | semua | `/readyz` | 2 vCPU / 2 GB | `ALWAYS` | |
+| `publisher` | semua | `/readyz` | 2 vCPU / 4 GB | `ALWAYS` | Dua replika di `rehearsal` (D-48) |
+| `attester` | semua | `/readyz` | 2 vCPU / 4 GB | `ALWAYS` | Biner mesin dengan SHA-256 |
+| `ops` | semua | tidak ada, karena perintah sekali jalan berhenti sendiri | 4 vCPU / 8 GB | `rehearsal`: `NEVER`. Lainnya: `ON_FAILURE`, 10.000 kali | Foundry, Node, Playwright, `pg_dump`. Volume 5 GB di `/backups`, kecuali di `rehearsal` |
+| `chain` | `rehearsal` | RPC | 2 vCPU / 4 GB, volume 5 GB | `ALWAYS` | `anvil`, domain publik agar browser uji bisa membaca |
+| `workbench` | `rehearsal` | `/healthz` | 8 vCPU / 8 GB, volume 5 GB | bawaan | Tanpa rahasia |
+| `workbench-web` | `rehearsal` | tidak ada | 8 vCPU / 8 GB, tanpa volume | bawaan | Workbench kedua untuk build web dan browser (D-77). Tanpa rahasia |
+
+`rattle-forge` tidak dibuat, karena bootstrap Rattle butuh RAM yang tidak ada di paket ini (D-22).
 
 `staging` dan `production` yang belum punya kontrak berjalan dalam keadaan `awaiting_contracts`: sehat, murah, dan memeriksa `eth_getCode(FACTORY_ADDRESS)` setiap 60 detik. Begitu kode muncul, service mulai bekerja **tanpa deploy ulang**.
 
@@ -53,7 +57,7 @@ Perintah yang lebih lama dari 10 menit dijalankan dengan `--detach`, mengembalik
 
 Uji kontrak berjalan di workbench (S3), jadi tidak ada `contracts-test`.
 
-- Sekali jalan: `OPS_COMMAND`, kebijakan restart `NEVER`. `autopilot`: `ON_FAILURE`.
+- Sekali jalan: `OPS_COMMAND`, kebijakan restart `NEVER`. `autopilot`: `ON_FAILURE`. Perintah yang selesai dengan benar tidak diulang oleh keduanya.
 - Hasil ditulis ke tabel `ops_runs` dan log dalam bentuk JSON.
 - `contracts-build` berjalan di tahap build image dan menyimpan artefak, standard JSON input, serta bytecode ke dalam image. Yang dideploy ke testnet dan mainnet adalah artefak yang sama dengan yang diuji di `rehearsal`.
 - `contracts-deploy` menolak berjalan bila: chain ID RPC tidak cocok, nonce Treasury bukan 0, kode sudah ada di `FACTORY_ADDRESS`, publisher sama dengan attester, atau chain `4663` tanpa gerbang yang lulus untuk commit yang sama.
