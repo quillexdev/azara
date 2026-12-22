@@ -47,9 +47,9 @@ export type FundOptions = {
 export async function fundWallets(options: FundOptions, wallets: readonly Wallet[], payers: number): Promise<void> {
   const { client, config } = options;
   const prices = await readGasPrices(client);
-  const balances = await Promise.all(wallets.map(({ address }) => client.getBalance({ address })));
-  const missing = wallets.map((wallet, i) => ({
-    wallet, value: (i < payers ? priceOf(ISSUER_USAGE, prices) + ISSUER_POOLS : priceOf(WALLET_USAGE, prices)) - (balances[i] ?? 0n),
+  const missing = await Promise.all(wallets.map(async (wallet, i) => {
+    const balance = await client.getBalance({ address: wallet.address });
+    return { wallet, balance, value: (i < payers ? priceOf(ISSUER_USAGE, prices) + ISSUER_POOLS : priceOf(WALLET_USAGE, prices)) - balance };
   }));
   const [first, ...others] = missing;
   const bank = present(first, "there are no test wallets");
@@ -58,8 +58,11 @@ export async function fundWallets(options: FundOptions, wallets: readonly Wallet
   // A run that was killed may have left more with the first wallet than it needs itself.
   const wanted = bank.value + shared;
   if (wanted > 0n) {
+    // One that was killed while its payment was on the way left this same state. Its payment counts, so there is no second one.
+    const sent = await client.getTransactionCount({ address: bank.wallet.address });
+    const purpose = `test-wallets:${bank.wallet.address}:${sent}:${bank.balance}`;
     await withTreasury({ ...options, wallets: [bank.wallet.address] }, (treasury) =>
-      treasury.send({ purpose: `test-wallets:${Date.now()}`, to: bank.wallet.address, data: "0x", value: wanted }),
+      treasury.send({ purpose, to: bank.wallet.address, data: "0x", value: wanted }),
     );
   }
   if (payments.length === 0) return;
