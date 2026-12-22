@@ -129,5 +129,5 @@ function shareOut(batches: readonly Batch[], { startBlock, endBlock }: { startBl
 }
 
 export const LARGE: readonly FaultScenario[] = [
-  { id: "L1", title: "Pay 100,000 holders who made 500,000 transfers", environments: ["rehearsal"], isAlone: true, run: payLargest },
+  { id: "LARGE", title: "Pay 100,000 holders who made 500,000 transfers", environments: ["rehearsal"], isAlone: true, run: payLargest },
 ];

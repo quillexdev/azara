@@ -6,7 +6,7 @@ import type { Finding, Scenario } from "./runner.ts";
 const log = createLogger("ops", "test", "0000000");
 log.level = "silent";
 const { signal } = new AbortController();
-const stage = { world: null, appEnv: "staging", log, signal } as const;
+const stage = { world: null, appEnv: "staging", log, signal, only: [] } as const;
 
 const scenario = (id: string, run: Scenario<null>["run"], change: Partial<Scenario<null>> = {}): Scenario<null> => ({
   id, title: `about ${id}`, environments: TEST_NETWORKS, run, ...change,
@@ -70,6 +70,13 @@ it("runs most scenarios at the same time, and the others on their own", async ()
   const { findings } = await play([{ ...slow("F1"), isAlone: true }, slow("F2"), { ...slow("F3"), isAlone: true }, slow("F4")]);
   expect(seen).toEqual({ F1: ["F1"], F2: ["F2", "F4"], F3: ["F3"], F4: ["F4"] });
   expect(findings.map(({ id }) => id)).toEqual(["F2", "F4", "F1", "F3"]);
+});
+
+it("plays single scenarios when their IDs are given", async () => {
+  const scenarios = [scenario("C1", fine), scenario("C2", fine), { ...scenario("C3", fine), isAlone: true }];
+  const { findings } = await play(scenarios, { only: ["C3", "C1"] });
+  expect(findings.map(({ id }) => id)).toEqual(["C1", "C3"]);
+  await expect(play(scenarios, { only: ["C1", "C9"] })).rejects.toThrow("no scenario C9, only C1, C2, C3");
 });
 
 it("starts nothing any more after it was told to stop", async () => {

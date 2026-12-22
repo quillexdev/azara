@@ -5,6 +5,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { AppEnv } from "@azara/chain/config";
 import type { Db } from "@azara/db";
 import { AzaraError, computeEpoch, ENGINE_EXIT_CODES, isEngineErrorCode, writeLedger, writeResult } from "@azara/protocol";
 import { breakLedger, Random, randomLedger } from "@azara/protocol/testing/random";
@@ -13,7 +14,7 @@ import { readBeats } from "../autopilot/services.ts";
 import type { Outcome, Run } from "../command.ts";
 import { must, mustEqual } from "./check.ts";
 import { runProgram } from "./programs.ts";
-import { runScenarios } from "./runner.ts";
+import { runScenarios, stageOf } from "./runner.ts";
 import type { Notes, Scenario } from "./runner.ts";
 
 const FOLDER = fileURLToPath(new URL("../../../../engine/", import.meta.url));
@@ -125,15 +126,15 @@ async function measureLargest({ signal }: Bench, { evidence }: Notes): Promise<v
 const ONLY_HERE = ["rehearsal"] as const;
 
 const SCENARIOS: readonly Scenario<Bench>[] = [
-  { id: "E1", title: "Run the published engine, here and in the attester", environments: ONLY_HERE, run: checkRelease },
-  { id: "E2", title: "Answer every vector right with both engines", environments: ONLY_HERE, run: repeatVectors },
-  { id: "E3", title: "Agree on random ledgers, and on what is wrong with damaged ones", environments: ONLY_HERE, run: compareRandom },
-  { id: "E4", title: "Compute the largest epoch in time, with little memory", environments: ONLY_HERE, isAlone: true, run: measureLargest },
+  { id: "ENGINE1", title: "Run the published engine, here and in the attester", environments: ONLY_HERE, run: checkRelease },
+  { id: "ENGINE2", title: "Answer every vector right with both engines", environments: ONLY_HERE, run: repeatVectors },
+  { id: "ENGINE3", title: "Agree on random ledgers, and on what is wrong with damaged ones", environments: ONLY_HERE, run: compareRandom },
+  { id: "ENGINE4", title: "Compute the largest epoch in time, with little memory", environments: ONLY_HERE, isAlone: true, run: measureLargest },
 ];
 
 export const engineSuite = {
   environments: ONLY_HERE,
   variables: {},
-  run: ({ database: { db }, env, log, signal }: Run<{ APP_ENV: "rehearsal" | "staging" | "production" }>): Promise<Outcome> =>
-    runScenarios(SCENARIOS, { world: { db, signal }, appEnv: env.APP_ENV, log, signal }),
+  run: (run: Run<{ APP_ENV: AppEnv }>): Promise<Outcome> =>
+    runScenarios(SCENARIOS, { world: { db: run.database.db, signal: run.signal }, ...stageOf(run) }),
 } as const;

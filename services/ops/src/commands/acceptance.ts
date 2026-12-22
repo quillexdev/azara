@@ -1,5 +1,7 @@
 // `acceptance <suite>` plays the scenarios of docs/12 against the real services of this environment.
+// `acceptance <suite> <ID> …` plays only some of them, which never counts as a run of the suite.
 import { chainSuite } from "../acceptance/chain/index.ts";
+import { contentSuite } from "../acceptance/content/index.ts";
 import { contractsSuite } from "../acceptance/contracts.ts";
 import { apiSuite } from "../acceptance/endpoints/index.ts";
 import { engineSuite } from "../acceptance/engine.ts";
@@ -11,6 +13,7 @@ import type { Command } from "../command.ts";
 const SUITES: Record<string, Command> = {
   api: defineCommand({ name: "acceptance", ...apiSuite }),
   chain: defineCommand({ name: "acceptance", ...chainSuite }),
+  content: defineCommand({ name: "acceptance", ...contentSuite }),
   contracts: defineCommand({ name: "acceptance", ...contractsSuite }),
   engine: defineCommand({ name: "acceptance", ...engineSuite }),
   faults: defineCommand({ name: "acceptance", ...faultSuite }),

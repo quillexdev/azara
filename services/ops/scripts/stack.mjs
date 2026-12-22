@@ -4,6 +4,7 @@
 //   node services/ops/scripts/stack.mjs -- <command>       runs the command with the variables of ops, then stops
 //
 //   --empty            no contracts and no money yet, as after rehearsal-reset
+//   --web              the website as well, which takes a minute to build
 //   --logs <folder>    keeps what the programs write
 import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
@@ -14,14 +15,14 @@ const SECRET = /PASSWORD|SECRET|KEY|MNEMONIC|DATABASE/;
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { empty: { type: "boolean", default: false }, logs: { type: "string" } },
+  options: { empty: { type: "boolean", default: false }, web: { type: "boolean", default: false }, logs: { type: "string" } },
 });
 const stopped = new Promise((resolve) => {
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => resolve(130));
 });
 
 let code;
-const starting = startStack({ isEmpty: values.empty, logs: values.logs });
+const starting = startStack({ isEmpty: values.empty, hasWebsite: values.web, logs: values.logs });
 try {
   // Whoever stops it while it starts must not wait. Everything is undone on the way out.
   const stack = await Promise.race([starting, stopped]);

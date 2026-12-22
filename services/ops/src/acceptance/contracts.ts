@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { AppEnv } from "@azara/chain/config";
 import type { z } from "zod";
 import type { Outcome, Run } from "../command.ts";
 import { lowercase, openChain, operatorsOf, treasuryAccess } from "../context.ts";
@@ -13,7 +14,7 @@ import type { FactoryContext } from "../contracts/check.ts";
 import { must, mustEqual } from "./check.ts";
 import { runProgram } from "./programs.ts";
 import type { Answer } from "./programs.ts";
-import { once, runScenarios } from "./runner.ts";
+import { once, runScenarios, stageOf } from "./runner.ts";
 import type { Notes, Scenario } from "./runner.ts";
 
 const SOURCES = fileURLToPath(new URL("../../../../contracts/", import.meta.url));
@@ -68,15 +69,16 @@ async function checkDeployment(bench: Bench, { evidence }: Notes): Promise<void>
 const ONLY_HERE = ["rehearsal"] as const;
 
 const SCENARIOS: readonly Scenario<Bench>[] = [
-  { id: "K1", title: "Pass every test of the contracts with the compiler of this image", environments: ONLY_HERE, run: passTests },
-  { id: "K2", title: "Deploy what the compiler makes, and talk to it through the same interfaces", environments: ONLY_HERE, run: compareBuilds },
-  { id: "K3", title: "Find the factory of this image on the chain, with the limits of this environment", environments: ONLY_HERE, run: checkDeployment },
+  { id: "CONTRACTS1", title: "Pass every test of the contracts with the compiler of this image", environments: ONLY_HERE, run: passTests },
+  { id: "CONTRACTS2", title: "Deploy what the compiler makes, and talk to it through the same interfaces", environments: ONLY_HERE, run: compareBuilds },
+  { id: "CONTRACTS3", title: "Find the factory of this image on the chain, with the limits of this environment", environments: ONLY_HERE, run: checkDeployment },
 ];
 
 export const contractsSuite = {
   environments: ONLY_HERE,
   variables: treasuryAccess,
-  run: async ({ env, log, signal }: Run<z.infer<z.ZodObject<typeof treasuryAccess>>>): Promise<Outcome> => {
+  run: async (run: Run<z.infer<z.ZodObject<typeof treasuryAccess>> & { APP_ENV: AppEnv }>): Promise<Outcome> => {
+    const { env, log, signal } = run;
     const { config, client } = await openChain(env, { log, signal });
     const folder = await mkdtemp(path.join(tmpdir(), "azara-contract-tests-"));
     const [compiled, cache] = [path.join(folder, "out"), path.join(folder, "cache")];
@@ -90,7 +92,7 @@ export const contractsSuite = {
       config, client, signal, test, compiled, builds: loadBuilds(), operators: operatorsOf(env), treasury: lowercase(env.DEPLOYER_PRIVATE_KEY.address),
     };
     try {
-      return await runScenarios(SCENARIOS, { world, appEnv: env.APP_ENV, log, signal });
+      return await runScenarios(SCENARIOS, { world, ...stageOf(run) });
     } finally {
       await rm(folder, { recursive: true, force: true });
     }

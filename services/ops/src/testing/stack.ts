@@ -30,6 +30,8 @@ type Program = { stop: () => Promise<void>; signal: () => void };
 export type StackOptions = {
   /** Leaves everything as it is after `rehearsal-reset`: no contracts, and a Treasury without a balance. */
   isEmpty?: boolean;
+  /** Also builds and serves the website. The build writes into `apps/web`, so only one at a time for each checkout. */
+  hasWebsite?: boolean;
   /** Keeps what the programs write in this folder. Otherwise it goes when the stack stops. */
   logs?: string | undefined;
 };
@@ -77,7 +79,7 @@ function keepRunning(args: string[], env: Env, logFile: string): Program {
   };
 }
 
-export async function startStack({ isEmpty = false, logs }: StackOptions = {}): Promise<Stack> {
+export async function startStack({ isEmpty = false, hasWebsite = false, logs }: StackOptions = {}): Promise<Stack> {
   const folder = mkdtempSync(path.join(tmpdir(), "azara-stack-"));
   const programs: Program[] = [];
   /** What has to be undone, also when this process ends in the middle. */
@@ -163,7 +165,9 @@ export async function startStack({ isEmpty = false, logs }: StackOptions = {}): 
     };
     const apiPort = await somePort();
     const app = { ...shared, DATABASE_URL: databaseUrl("azara_app", passwords.APP_DB_PASSWORD) };
-    const site = { PUBLIC_API_URL: `http://127.0.0.1:${apiPort}`, WEB_ORIGIN: "http://127.0.0.1:3000" };
+    const webPort = hasWebsite ? await somePort() : "3000";
+    const site = { PUBLIC_API_URL: `http://127.0.0.1:${apiPort}`, WEB_ORIGIN: `http://127.0.0.1:${webPort}` };
+    const previewSecret = secret();
     const signer = { MAX_TX_FEE_WEI: "5000000000000000" };
     const rpcA = `${chainUrl}/a1,${chainUrl}/a2`;
     const rpcB = `${chainUrl}/b`;
@@ -172,7 +176,7 @@ export async function startStack({ isEmpty = false, logs }: StackOptions = {}): 
       ...app, ...site, ...passwords, ...secretsOf("ops"), PORT: await somePort(),
       RPC_URLS_A: `${chainUrl}/ops`, RPC_URLS_B: rpcB, DATABASE_ADMIN_URL: databaseUrl("postgres", ""),
       PUBLISHER_ADDRESS: Publisher, ATTESTER_ADDRESS: Attester, WEB_URL: site.WEB_ORIGIN,
-      SITE_PREVIEW_SECRET: secret(), INTERNAL_HMAC_SECRET: peerSecret, CHAIN_ADMIN_SECRET: chainSecret,
+      SITE_PREVIEW_SECRET: previewSecret, INTERNAL_HMAC_SECRET: peerSecret, CHAIN_ADMIN_SECRET: chainSecret,
     };
     const ops = (...command: string[]) => run(process.execPath, ["services/ops/src/main.ts", ...command], env);
     await succeed("database-setup", ops("database-setup"));
@@ -197,6 +201,17 @@ export async function startStack({ isEmpty = false, logs }: StackOptions = {}): 
     };
     // The rehearsal has two publishers, of which only one works at a time. See D-48.
     await Promise.all([...SERVICES.map((name) => startService(name)), startService("publisher", "publisher-2")]);
+
+    if (hasWebsite) {
+      const next = "apps/web/node_modules/next/dist/bin/next";
+      const settings = {
+        NEXT_PUBLIC_APP_ENV: "rehearsal", NEXT_PUBLIC_CHAIN_ID: shared.CHAIN_ID, NEXT_PUBLIC_API_URL: site.PUBLIC_API_URL,
+        NEXT_PUBLIC_RPC_URL: `${chainUrl}/web`, NEXT_PUBLIC_EXPLORER_URL: "", NEXT_PUBLIC_FACTORY_ADDRESS: AzaraFactory,
+        NEXT_PUBLIC_SITE_URL: site.WEB_ORIGIN, NEXT_PUBLIC_REPO_URL: "https://github.com/quillexdev/azara", SITE_PREVIEW_SECRET: previewSecret,
+      };
+      await succeed("building the website", run(process.execPath, [next, "build", "apps/web"], settings));
+      await start("web", [next, "start", "apps/web", "--port", webPort], settings, webPort, "/");
+    }
 
     const envFile = path.join(folder, "ops.env");
     writeFileSync(envFile, Object.entries(env).map(([name, value]) => `${name}='${value}'\n`).join(""), { mode: 0o600 });

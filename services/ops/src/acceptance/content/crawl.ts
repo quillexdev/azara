@@ -1,0 +1,97 @@
+// Follows every link of the website from page to page, and keeps what a visitor gets to read and
+// what the browser gets to load.
+import type { BrowserContext } from "@playwright/test";
+import { z } from "zod";
+import { must, present } from "../check.ts";
+import { kindOf } from "./rules.ts";
+
+const PAGES_AT_ONCE = 4;
+/** So many pages of the same kind stand for all of them. */
+const PER_KIND = 3;
+/** Some pages never fall silent, so this is how long to wait for it. */
+const SETTLE_MS = 10_000;
+const LOAD_WITHIN_MS = 60_000;
+
+export type SitePage = {
+  path: string;
+  status: number;
+  html: string;
+  language: string;
+  headings: number;
+  /** Every piece of text on its own, also those that only a screen reader finds. */
+  texts: string[];
+  /** Whole addresses. */
+  links: string[];
+};
+
+export type Crawl = { pages: SitePage[]; scripts: Map<string, string> };
+
+/** Runs in the page. */
+const READ_PAGE = `(() => {
+  const texts = [];
+  const note = (text) => {
+    const trimmed = (text ?? "").replace(/\\s+/g, " ").trim();
+    if (trimmed !== "") texts.push(trimmed);
+  };
+  note(document.title);
+  note(document.querySelector('meta[name="description"]')?.content);
+  for (const name of ["aria-label", "alt", "title", "placeholder"]) {
+    for (const element of document.querySelectorAll("[" + name + "]")) note(element.getAttribute(name));
+  }
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    if (walker.currentNode.parentElement.closest("script, style, noscript, template") === null) note(walker.currentNode.data);
+  }
+  return {
+    language: document.documentElement.lang,
+    headings: document.querySelectorAll("h1").length,
+    texts,
+    links: [...document.querySelectorAll("a[href]")].map(({ href }) => href),
+  };
+})()`;
+const pageContent = z.object({ language: z.string(), headings: z.number(), texts: z.array(z.string()), links: z.array(z.string()) });
+
+/** Starts with these paths. Links with a query only count without it. */
+export async function crawl(context: BrowserContext, siteUrl: string, paths: readonly string[], signal: AbortSignal): Promise<Crawl> {
+  const { origin } = new URL(siteUrl);
+  const queue = [...paths];
+  const visited = new Set(paths.map((path) => path.split("?")[0]));
+  const kinds = new Map<string, number>();
+  const pages: SitePage[] = [];
+  const files = new Set<string>();
+
+  const visit = async (path: string): Promise<void> => {
+    const page = await context.newPage();
+    page.on("response", (response) => {
+      if (response.request().resourceType() === "script" && new URL(response.url()).origin === origin) files.add(response.url());
+    });
+    try {
+      const response = present(await page.goto(path, { timeout: LOAD_WITHIN_MS }), `${path} did not load`);
+      const html = await response.text();
+      await page.waitForLoadState("networkidle", { timeout: SETTLE_MS }).catch(() => undefined);
+      const content = pageContent.parse(await page.evaluate(READ_PAGE));
+      pages.push({ path, status: response.status(), html, ...content });
+      for (const link of content.links.filter((href) => URL.canParse(href)).map((href) => new URL(href))) {
+        const kind = kindOf(link.pathname);
+        if (link.origin !== origin || visited.has(link.pathname) || (kinds.get(kind) ?? 0) >= PER_KIND) continue;
+        kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+        visited.add(link.pathname);
+        queue.push(link.pathname);
+      }
+    } finally {
+      await page.close();
+    }
+  };
+  while (queue.length > 0) {
+    signal.throwIfAborted();
+    await Promise.all(queue.splice(0, PAGES_AT_ONCE).map(visit));
+  }
+
+  const scripts = new Map<string, string>();
+  for (const url of files) {
+    const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(LOAD_WITHIN_MS)]) });
+    must(response.ok, `${url} answered with ${response.status}`);
+    scripts.set(new URL(url).pathname, await response.text());
+  }
+  return { pages: pages.sort((a, b) => (a.path < b.path ? -1 : 1)), scripts };
+}

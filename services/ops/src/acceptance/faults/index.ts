@@ -2,7 +2,7 @@
 // them, and only there nobody is harmed when the database is lost.
 import type { Outcome } from "../../command.ts";
 import { shareWorld } from "../chain/shared.ts";
-import { runScenarios } from "../runner.ts";
+import { runScenarios, stageOf } from "../runner.ts";
 import { withWorld } from "../world.ts";
 import { LARGE } from "./large.ts";
 import { LIES } from "./lies.ts";
@@ -20,7 +20,7 @@ export const faultSuite = {
   // F7 removes every row that a command could have written at its start.
   rebuildsDatabase: true,
   run: async (run: FaultRun): Promise<Outcome> => {
-    const { env, log, signal } = run;
+    const { env } = run;
     const chain = openPrivateChain(env);
     const setRight = async () => {
       await chain.setDoors({});
@@ -29,7 +29,7 @@ export const faultSuite = {
     // An earlier run may have been killed in the middle of a fault.
     await setRight();
     return await withWorld(run, (world) =>
-      runScenarios(SCENARIOS, { world: { ...shareWorld(world), env, chain }, appEnv: env.APP_ENV, log, signal }),
+      runScenarios(SCENARIOS, { world: { ...shareWorld(world), env, chain }, ...stageOf(run) }),
     );
   },
 } as const;

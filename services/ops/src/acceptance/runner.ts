@@ -4,7 +4,7 @@ import { toJson } from "@azara/protocol";
 import type { Hex } from "@azara/protocol";
 import { censor } from "@azara/shared";
 import type { Logger } from "@azara/shared";
-import type { Outcome } from "../command.ts";
+import type { Outcome, Run } from "../command.ts";
 
 export const TEST_NETWORKS = ["rehearsal", "staging"] as const satisfies readonly AppEnv[];
 export const EVERYWHERE = [...TEST_NETWORKS, "production"] as const satisfies readonly AppEnv[];
@@ -51,12 +51,27 @@ export type Finding = {
   evidence: Record<string, unknown>;
 };
 
-export type Stage<World> = { world: World; appEnv: AppEnv; log: Logger; signal: AbortSignal };
+export type Stage<World> = {
+  world: World;
+  appEnv: AppEnv;
+  log: Logger;
+  signal: AbortSignal;
+  /** The IDs of those that are wanted. Empty for all of them. */
+  only: readonly string[];
+};
+
+/** What the runner needs from a command. Words after the name of a suite pick single scenarios of it. */
+export const stageOf = ({ env, args, log, signal }: Pick<Run<{ APP_ENV: AppEnv }>, "env" | "args" | "log" | "signal">): Omit<Stage<unknown>, "world"> =>
+  ({ appEnv: env.APP_ENV, log, signal, only: args.slice(1) });
 
 /** Plays every scenario and writes one line of JSON for each. Passes when none failed and at least one ran. */
 export async function runScenarios<World>(scenarios: readonly Scenario<World>[], stage: Stage<World>): Promise<Outcome> {
-  const alone = scenarios.filter(({ isAlone }) => isAlone === true);
-  const findings = await Promise.all(scenarios.filter((scenario) => !alone.includes(scenario)).map((scenario) => play(scenario, stage)));
+  const { only } = stage;
+  const unknown = only.filter((wanted) => !scenarios.some(({ id }) => id === wanted));
+  if (unknown.length > 0) throw new Error(`this suite has no scenario ${unknown.join(", ")}, only ${scenarios.map(({ id }) => id).join(", ")}`);
+  const chosen = scenarios.filter(({ id }) => only.length === 0 || only.includes(id));
+  const alone = chosen.filter(({ isAlone }) => isAlone === true);
+  const findings = await Promise.all(chosen.filter((scenario) => !alone.includes(scenario)).map((scenario) => play(scenario, stage)));
   for (const scenario of alone) findings.push(await play(scenario, stage));
   const isFine = findings.every(({ result }) => result !== "failed") && findings.some(({ result }) => result === "passed");
   return { passed: isFine, summary: { scenarios: findings } };

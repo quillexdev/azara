@@ -1,7 +1,7 @@
 // Uses the website as a visitor does, with a wallet that this process holds. The key never enters
 // the page, which only gets addresses, answers of the RPC, and hashes of transactions.
 import { chromium } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import type { Address, Hex } from "@azara/protocol";
 import type { Logger } from "@azara/shared";
 import { toHex } from "viem";
@@ -83,15 +83,8 @@ const ANNOUNCE = `(() => {
 
 type AnswerWallet = (method: string, params: readonly unknown[]) => Promise<unknown>;
 
-async function visit({ url, secret, log, signal }: Site, path: string, use: (page: Page) => Promise<void>, answer?: AnswerWallet): Promise<void> {
-  signal.throwIfAborted();
-  const browser = await chromium.launch();
-  const close = () => void browser.close();
-  signal.addEventListener("abort", close, { once: true });
-  try {
-    const context = await browser.newContext({ baseURL: url });
-    context.setDefaultTimeout(PATIENCE_MS);
-    await context.addCookies([{ name: PREVIEW_COOKIE, value: signPreview(secret), url, httpOnly: true }]);
+async function visit(site: Site, path: string, use: (page: Page) => Promise<void>, answer?: AnswerWallet): Promise<void> {
+  await withBrowser(site, async (context) => {
     if (answer !== undefined) {
       await context.exposeFunction("azaraWallet", answer);
       await context.addInitScript(ANNOUNCE);
@@ -102,9 +95,23 @@ async function visit({ url, secret, log, signal }: Site, path: string, use: (pag
       await use(page);
     } catch (error) {
       const text = await page.innerText("body", { timeout: 1_000 }).catch(() => "nothing");
-      log.warn({ path, text: text.slice(0, 2_000) }, "what the page showed when it did not go on");
+      site.log.warn({ path, text: text.slice(0, 2_000) }, "what the page showed when it did not go on");
       throw error;
     }
+  });
+}
+
+/** Opens a browser that may see the site while it is still closed. It is gone afterwards, whatever happens. */
+export async function withBrowser<T>({ url, secret, signal }: Omit<Site, "log">, use: (context: BrowserContext) => Promise<T>): Promise<T> {
+  signal.throwIfAborted();
+  const browser = await chromium.launch();
+  const close = () => void browser.close();
+  signal.addEventListener("abort", close, { once: true });
+  try {
+    const context = await browser.newContext({ baseURL: url });
+    context.setDefaultTimeout(PATIENCE_MS);
+    await context.addCookies([{ name: PREVIEW_COOKIE, value: signPreview(secret), url, httpOnly: true }]);
+    return await use(context);
   } finally {
     signal.removeEventListener("abort", close);
     await browser.close();

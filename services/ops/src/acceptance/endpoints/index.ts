@@ -3,7 +3,7 @@
 import { z } from "zod";
 import type { Outcome, Run } from "../../command.ts";
 import { operatorsOf, peerAccess, testWallets } from "../../context.ts";
-import { runScenarios } from "../runner.ts";
+import { runScenarios, stageOf } from "../runner.ts";
 import { openSite, withWorld, worldVariables } from "../world.ts";
 import { READS } from "./reads.ts";
 import { shareSite } from "./shared.ts";
@@ -19,10 +19,10 @@ const variables = {
 export const apiSuite = {
   variables,
   run: async (run: Run<z.infer<z.ZodObject<typeof variables>>>): Promise<Outcome> => {
-    const { env, log, signal } = run;
+    const { env } = run;
     const { TEST_MNEMONIC } = env;
     const settings = { peerSecret: env.INTERNAL_HMAC_SECRET, webUrl: env.WEB_URL, commit: env.APP_COMMIT, operators: operatorsOf(env) };
-    const play = (world: ApiWorld) => runScenarios([...READS, ...WRITES_AND_LIMITS], { world, appEnv: env.APP_ENV, log, signal });
+    const play = (world: ApiWorld) => runScenarios([...READS, ...WRITES_AND_LIMITS], { world, ...stageOf(run) });
     if (TEST_MNEMONIC === undefined) return await play(shareSite(await openSite(run), settings, null));
     return await withWorld({ ...run, env: { ...env, TEST_MNEMONIC } }, (world) => play(shareSite(world, settings, world)));
   },
