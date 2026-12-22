@@ -4,6 +4,9 @@
 //   node services/workbench/call.mjs status <job> | wait <job> [--for 540] | jobs
 //   node services/workbench/call.mjs get <folder on the workbench> <local folder>
 //
+// Write the remote folder without its first slash, for example tmp/shots. Git Bash turns
+// /tmp/shots into a Windows path.
+//
 // Commands given together run at the same time. The pushed HEAD commit is used
 // unless --commit is given. Full output goes to .run/workbench/, and only the end
 // of each command's output is printed here.
@@ -47,7 +50,7 @@ if (isDownload) {
   const [, from, to] = args;
   if (from === undefined || to === undefined) throw new Error("get needs a remote folder and a local folder");
   target = path.resolve(to);
-  remote.push("get", from);
+  remote.push("get", path.posix.resolve("/", from));
 } else if (isQuery) {
   remote.push(...args);
   if (args[0] !== "jobs") remote.push("--tail", String(tail));
