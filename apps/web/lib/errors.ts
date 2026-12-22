@@ -41,6 +41,7 @@ export const CANNOT_LOAD = "We can't load this right now. Your funds aren't affe
 export const NOT_FOUND = "We couldn't find that page.";
 export const CONTRACTS_NOT_LIVE = "Contracts aren't live on this network yet.";
 export const SETTINGS_MISMATCH = "This site's settings don't match its server. Don't send any funds.";
+export const CHAIN_SILENT = "Your browser can't reach the chain right now, so there is nothing to compare with.";
 
 function unknown(requestId?: string): Explanation {
   return { text: requestId === undefined ? "Something went wrong." : `Something went wrong. Reference: ${requestId}` };
