@@ -381,6 +381,8 @@ export const peerLaunchResponse = z.object({
   gate: gateSchema,
   funding: z.object({ address, requiredWei: amount, balanceWei: amount }).nullable(),
   siteOpen: z.boolean(),
+  /** The address of the website. */
+  siteUrl: z.url().optional(),
   steps: z.array(launchStepSchema),
 });
 
