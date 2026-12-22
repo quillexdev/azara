@@ -23,8 +23,9 @@ RUN npm install --global pnpm@12.30.1
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
 RUN npx --yes playwright@1.66.1 install --with-deps chromium && rm -rf /var/lib/apt/lists/* /root/.npm
 COPY --from=foundry /opt/foundry/ /usr/local/bin/
-# The compiler goes where every user finds it.
+# Foundry keeps the compiler here, but only when the folder exists. Every user finds it here.
 ENV XDG_DATA_HOME=/opt/share
+RUN mkdir /opt/share
 
 WORKDIR /repo
 COPY . .
@@ -34,4 +35,4 @@ RUN pnpm install --frozen-lockfile --prod --filter "@azara/ops..." --filter "@az
   && node services/attester/fetch-engine.mjs
 ENV NODE_ENV=production
 ENTRYPOINT ["tini", "--", "sh", "services/ops/entrypoint.sh"]
-CMD ["node", "--enable-source-maps", "services/ops/src/main.ts"]
+CMD ["node", "services/ops/src/main.ts"]
