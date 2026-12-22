@@ -1,0 +1,176 @@
+// The two jobs that compare what Azara says with what the contracts say: `drift-check` looks at the
+// database, and `recompute-audit` at the ledgers that the API hands out.
+import { startChain } from "@azara/chain/testing/anvil";
+import type { TestChain } from "@azara/chain/testing/anvil";
+import { ATTESTER, deployAzara, ISSUER, PUBLISHER } from "@azara/chain/testing/azara";
+import type { Azara } from "@azara/chain/testing/azara";
+import { chainHead, distributors, epochs } from "@azara/db/schema";
+import { createTestDatabase } from "@azara/db/testing";
+import type { TestDatabase } from "@azara/db/testing";
+import { proofFor, ZERO_ADDRESS } from "@azara/protocol";
+import type { Address, Hex } from "@azara/protocol";
+import { distributorAbi } from "@azara/protocol/abi";
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
+import { buildContracts } from "../contracts/build.ts";
+import type { ContractBuilds } from "../contracts/build.ts";
+import { openTestOps } from "../testing/environment.ts";
+import type { TestOps } from "../testing/environment.ts";
+import { startServer } from "../testing/server.ts";
+import type { Answer, TestServer } from "../testing/server.ts";
+import { newAddress } from "../testing/setup.ts";
+import { createDriftCheck } from "./drift-check.ts";
+import { createRecomputeAudit } from "./recompute-audit.ts";
+
+const HASH: Hex = `0x${"11".repeat(32)}`;
+const POOL = 1_000n;
+const { signal } = new AbortController();
+
+let chain: TestChain;
+let database: TestDatabase;
+let builds: ContractBuilds;
+let azara: Azara;
+let api: TestServer;
+let answer: (path: string) => Answer;
+let ops: TestOps;
+/** The first has an open epoch that one of two recipients has claimed from. The second is new. */
+let paying: Address;
+let quiet: Address;
+let epoch: Awaited<ReturnType<Azara["propose"]>>;
+let period: { periodStart: bigint; periodEnd: bigint };
+let claimed: bigint;
+
+beforeAll(async () => {
+  builds = buildContracts();
+  [chain, database] = await Promise.all([startChain(), createTestDatabase(inject("postgresPort"))]);
+  azara = await deployAzara(chain);
+  api = await startServer(({ url = "" }) => answer(url));
+
+  const startAt = (await chain.now()) - 100n;
+  period = { periodStart: startAt, periodEnd: startAt + 60n };
+  ({ address: paying } = await azara.createDistributor({ policyHash: HASH, startAt }));
+  ({ address: quiet } = await azara.createDistributor({ policyHash: HASH, startAt }));
+  await chain.send(ISSUER, paying, "0x", POOL);
+  const shares = [newAddress(), newAddress()].sort().map((account, i) => ({ account, share: BigInt(2 * i + 1) }));
+  epoch = await azara.propose(paying, { epochId: 1n, policyHash: HASH, ...period, pool: POOL, shares });
+  await azara.attest(paying, 1n, epoch);
+  await chain.wait(20);
+  const [payout] = epoch.payouts;
+  if (payout === undefined) throw new Error("nobody gets anything");
+  await azara.call(ISSUER, paying, distributorAbi, "claim", [1n, payout.account, payout.amount, proofFor(epoch.tree, payout.account)]);
+  claimed = payout.amount;
+});
+afterAll(async () => {
+  api.stop();
+  chain.stop();
+  await database.drop();
+});
+
+/** Leaves in the database what the indexer would have read. */
+beforeEach(async () => {
+  ops = {
+    ...openTestOps({ appEnv: "rehearsal", client: chain.reader, database: database.app, builds, doors: { api: api.url } }),
+    operators: { publisher: chain.address(PUBLISHER), attester: chain.address(ATTESTER) },
+  };
+  answer = () => ({ body: epoch.ledger });
+  const { db } = ops;
+  for (const table of [chainHead, distributors, epochs]) await db.delete(table);
+  const { number: block, timestamp } = await chain.client.getBlock();
+  await db.insert(chainHead).values({ latestBlock: block, latestTime: timestamp, safeBlock: block, safeTime: timestamp });
+  const [publisher, attester] = [chain.address(PUBLISHER), chain.address(ATTESTER)];
+  await db.insert(distributors).values([paying, quiet].map((address) => ({
+    address, factory: azara.factory, owner: chain.address(ISSUER), asset: ZERO_ADDRESS, publisher, attester, policyHash: HASH, reviewPeriod: 15n, claimWindow: 600n,
+    roleDelay: 120n, staleAfter: 120n, startAt: period.periodStart, nextPeriodStart: address === paying ? period.periodEnd : period.periodStart,
+    epochCount: address === paying ? 1 : 0, createdBlock: 2n, createdTx: HASH, createdTime: 0n,
+  })));
+  await db.insert(epochs).values({
+    distributor: paying, id: 1, publisher, status: "review", root: epoch.root, dataHash: epoch.dataHash, policyHash: HASH, dataUri: "", pool: POOL, total: epoch.total,
+    claimed, claimedCount: 1, recipients: 2n, ...period, startBlock: 1n, endBlock: 2n, proposedBlock: 5n, proposedAt: 0n, claimableAt: 1n, expiresAt: 2n, proposeTx: HASH,
+  });
+});
+
+describe("the comparison of the database with the contracts", () => {
+  const check = () => createDriftCheck(ops).run(signal);
+
+  it("finds nothing when both say the same", async () => {
+    const { number: block } = await chain.client.getBlock();
+    expect(await check()).toEqual({ passed: true, summary: { block, distributors: 2, epochs: 1, differences: [] } });
+    expect(ops.alarms).toEqual([]);
+  });
+
+  it("raises an alarm about a difference that stays", async () => {
+    await ops.db.update(epochs).set({ claimed: claimed + 1n });
+    await ops.db.update(distributors).set({ epochCount: 2 });
+    const outcome = await check();
+    expect(outcome?.passed).toBe(false);
+    expect(outcome?.summary.differences).toEqual(expect.arrayContaining([
+      { distributor: paying, field: "epochCount", database: "2", chain: "1" },
+      { distributor: quiet, field: "epochCount", database: "2", chain: "0" },
+      { distributor: paying, field: "reserved", database: String(epoch.total - claimed - 1n), chain: String(epoch.total - claimed) },
+      { distributor: paying, field: "claimed in epoch 1", database: String(claimed + 1n), chain: String(claimed) },
+    ]));
+    expect(outcome?.summary.differences).toHaveLength(4);
+    expect(ops.alarms).toEqual([{ code: "DRIFT", message: expect.stringContaining("in the database and") as string }]);
+  });
+
+  it("looks again before it says anything, because the indexer may be in the middle of a block", async () => {
+    await ops.db.update(epochs).set({ claimed: 0n });
+    const checking = check();
+    setTimeout(() => void ops.db.update(epochs).set({ claimed }).execute(), 1_000);
+    expect(await checking).toMatchObject({ passed: true, summary: { differences: [] } });
+    expect(ops.alarms).toEqual([]);
+  });
+
+  it("does not ask about a distributor that did not exist yet in the newest known block", async () => {
+    await ops.db.update(distributors).set({ createdBlock: 1_000_000n, epochCount: 7 });
+    await ops.db.delete(epochs);
+    expect(await check()).toMatchObject({ passed: true, summary: { distributors: 0, epochs: 0 } });
+  });
+
+  it("can't be done without an indexer that moves", async () => {
+    await ops.db.update(chainHead).set({ updatedAt: new Date(Date.now() - 20 * 60_000) });
+    await expect(check()).rejects.toThrow("the indexer has not moved for 20 minutes");
+    await ops.db.delete(chainHead);
+    expect(await check()).toBeNull();
+  });
+});
+
+describe("the audit of the published ledgers", () => {
+  const audit = () => createRecomputeAudit(ops).run(signal);
+
+  it("reaches the same result as the contract", async () => {
+    let path = "";
+    answer = (asked) => {
+      path = asked;
+      return { body: epoch.ledger };
+    };
+    expect(await audit()).toEqual({ passed: true, summary: { checks: 1, matches: 1, epochs: [`${paying}:1`], problems: [] } });
+    expect(path).toBe(`/v1/ledgers/${epoch.dataHash}`);
+    expect(ops.alarms).toEqual([]);
+  });
+
+  it("raises an alarm about a ledger that is not the one that was paid out", async () => {
+    const other = new Uint8Array(epoch.ledger);
+    const last = other.length - 1;
+    other[last] = (other[last] ?? 0) ^ 1;
+    answer = () => ({ body: other });
+    expect(await audit()).toMatchObject({ passed: false, summary: { checks: 1, matches: 0, problems: [`epoch 1 of ${paying}: the ledger has another hash`] } });
+    expect(ops.alarms).toEqual([{ code: "RECOMPUTE_MISMATCH", message: `epoch 1 of ${paying} can't be recomputed: the ledger has another hash` }]);
+  });
+
+  it("fails without an alarm while the API is away", async () => {
+    answer = () => ({ status: 503, body: {} });
+    await expect(audit()).rejects.toThrow(`the API answered with 503 for the ledger of epoch 1 of ${paying}`);
+    expect(ops.alarms).toEqual([]);
+  });
+
+  it("looks only at epochs that have opened, and that our own publisher has proposed", async () => {
+    await ops.db.update(epochs).set({ claimableAt: 10n ** 12n });
+    expect(await audit()).toBeNull();
+    await ops.db.update(epochs).set({ claimableAt: null, status: "cancelled" });
+    expect(await audit()).toBeNull();
+    await ops.db.update(epochs).set({ claimableAt: 1n, status: "closed" });
+    expect(await audit()).toMatchObject({ passed: true });
+    await ops.db.update(epochs).set({ publisher: newAddress() });
+    expect(await audit()).toBeNull();
+  });
+});

@@ -59,9 +59,9 @@ describe("the test network", () => {
   let ops: TestOps;
 
   const check = (file: unknown = good) => checkGate(ops, { readEvidence: () => Promise.resolve(file) }, signal);
-  const hear = (change: object = {}) => writeSetting(ops.db, "peer", {
-    ...production, ...change, gate: { ...production.gate, checkedAt: now(), ...(change as { gate?: object }).gate }, receivedAt: now(),
-  } as Settings["peer"]);
+  type Change = Partial<Omit<Settings["peer"], "gate">> & { gate?: Partial<Settings["peer"]["gate"]> };
+  const hear = ({ gate, ...change }: Change = {}) =>
+    writeSetting(ops.db, "peer", { ...production, ...change, gate: { ...production.gate, checkedAt: now(), ...gate }, receivedAt: now() });
   const addRun = (command: string, passed: boolean | null, commit = COMMIT) => ops.db.insert(opsRuns).values({ command, commit, passed });
   const finishWatch = (commit = COMMIT) => ops.db.insert(launchSteps)
     .values({ id: "T7", state: "done", detail: { commit, message: "None was stopped." } })
@@ -172,7 +172,7 @@ describe("production", () => {
   const check = async (target = ops) => missing(await checkGate(target, { readEvidence: () => Promise.reject(new Error("production has no file")) }, signal));
 
   beforeAll(async () => {
-    chain = await startChain(now() - 600, 4_663);
+    chain = await startChain(now() - 400, 4_663);
     rpc = await startRpc(chain.url, (method, result) => lie(method, result));
     const { RehearsalWETH, StagingUSD } = builds.contracts;
     await place(WETH, expectedCode(RehearsalWETH, {}), "WETH");
