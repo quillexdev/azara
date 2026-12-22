@@ -49,7 +49,9 @@ Perintah yang lebih lama dari 10 menit dijalankan dengan `--detach`, mengembalik
 
 ## 4. Perintah `ops`
 
-`autopilot` · `preflight-rpc` · `estimate-funding` · `contracts-test` · `contracts-build` · `contracts-deploy` · `contracts-verify` · `distribute-gas` · `rehearsal-reset` · `acceptance <suite|all>` · `gate-mainnet` · `canary` · `status`
+`autopilot` · `retry-step <langkah>` · `preflight-rpc` · `estimate-funding` · `database-setup` · `contracts-build` · `contracts-deploy` · `contracts-verify` · `distribute-gas` · `rehearsal-reset` · `rehearsal-fund` · `acceptance <suite|all>` · `gate-mainnet` · `canary` · `drift-check` · `recompute-audit` · `backup` · `restore` · `release-hold <distributor>` · `status`
+
+Uji kontrak berjalan di workbench (S3), jadi tidak ada `contracts-test`.
 
 - Sekali jalan: `OPS_COMMAND`, kebijakan restart `NEVER`. `autopilot`: `ON_FAILURE`.
 - Hasil ditulis ke tabel `ops_runs` dan log dalam bentuk JSON.
@@ -98,6 +100,7 @@ Karena itu `FACTORY_ADDRESS` dan `NEXT_PUBLIC_FACTORY_ADDRESS` sudah benar sejak
 | `ALLOWED_PERIODS` | `60,600` | `600,86400,604800,2592000` | `86400,604800,2592000` |
 | `INTERNAL_HMAC_SECRET` | acak | acak, sama dengan production | acak, sama dengan staging |
 | `ALERT_WEBHOOK_URL` | kosong | opsional | opsional |
+| `MAX_EPOCH_TRANSFERS`, `MAX_EPOCH_RECIPIENTS` | bawaan 500.000 dan 100.000 | sama | sama. Hanya boleh naik, dan harus sama di semua service |
 
 `StagingUSD` dan `StagingToken` dideploy autopilot setelah factory (nonce 1 dan 2), jadi alamatnya juga dihitung di muka. Sebelum kodenya ada, API tidak menampilkannya sebagai pilihan.
 
@@ -105,11 +108,11 @@ Karena itu `FACTORY_ADDRESS` dan `NEXT_PUBLIC_FACTORY_ADDRESS` sudah benar sejak
 
 | Service | Nama |
 |---|---|
-| `api`, `indexer`, `publisher` | `RPC_URLS_A` |
-| `publisher` | `PUBLISHER_PRIVATE_KEY`, `MAX_TX_FEE_WEI` |
+| `api`, `indexer`, `publisher`, `ops` | `RPC_URLS_A` |
+| `publisher` | `PUBLISHER_PRIVATE_KEY`, `MAX_TX_FEE_WEI`, `DATABASE_MAX_GB` (bawaan 3,5) |
 | `attester` | `ATTESTER_PRIVATE_KEY`, `RPC_URLS_B`, `ATTESTER_RPC_INDEPENDENT`, `ENGINE_URL`, `ENGINE_SHA256`, `MAX_TX_FEE_WEI` |
 | `api` | `HIDDEN_DISTRIBUTORS` |
-| `ops` | `DEPLOYER_PRIVATE_KEY`, `TEST_MNEMONIC` (bukan production), `CANARY_MNEMONIC` (production), `OPS_COMMAND`, `WEB_URL`, `PEER_API_URL` (staging ↔ production), `SITE_PREVIEW_SECRET` |
+| `ops` | `DEPLOYER_PRIVATE_KEY`, `TEST_MNEMONIC` (bukan production), `CANARY_MNEMONIC` (production), `OPS_COMMAND`, `WEB_URL`, `PEER_API_URL` (staging ↔ production), `SITE_PREVIEW_SECRET`, `DATABASE_ADMIN_URL`, `APP_DB_PASSWORD`, `ATTESTER_DB_PASSWORD`, `MIGRATOR_DB_PASSWORD`, `PUBLISHER_ADDRESS`, `ATTESTER_ADDRESS`, `CHAIN_ADMIN_SECRET` (rehearsal), `MAX_TX_FEE_WEI` (bawaan 0,05 ETH) |
 
 **Vercel:** `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_RPC_URL`, `NEXT_PUBLIC_EXPLORER_URL`, `NEXT_PUBLIC_FACTORY_ADDRESS`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_REPO_URL`, `NEXT_PUBLIC_WC_PROJECT_ID` (opsional). Khusus server: `SITE_PREVIEW_SECRET`, untuk memeriksa cookie yang membuka situs tertutup bagi suite canary.
 

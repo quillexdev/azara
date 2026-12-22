@@ -59,13 +59,41 @@ the contract. A distributor whose issuer appoints other operators is not bound b
 
 ## Capacity
 
-- One epoch holds at most 500,000 transfers and 100,000 recipients. A token above that is
-  put on hold, and an operator has to release it by hand.
-- Azara keeps at most 4 million transfers for all tokens together, because a database volume
-  holds 5 GB on this Railway plan. When there are more, the largest token is put on hold.
-- The history of a token has to be read from its first block. With the public RPC servers
-  this takes minutes for a new token and hours for one that is a year old.
-- Azara pays the gas for every epoch, whatever it pays out. Very many tiny distributors
+- **One epoch holds at most 500,000 transfers and 100,000 recipients.** When several periods
+  are over and don't fit together, an epoch covers as many of them as fit and pays their part
+  of the funds. When one period alone is too large, the payouts of that token wait.
+  - Effect: somebody who spends about 0.05 ETH on gas for 500,000 transfers within one period
+    delays the payouts of a token. No funds are lost, and the issuer can appoint other operators.
+  - Solution: raise `MAX_EPOCH_TRANSFERS` or `MAX_EPOCH_RECIPIENTS` in all services, then run
+    `ops release-hold <distributor>`. A ledger above 120 MB can't be proposed even then.
+- **Transfers are kept for 31 days, and not without limit.** A database volume holds 5 GB on
+  this Railway plan, so all tokens together may take 3 million rows. When they need more, the
+  token with the most rows for the money behind it gives up its older transfers first. A period
+  that begins before the kept transfers can't be computed.
+  - Effect: a distributor that had nothing to pay for a very long time, for a token with
+    hundreds of thousands of transfers a month, may have to wait for an operator. The same goes
+    for one whose policy file is published more than 31 days after its start.
+  - Solution: a larger volume, higher limits, and an indexer that reads the token again.
+- **The database grows with every payout**, by about half a kilobyte per recipient and epoch.
+  Twenty distributors that pay 1,000 recipients every day fill the volume in about ten weeks.
+  Above 70% of `DATABASE_MAX_GB` an alarm is raised. Above 90%, epochs with more than 1,000
+  recipients wait.
+  - Solution: a larger volume, which needs Railway's Pro plan.
+- **The attester needs hours for the history of a token.** Its public RPC server only answers
+  for 2,000 blocks at a time. A token that is as old as the network takes about 5 hours, and
+  about 15 hours in a year. The service starts at the first transfer that the indexer found,
+  so a new token takes minutes.
+  - Effect: the first epoch of an old token is confirmed hours after its period. After a day
+    without the attester, it may take several hours until it has caught up.
+  - Solution: an RPC server of your own with longer ranges in `RPC_URLS_B`.
+- **At midnight UTC many periods end at once.** Each epoch needs about 20 requests from the
+  publisher and 25 from the attester, and the public RPC servers allow five per second. By that
+  calculation, the last of 100 epochs is confirmed after about a quarter of an hour, and the
+  last of 1,000 after two to three hours.
+- **The balances of a token above 100,000 transfers are compared only when an epoch is made**,
+  not when a distributor is created. A token that changes balances without an event is found
+  then, and its epochs wait.
+- **Azara pays the gas for every epoch**, whatever it pays out. Very many tiny distributors
   would cost more than they are worth.
 
 ## Railway's Hobby plan
@@ -78,6 +106,13 @@ policy files.
 
 ## Smaller things
 
+- Ether that is forced into a distributor without a call leaves no event. Somebody who does
+  this right before a proposal, with at least 0.5% of its pool, can have it cancelled. The
+  recipients get that ether, and the next proposal includes it.
+- Some block explorers refuse requests from servers. The names of large holders are missing
+  then, and the source code of new contracts goes to Sourcify instead.
+- When `rehearsal-reset` is killed in the middle, the services of the rehearsal stay locked
+  out until it runs again. No other environment has this command.
 - Funds that arrived at a distributor's address before the contract was created are paid out
   and counted in the totals, but they don't appear in the funding history.
 - Rounding leaves a few of the smallest units of an asset in the pool. They become part of

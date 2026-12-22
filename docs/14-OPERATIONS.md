@@ -11,9 +11,14 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 | `UNEXPECTED_ATTESTATION` | Kritis | `EpochAttested` tanpa catatan di outbox attester |
 | `DRIFT` | Kritis | Database berbeda dari kontrak |
 | `RECOMPUTE_MISMATCH` | Kritis | `recompute-audit` gagal |
-| `EPOCH_HELD` | Tinggi | Job berstatus `held` selain `CANCELLED_BY_ISSUER` |
+| `EPOCH_HELD` | Tinggi | Job berstatus `held` selain `CANCELLED_BY_ISSUER`, bila distributornya berisi dana |
+| `NO_VERDICT` | Tinggi | Attester belum menjawab usulan setelah 2 jam atau setengah `staleAfter` |
 | `LOW_GAS` | Tinggi | Saldo operator < kebutuhan 7 hari |
-| `INDEXER_LAG` | Tinggi | > 5 menit |
+| `LOW_SPACE` | Tinggi | Database memakai lebih dari 70% `DATABASE_MAX_GB`. Di atas 90% hanya epoch dengan paling banyak 1.000 penerima yang diusulkan |
+| `FEE_TOO_HIGH` | Tinggi | Biaya satu transaksi di atas `MAX_TX_FEE_WEI`, jadi belum dikirim |
+| `INDEXER_LAG` | Tinggi | > 5 menit di belakang chain, atau event sebuah distributor tidak bisa diterapkan |
+| `TASK_FAILING` | Tinggi | Satu tugas di dalam service gagal terus selama 5 menit |
+| `LAUNCH_STOPPED` | Tinggi | Autopilot berhenti dan butuh perhatian |
 | `ENGINE_HASH` | Kritis | SHA-256 biner tidak cocok saat mulai |
 | `BACKUP_FAILED` | Sedang | Backup harian gagal |
 
@@ -30,10 +35,17 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 1. Bandingkan alasan A2–A10 di `attester.reviews`.
 2. Jalankan kedua mesin atas ledger yang sama di `ops`.
 3. Bila mesin berbeda hasil: hentikan publisher untuk **semua** distributor, karena satu di antaranya salah. Temukan ledger terkecil yang menimbulkan perbedaan, tambahkan ke vektor, perbaiki, uji ulang, lanjutkan.
-4. Bila masukan berbeda: periksa RPC dan kursor, bangun ulang transfer token itu.
+4. Bila masukan berbeda: periksa RPC dan kursor. Attester dan publisher sudah membaca ulang transfer token itu sekali.
+5. Setelah penyebabnya hilang: `ops release-hold <distributor>`. Publisher lalu menghitung periode itu lagi.
+
+**Epoch tertahan karena kapasitas**
+Satu periode berisi lebih banyak transfer atau penerima daripada batasnya. Naikkan `MAX_EPOCH_TRANSFERS` atau `MAX_EPOCH_RECIPIENTS` di `api`, `indexer`, `publisher`, **dan** `attester`, lalu `ops release-hold <distributor>`. Jangan pernah menurunkannya lagi. Periksa dulu memori service dan ruang database.
+
+**Database hampir penuh**
+Perbesar volume (atau pindah paket Railway), lalu naikkan `DATABASE_MAX_GB` di `publisher`.
 
 **Epoch terlambat**
-Periksa berurutan: blok aman, kemajuan indexer, saldo gas, job tertahan, RPC.
+Periksa berurutan: blok aman, kemajuan indexer, saldo gas, job tertahan, RPC. Token baru di mainnet dibaca attester selama beberapa jam, dan epoch pertamanya menunggu sampai selesai.
 
 **Distributor kehabisan waktu klaim**
 Tidak ada tindakan. `close` otomatis dan sisanya ikut epoch berikutnya. Jangan mencoba membayar di luar kontrak.
