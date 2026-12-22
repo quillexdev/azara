@@ -1,6 +1,6 @@
 // W17: a claim and a new distributor without a mouse. Every step goes to where the focus is, never
 // to an element that a script has picked, so whatever the keys can't reach can't be used here either.
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { formatAmount, hashPolicy, ZERO_ADDRESS } from "@azara/protocol";
 import { mustEqual } from "../check.ts";
 import { fixedRules, MIN_POOL } from "../distributors.ts";
@@ -18,19 +18,24 @@ export async function useKeyboardAlone(web: Web, notes: Notes): Promise<void> {
   await Promise.all([claimByKeyboard(web, lab, notes), createByKeyboard(web, lab, notes)]);
 }
 
+/** Goes to a button and presses it. One that is still busy would ignore that. */
+async function press(page: Page, button: Locator, what: string): Promise<void> {
+  await tabTo(page, button, what);
+  await expect(button).toBeEnabled();
+  await page.keyboard.press("Enter");
+}
+
 /** The dialog takes the focus, keeps it, and gives it back. */
 async function connectByKeyboard(page: Page): Promise<void> {
   const opener = page.getByRole("banner").getByRole("button", { name: "Connect wallet" });
-  await tabTo(page, opener, "the button that connects a wallet");
-  await page.keyboard.press("Enter");
+  await press(page, opener, "the button that connects a wallet");
   const dialog = page.getByRole("dialog", { name: "Connect a wallet" });
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();
   await page.keyboard.press("Enter");
-  await tabTo(page, dialog.getByRole("button", { name: WALLET_NAME }), "the wallet in the dialog");
-  await page.keyboard.press("Enter");
+  await press(page, dialog.getByRole("button", { name: WALLET_NAME }), "the wallet in the dialog");
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("banner").getByRole("button", { name: /^Your wallet/ })).toBeFocused();
 }
@@ -48,8 +53,7 @@ async function claimByKeyboard(web: Web, lab: Lab, { evidence, transaction }: No
     await expect(page.getByRole("main").locator(":focus")).toHaveCount(1);
     await connectByKeyboard(page);
     await mustOffer(page, lab, due);
-    await tabTo(page, page.getByRole("main").getByRole("button", { name: /^Claim all/ }), "the button that claims");
-    await page.keyboard.press("Enter");
+    await press(page, page.getByRole("main").getByRole("button", { name: /^Claim all/ }), "the button that claims");
     await expect(page.getByRole("main").getByText("Confirmed")).toBeVisible({ timeout: CONFIRMED_WITHIN_MS });
     const receipt = await own.receipt();
     transaction(receipt.transactionHash);
@@ -65,8 +69,7 @@ async function createByKeyboard(web: Web, lab: Lab, notes: Notes): Promise<void>
   await web.visit("W17", "/create", async (page) => {
     const { keyboard } = page;
     const goOn = async (step: number) => {
-      await tabTo(page, page.getByRole("button", { name: "Continue" }), `the end of step ${step}`);
-      await keyboard.press("Enter");
+      await press(page, page.getByRole("button", { name: "Continue" }), `the end of step ${step}`);
       await expect(stepHeading(page, step)).toBeFocused();
     };
     /** Goes to the first answer of a question, and from there down to the right one. */
@@ -103,9 +106,8 @@ async function createByKeyboard(web: Web, lab: Lab, notes: Notes): Promise<void>
       await tabTo(page, page.getByRole("checkbox", { name: promise }), `"${promise}"`);
       await keyboard.press("Space");
     }
-    await tabTo(page, page.getByRole("button", { name: "Create distributor" }), "the last button");
     await lab.api.bookWrite();
-    await keyboard.press("Enter");
+    await press(page, page.getByRole("button", { name: "Create distributor" }), "the last button");
     const { address } = await untilCreated(page, lab, wallet, notes);
     const { owner, asset, policyHash } = await readTerms(lab, address);
     mustEqual("what the contract stores", { owner, asset, policyHash }, { owner: wallet.address, asset: ZERO_ADDRESS, policyHash: hashPolicy(policy) });
