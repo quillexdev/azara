@@ -194,11 +194,13 @@ export async function prepareClaim(
   return { amount, proof: answer.proof, call: { to: distributor, data } };
 }
 
+type Reads = Pick<World, "client" | "signal">;
+
 /**
  * By how much a transaction has changed what an account holds. Balances are only known at the end of
  * a block, and other scenarios use the same accounts, so everything else in the block is taken out.
  */
-export async function gained(world: World, account: Address, receipt: TransactionReceipt, token?: Address): Promise<bigint> {
+export async function gained(world: Reads, account: Address, receipt: TransactionReceipt, token?: Address): Promise<bigint> {
   const { client, signal } = world;
   const { blockNumber } = receipt;
   const balanceAt = (block: bigint) =>
@@ -212,7 +214,7 @@ export async function gained(world: World, account: Address, receipt: Transactio
 }
 
 /** What an account paid for its own transactions in the block, and what other epochs paid to it. */
-async function otherEther({ client, signal }: World, account: Address, { blockNumber, transactionHash }: TransactionReceipt): Promise<bigint> {
+async function otherEther({ client, signal }: Reads, account: Address, { blockNumber, transactionHash }: TransactionReceipt): Promise<bigint> {
   const { transactions } = await patiently(signal, () => client.getBlock({ blockNumber, includeTransactions: true }));
   const spent = await Promise.all(transactions.filter(({ from }) => lowercase(from) === account).map(async ({ hash, value }) => {
     const { gasUsed, effectiveGasPrice, status } = await patiently(signal, () => client.getTransactionReceipt({ hash }));
@@ -229,7 +231,7 @@ async function otherEther({ client, signal }: World, account: Address, { blockNu
 }
 
 async function otherTokens(
-  { client, signal }: World, account: Address, { blockNumber, transactionHash }: TransactionReceipt, token: Address,
+  { client, signal }: Reads, account: Address, { blockNumber, transactionHash }: TransactionReceipt, token: Address,
 ): Promise<bigint> {
   const [event] = parseAbi(["event Transfer(address indexed from, address indexed to, uint256 value)"]);
   const logs = await patiently(signal, () => client.getLogs({ address: token, event, fromBlock: blockNumber, toBlock: blockNumber, strict: true }));
@@ -238,7 +240,7 @@ async function otherTokens(
 }
 
 /** Shows that a contract refuses a call for exactly this reason. Nothing is sent. */
-export async function mustRefuse({ client, link }: World, from: Address, { to, data = "0x" }: Call, reason: string): Promise<void> {
+export async function mustRefuse({ client, link }: Pick<World, "client" | "link">, from: Address, { to, data = "0x" }: Call, reason: string): Promise<void> {
   const answer = await readNow(link, (blockNumber) => client.call({ account: from, to, data, blockNumber, batch: false })).then(
     () => "no error", (error: unknown) => revertName(error) ?? String(error),
   );
