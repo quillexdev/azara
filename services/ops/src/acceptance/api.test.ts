@@ -90,7 +90,7 @@ it("waits for more room when somebody else has used it", async () => {
   expect(performance.now() - (startedAt ?? 0)).toBeLessThan(90);
   await pass(2);
   expect(performance.now() - (startedAt ?? 0)).toBeGreaterThanOrEqual(99);
-  expect(others).toHaveLength(2);
+  expect(others).toHaveLength(3);
 });
 
 it("leaves room for a browser at the same address", async () => {
