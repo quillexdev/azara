@@ -6,14 +6,9 @@
 // Addresses are lowercase.
 import { z } from "zod";
 import { API_CODES, HOLD_CODES } from "./errors.ts";
-import { addressSchema, decimalSchema, hexSchema, policySchema } from "./policy.ts";
+import { address, amount, count, hash, seconds } from "./fields.ts";
+import { policySchema } from "./policy.ts";
 import type { Address, Hex } from "./types.ts";
-
-const address = addressSchema;
-const hash = hexSchema(32, "must be a 32-byte hash");
-const amount = decimalSchema;
-const seconds = z.number().int().nonnegative();
-const count = z.number().int().nonnegative();
 
 /** The block an answer describes. */
 const asOf = { asOfBlock: amount, asOfTime: seconds };

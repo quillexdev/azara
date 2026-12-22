@@ -4,10 +4,7 @@
 // All of it stays in this file, because the scripts of the production website must not name the
 // test network. So the website loads it only for the page that shows the launch.
 import { z } from "zod";
-import { addressSchema as address, decimalSchema as amount, hexSchema } from "./policy.ts";
-
-const hash = hexSchema(32, "must be a 32-byte hash");
-const seconds = z.number().int().nonnegative();
+import { address, amount, hash, seconds } from "./fields.ts";
 
 export const TESTNET_STEPS = [
   { id: "T1", label: "Wait for testnet funds" },
