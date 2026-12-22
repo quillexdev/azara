@@ -134,7 +134,9 @@
     ::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+      /* Not just a short duration. That would put a transition on everything, and each element would
+         follow its parent a moment later, for example when the window crosses a breakpoint. */
+      transition-property: none !important;
       scroll-behavior: auto !important;
     }
   }
