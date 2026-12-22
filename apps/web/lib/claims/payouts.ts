@@ -8,6 +8,9 @@ export type Payout = AccountPayoutsResponse["items"][number];
 export const PAYOUT_GROUPS = ["claimable", "upcoming", "claimed", "expired"] as const satisfies readonly PayoutStatus[];
 export type PayoutGroups = Record<PayoutStatus, Payout[]>;
 
+/** One transaction holds this many claims, so that it always fits into a block. */
+export const CLAIMS_PER_TRANSACTION = 40;
+
 const LAST_DAYS = 7 * 86_400;
 
 export function payoutKey({ distributor, epochId }: Pick<Payout, "distributor" | "epochId">): string {
@@ -32,6 +35,11 @@ export function countDistributors(payouts: readonly Payout[]): number {
 /** Time to say what happens to a payout that nobody claims. */
 export function isEnding({ expiresAt }: Payout, now: number): boolean {
   return expiresAt !== null && expiresAt - now <= LAST_DAYS;
+}
+
+/** The payout that runs out first comes first. */
+export function byExpiry(payouts: readonly Payout[]): Payout[] {
+  return [...payouts].sort((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity) || (payoutKey(a) < payoutKey(b) ? -1 : 1));
 }
 
 /**

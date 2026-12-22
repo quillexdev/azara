@@ -10,7 +10,7 @@ import type { ChainClient } from "@/lib/chain.ts";
 import { ApiError, explainError, explainRevert } from "@/lib/errors.ts";
 import type { Explanation } from "@/lib/errors.ts";
 import { revertName } from "@/lib/revert.ts";
-import { payoutKey } from "./payouts.ts";
+import { CLAIMS_PER_TRANSACTION, payoutKey } from "./payouts.ts";
 import type { Payout } from "./payouts.ts";
 
 /** A payout with everything that a claim takes. */
@@ -23,9 +23,6 @@ export type CheckedClaims = {
   claimed: Payout[];
   refused: { payout: Payout; explanation: Explanation }[];
 };
-
-/** One transaction holds this many claims, so that it always fits into a block. */
-export const CLAIMS_PER_TRANSACTION = 40;
 
 const multicallAbi = parseAbi([
   "struct Call { address target; bool allowFailure; bytes callData; }",
@@ -99,6 +96,11 @@ export function claimAll(client: ChainClient, account: Address, claims: readonly
     callData: encodeFunctionData({ abi: distributorAbi, functionName: "claim", args: [BigInt(epochId), account, BigInt(amount), proof] }),
   }));
   return { to: multicallOf(client), abi: multicallAbi, functionName: "aggregate3", args: [calls] } as const;
+}
+
+/** Only the recipient itself can send this one, and all of the payout goes to `receiver`. */
+export function claimTo({ distributor, epochId, amount, proof }: Claim, receiver: Address) {
+  return { to: distributor, abi: distributorAbi, functionName: "claimTo", args: [BigInt(epochId), BigInt(amount), proof, receiver] } as const;
 }
 
 function requestOf(client: ChainClient, account: Address, claims: readonly Claim[]): { to: Address; data: Hex } {

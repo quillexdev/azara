@@ -1,6 +1,6 @@
 import type { Address } from "@azara/protocol";
 import { describe, expect, test } from "vitest";
-import { countDistributors, isBehind, isEnding, payoutKey, totalsOf, withClaimed } from "./payouts.ts";
+import { byExpiry, countDistributors, isBehind, isEnding, payoutKey, totalsOf, withClaimed } from "./payouts.ts";
 import type { Payout, PayoutGroups } from "./payouts.ts";
 
 const [ROSE, FERN]: [Address, Address] = [`0x${"0a".repeat(20)}`, `0x${"0b".repeat(20)}`];
@@ -40,6 +40,12 @@ test("distributors are counted once, however many epochs they owe", () => {
 test("a payout is ending during its last seven days", () => {
   const [week, more] = [NOW + 7 * 86_400, NOW + 7 * 86_400 + 1];
   expect([week, more, null].map((expiresAt) => isEnding(payout({ expiresAt }), NOW))).toEqual([true, false, false]);
+});
+
+test("what runs out first comes first, and the order never changes by itself", () => {
+  const payouts = [payout({ epochId: 3, expiresAt: null }), payout({ epochId: 2 }), payout({ epochId: 1 }), payout({ epochId: 4, expiresAt: NOW })];
+  expect(byExpiry(payouts).map(({ epochId }) => epochId)).toEqual([4, 1, 2, 3]);
+  expect(byExpiry(byExpiry(payouts).reverse())).toEqual(byExpiry(payouts));
 });
 
 describe("what this visit has claimed", () => {
