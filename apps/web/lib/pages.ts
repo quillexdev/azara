@@ -28,6 +28,11 @@ export function epochPage(address: Address, id: number): Route {
   return to(`/d/${address}/epochs/${id}`);
 }
 
+/** What its issuer can change about a distributor. */
+export function managePage(address: Address): Route {
+  return to(`/manage/${address}`);
+}
+
 /** Opens the claim page with the payouts of this address. */
 export function claimPage(account: Address): Route {
   return to(`/claim?address=${account}`);
