@@ -11,7 +11,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug = [] } = await params;
   const guide = findGuide(slug);
   if (guide === undefined) return {};
-  return { title: guide.title, description: guide.description, alternates: { canonical: guidePage(guide) } };
+  return { title: `${guide.title} · Docs`, description: guide.description, alternates: { canonical: guidePage(guide) } };
 }
 
 export default async function DocsPage({ params }: Props) {

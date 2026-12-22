@@ -25,7 +25,7 @@ export async function EngineProperties() {
       <DataTable
         caption="Properties of the second engine"
         columns={[
-          { header: "Property", isTitle: true, cell: ({ statement }) => <span className="block sm:py-1.5">{statement}</span> },
+          { header: "Property", isTitle: true, cell: ({ statement }) => <span className="block sm:py-1">{statement}</span> },
           {
             header: "How\u00a0we\u00a0know",
             cell: ({ status: how }) =>

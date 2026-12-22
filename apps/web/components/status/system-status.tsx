@@ -67,7 +67,7 @@ function Services({ status, contact }: Status & { contact: Contact }) {
           {
             header: "Service", isTitle: true,
             cell: ({ label, purpose }) => (
-              <div className="pb-1 sm:py-1.5">
+              <div className="pb-1 sm:py-1">
                 <span className="block font-medium">{label}</span>
                 <span className="block text-muted">{purpose}</span>
               </div>

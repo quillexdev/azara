@@ -64,7 +64,7 @@ export async function TextPage({ title, content, guide }: Props) {
 
 /** Hangs on a thin line, which has the colour of a leaf where the reader is. A finger needs more room than a mouse. */
 const ENTRY =
-  "-ml-px block border-l-2 border-transparent py-1.5 pl-4 text-muted transition-colors pointer-coarse:py-2.75 hover:text-ink aria-[current=page]:border-leaf aria-[current=page]:font-medium aria-[current=page]:text-ink";
+  "-ml-px block border-l-2 border-transparent py-2 pl-4 text-muted transition-colors pointer-coarse:py-3 hover:text-ink aria-[current=page]:border-leaf aria-[current=page]:font-medium aria-[current=page]:text-ink";
 
 function Guides({ current, headings = [] }: { current: DocPage; headings?: readonly Heading[] }) {
   return (
