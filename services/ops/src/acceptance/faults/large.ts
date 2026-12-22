@@ -85,8 +85,8 @@ async function payHolders(world: FaultWorld, notes: Notes): Promise<void> {
   const tookAttester = BigInt(shown.claimableAt ?? 0) - limits.minReviewPeriod - proposedAt;
   must(tookAttester <= LIMITS.seconds, `the attester took ${tookAttester} seconds, and ${LIMITS.seconds} are allowed`);
   const megabytes = await untilFound(world, "the memory of the attester", async () => {
-    const { peakMemoryMb } = (await readBeats(db)).get("attester")?.detail ?? {};
-    return typeof peakMemoryMb === "number" ? peakMemoryMb : null;
+    const peak = (await readBeats(db)).get("attester")?.detail.peakMemoryMb;
+    return typeof peak === "number" ? peak : null;
   }, 30);
   must(megabytes <= LIMITS.megabytes, `the attester used ${megabytes} MB of memory, and ${LIMITS.megabytes} are allowed`);
 
