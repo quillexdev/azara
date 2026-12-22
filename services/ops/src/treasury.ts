@@ -71,7 +71,7 @@ export async function withTreasury<T>(options: TreasuryOptions, use: (treasury: 
           else held.delete(event.purpose);
         },
       });
-      const send = async (intent: TxIntent): Promise<SettledTx> => {
+      const sendNow = async (intent: TxIntent): Promise<SettledTx> => {
         const { purpose, to, data, value = 0n } = intent;
         const earlier = await outbox.find(purpose);
         // It was never signed, so what is wanted now takes its place, for example a newer build.
@@ -89,6 +89,13 @@ export async function withTreasury<T>(options: TreasuryOptions, use: (treasury: 
           if (Date.now() > deadline) throw new Error(`${purpose} is not on chain yet: ${held.get(purpose) ?? "there is no receipt"}`);
           await pause(TRY_AGAIN_MS, signal);
         }
+      };
+      // Two at the same time would get the same nonce, so each one waits for the one before.
+      let last: Promise<unknown> = Promise.resolve();
+      const send = (intent: TxIntent): Promise<SettledTx> => {
+        const turn = last.then(() => sendNow(intent));
+        last = turn.catch(() => undefined);
+        return turn;
       };
       return await use({ address, plan, find: (purpose) => outbox.find(purpose), send });
     },

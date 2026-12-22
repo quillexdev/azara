@@ -75,6 +75,16 @@ describe("the Treasury", () => {
     expect(await balanceOf(stranger)).toBe(0n);
   });
 
+  it("sends one after the other, also when it is asked for several at once", async () => {
+    const friends = [newAddress(), newAddress(), newAddress()];
+    const ops = await deployed({ wallets: friends });
+    const sent = await ops.open(({ treasury }) =>
+      Promise.all(friends.map((to, i) => treasury.send({ purpose: `gift:${to}`, to, data: "0x", value: BigInt(i + 1) }))),
+    );
+    expect(sent.map(({ nonce }) => nonce)).toEqual([4, 5, 6]);
+    expect(await Promise.all(friends.map(balanceOf))).toEqual([1n, 2n, 3n]);
+  });
+
   it("gives an operator no more than it needs in 30 days", async () => {
     const ops = await deployed();
     const { publisher } = operatorNeeds(await readGasPrices(chain.reader));

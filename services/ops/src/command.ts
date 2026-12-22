@@ -47,10 +47,6 @@ export function defineCommand<Shape extends z.ZodRawShape>(options: CommandOptio
   const { name, environments } = options;
   return async (args) => {
     const { APP_ENV, APP_COMMIT: commit, DATABASE_URL: url } = readEnv(common);
-    if (environments !== undefined && !environments.includes(APP_ENV)) {
-      throw new Error(`${name} only runs in ${environments.join(" and ")}, and this is ${APP_ENV}`);
-    }
-    const env = readEnv({ ...common, ...options.variables });
     const log = createLogger("ops", APP_ENV, commit.slice(0, 7));
     const stop = new AbortController();
     for (const reason of ["SIGTERM", "SIGINT"] as const) {
@@ -66,6 +62,13 @@ export function defineCommand<Shape extends z.ZodRawShape>(options: CommandOptio
         log.warn({ err: error }, "a database connection broke");
       },
     });
+    const run = async (): Promise<Outcome> => {
+      if (environments !== undefined && !environments.includes(APP_ENV)) {
+        throw new Error(`${name} only runs in ${environments.join(" and ")}, and this is ${APP_ENV}`);
+      }
+      const env = readEnv({ ...common, ...options.variables });
+      return await options.run({ env, args, database, log, signal: stop.signal });
+    };
     try {
       const startedAt = new Date();
       const command = [name, ...args].join(" ");
@@ -77,7 +80,7 @@ export function defineCommand<Shape extends z.ZodRawShape>(options: CommandOptio
         id = row?.id;
       }
       log.info({ command }, "started");
-      const outcome = await options.run({ env, args, database, log, signal: stop.signal }).catch((error: unknown): Outcome => {
+      const outcome = await run().catch((error: unknown): Outcome => {
         log.error({ err: error, command }, "the command failed");
         return { passed: false, summary: { error: censor(error instanceof Error ? error.message : String(error)) } };
       });

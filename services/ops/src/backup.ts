@@ -7,7 +7,7 @@ const FORMAT = "azara-backup-1";
 const COST = { N: 2 ** 17, r: 8, p: 1 };
 
 type Backup = {
-  format: typeof FORMAT;
+  format: string;
   /** What is inside, for example "staging wallets". Nobody can change it without the password. */
   label: string;
   kdf: { name: "scrypt" } & typeof COST;
