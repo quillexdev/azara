@@ -49,13 +49,15 @@ export function defineCommand<Shape extends z.ZodRawShape>(options: CommandOptio
     const { APP_ENV, APP_COMMIT: commit, DATABASE_URL: url } = readEnv(common);
     const log = createLogger("ops", APP_ENV, commit.slice(0, 7));
     const stop = new AbortController();
-    for (const reason of ["SIGTERM", "SIGINT"] as const) {
-      process.once(reason, () => {
-        log.info({ reason, command: name }, "stopping");
-        stop.abort(new Error(`received ${reason}`));
-        setTimeout(() => process.exit(1), STOP_WITHIN_MS).unref();
-      });
-    }
+    // The same signal can arrive twice, from the shell and from a parent that passes it on.
+    // Without a handler, the second one would end the process before it has cleaned up.
+    const onSignal = (reason: NodeJS.Signals) => {
+      if (stop.signal.aborted) return;
+      log.info({ reason, command: name }, "stopping");
+      stop.abort(new Error(`received ${reason}`));
+      setTimeout(() => process.exit(1), STOP_WITHIN_MS).unref();
+    };
+    process.on("SIGTERM", onSignal).on("SIGINT", onSignal);
     const database = openDatabase({
       url,
       onConnectionError: (error) => {
@@ -93,6 +95,7 @@ export function defineCommand<Shape extends z.ZodRawShape>(options: CommandOptio
       return passed;
     } finally {
       await database.close();
+      process.off("SIGTERM", onSignal).off("SIGINT", onSignal);
     }
   };
 }

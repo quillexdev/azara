@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { openDatabase } from "@azara/db";
 import type { Database } from "@azara/db";
 import { contractArtifacts, opsRuns, outboxTxs } from "@azara/db/schema";
@@ -36,6 +37,25 @@ async function run(...command: string[]) {
   }
   const finished = output.split("\n").find((line) => line.includes('"msg":"finished"')) ?? "{}";
   return { code, output, summary: (JSON.parse(finished) as { summary?: Record<string, unknown> }).summary };
+}
+
+/** Starts a reset, and sends it these signals while no service has a database. */
+async function interruptReset(...signals: NodeJS.Signals[]): Promise<number | null> {
+  const child = spawn(process.execPath, ["services/ops/src/main.ts", "rehearsal-reset", ...stack.services], {
+    cwd: path.resolve(import.meta.dirname, "../../../.."), env: { ...process.env, ...stack.env }, stdio: ["ignore", "pipe", "inherit"],
+  });
+  const ended = new Promise<number | null>((resolve) => child.once("exit", resolve));
+  const isEmpty = new Promise<void>((resolve) => {
+    child.stdout.on("data", (part: Buffer) => {
+      if (part.includes("the chain and the database are empty")) resolve();
+    });
+  });
+  await Promise.race([isEmpty, ended]);
+  for (const signal of signals) {
+    child.kill(signal);
+    await sleep(50);
+  }
+  return await ended;
 }
 
 const factory = () => chain.client.getCode({ address: stack.env.FACTORY_ADDRESS as Address });
@@ -78,24 +98,17 @@ it("knows what a launch would cost, and which commands there are", async () => {
   expect(unknown.output).toContain('there is no command \\"make-money\\"');
 }, LONG);
 
-it("gives the database back when a reset is stopped in the middle", async () => {
-  const child = spawn(process.execPath, ["services/ops/src/main.ts", "rehearsal-reset", ...stack.services], {
-    cwd: path.resolve(import.meta.dirname, "../../../.."), env: { ...process.env, ...stack.env }, stdio: ["ignore", "pipe", "inherit"],
-  });
-  let output = "";
-  child.stdout.on("data", (part: Buffer) => {
-    output += part.toString("utf8");
-    if (output.includes("the chain and the database are empty")) child.kill("SIGTERM");
-  });
-  expect(await new Promise((resolve) => child.once("exit", resolve))).toBe(1);
+it("gives the database back when a reset is stopped in the middle, even twice", async () => {
+  expect(await interruptReset("SIGTERM", "SIGTERM")).toBe(1);
   const [last] = await database.db.select().from(opsRuns).orderBy(desc(opsRuns.id)).limit(1);
   expect(last).toMatchObject({ passed: false, summary: { error: "received SIGTERM" } });
 }, LONG);
 
-it("starts from nothing after a reset, and can be deployed at the same address", async () => {
+it("starts from nothing after a reset, even when the one before was killed", async () => {
+  expect(await interruptReset("SIGKILL")).toBeNull();
   const reset = await run("rehearsal-reset", ...stack.services);
+  expect(reset.code, reset.output).toBe(0);
   expect(reset.summary).toMatchObject({ services: stack.services });
-  expect(reset.code).toBe(0);
   expect(await database.db.select().from(outboxTxs)).toEqual([]);
   expect((await database.db.select().from(opsRuns)).map(({ command }) => command)).toEqual([`rehearsal-reset ${stack.services.join(" ")}`]);
   expect(await factory()).toBeUndefined();
@@ -103,6 +116,7 @@ it("starts from nothing after a reset, and can be deployed at the same address",
   expect(status.summary?.wallets).toMatchObject(Array.from({ length: 3 }, () => ({ balance: "0", transactions: 0 })));
   expect(status.summary?.contracts).toMatchObject(Array.from({ length: 4 }, () => ({ isDeployed: false })));
 
+  // The Treasury starts at nonce 0 again, so the factory gets the address that every service knows.
   const poor = await run("contracts-deploy");
   expect(poor.code).toBe(1);
   expect(poor.summary?.error).toContain("holds only 0");

@@ -44,7 +44,7 @@ export default defineCommand({
   },
 });
 
-/** A service reports for the first time once it works, and says when it started. */
+/** A service reports when it began to work, which a new one can only do after the lock is gone. */
 async function waitUntilReady(
   { db }: Database, services: readonly string[], since: number, { log, signal }: { log: Logger; signal: AbortSignal },
 ): Promise<void> {
