@@ -114,10 +114,10 @@ export async function recomputeEpoch({ epoch, file, describe }: Job, { signal, o
   if (typeof lookup !== "string") known.payouts = lookup.recipients;
   if (ledger === null) {
     if (typeof lookup === "string") return { kind: "missing", epoch: target, missing: lookup };
+    const size = facts?.ledgerBytes ?? 0;
     known.bytes = facts?.ledgerBytes ?? null;
-    if (known.bytes !== null && known.bytes > MOST_BYTES) return { kind: "too-large", epoch: target, bytes: known.bytes };
     report("ledger");
-    const size = known.bytes ?? 0;
+    if (size > MOST_BYTES) return { kind: "too-large", epoch: target, bytes: size };
     const arrived = await download(tools.ledger, lookup.dataHash, signal, (received) => {
       report("ledger", size === 0 ? null : Math.min(1, received / size));
     });

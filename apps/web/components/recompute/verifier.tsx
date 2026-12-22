@@ -1,0 +1,135 @@
+"use client";
+
+import Link from "next/link";
+import { useRef, useState } from "react";
+import type { SyntheticEvent } from "react";
+import { Button } from "@/components/ui/button.tsx";
+import { ErrorState } from "@/components/ui/error-state.tsx";
+import { Field, focusFirstError, Input } from "@/components/ui/field.tsx";
+import { bytesText, shortHex } from "@/lib/format.ts";
+import { epochPage } from "@/lib/pages.ts";
+import type { Job, Outcome } from "@/lib/recompute/run.ts";
+import { readTarget } from "@/lib/recompute/target.ts";
+import { Explanation, NoScript } from "./epoch-recompute.tsx";
+import { RecomputeResult } from "./recompute-result.tsx";
+import { RecomputeSteps } from "./recompute-steps.tsx";
+import { useRecompute } from "./use-recompute.ts";
+
+const describeEpoch: Job["describe"] = async (epoch, signal) => {
+  const { askApi } = await import("@/lib/recompute/ask-api.ts");
+  return askApi(epoch, signal);
+};
+
+/** Recomputes any epoch, or a ledger that somebody has as a file. `asked` is what the link names. */
+export function Verifier({ asked }: { asked: string }) {
+  const { state, start, stop } = useRecompute();
+  const [text, setText] = useState(asked);
+  const [file, setFile] = useState<File | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+
+  const verify = (event: SyntheticEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const { epoch, problem: found } = readTarget(text);
+    // The first lines of a ledger name its epoch, so a file needs nothing else.
+    const isFileAlone = text.trim() === "" && file !== null;
+    if (epoch === null && !isFileAlone) {
+      setProblem(found);
+      requestAnimationFrame(() => {
+        focusFirstError(form);
+      });
+      return;
+    }
+    setProblem(null);
+    void start({ epoch, file, describe: describeEpoch });
+  };
+
+  const isRunning = state.phase === "running";
+  const isFile = state.phase !== "idle" && state.isFile;
+  return (
+    <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-2">
+      <form className="grid grid-cols-1 gap-6" method="get" noValidate onSubmit={verify}>
+        <Field error={problem} help="The link of an epoch, or an address and the number of the epoch: 0x52fa…91c4 6" label="Epoch">
+          {(control) => (
+            <Input
+              {...control}
+              isMono
+              name="epoch"
+              onChange={(event) => {
+                setText(event.target.value);
+                setProblem(null);
+              }}
+              spellCheck={false}
+              value={text}
+            />
+          )}
+        </Field>
+        <Field help="Only if you have the ledger yourself. The file stays in this browser, nothing is uploaded." label="Ledger file (optional)">
+          {(control) => (
+            <input
+              {...control}
+              className="min-h-11 w-full min-w-0 text-15 text-muted file:mr-4 file:min-h-11 file:cursor-pointer file:rounded-control file:border file:border-solid file:border-line-strong file:bg-surface file:px-4 file:font-medium file:text-ink hover:file:border-leaf hover:file:text-leaf"
+              onChange={(event) => {
+                setFile(event.target.files?.[0] ?? null);
+                setProblem(null);
+              }}
+              ref={picker}
+              type="file"
+            />
+          )}
+        </Field>
+        <div className="flex flex-wrap gap-3">
+          <Button isLoading={isRunning} type="submit">
+            Recompute
+          </Button>
+          {isRunning && (
+            <Button onClick={stop} variant="quiet">
+              Stop
+            </Button>
+          )}
+          {file !== null && !isRunning && (
+            <Button
+              onClick={() => {
+                if (picker.current !== null) picker.current.value = "";
+                setFile(null);
+              }}
+              variant="quiet"
+            >
+              Remove the file ({bytesText(file.size)})
+            </Button>
+          )}
+        </div>
+        <NoScript />
+      </form>
+      <div className="grid grid-cols-1 gap-6">
+        <Explanation />
+        <RecomputeSteps expected={{ bytes: null, payouts: null }} state={state} />
+        {state.phase === "done" && (
+          <>
+            <Subject outcome={state.outcome} />
+            <RecomputeResult isFile={isFile} outcome={state.outcome} />
+          </>
+        )}
+        {state.phase === "failed" && <ErrorState explanation={{ text: state.explanation.text }} />}
+      </div>
+    </div>
+  );
+}
+
+/** Which epoch it was about. A file can name another one than expected. */
+function Subject({ outcome }: { outcome: Outcome }) {
+  if (outcome.kind === "not-a-ledger") return null;
+  const { distributor, id } = outcome.epoch;
+  const name = `Epoch ${id} of ${shortHex(distributor)}`;
+  const isThere = outcome.kind === "computed" && outcome.comparisons !== null;
+  return isThere ? (
+    <p>
+      <Link className="text-link" href={epochPage(distributor, id)}>
+        {name}
+      </Link>
+    </p>
+  ) : (
+    <p>{name}</p>
+  );
+}

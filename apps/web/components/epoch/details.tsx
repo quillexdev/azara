@@ -1,0 +1,102 @@
+import type { Asset, EpochResponse, Recipients } from "@azara/protocol/api";
+import type { ReactNode } from "react";
+import { PolicySentence } from "@/components/domain/policy-sentence.tsx";
+import { Amount } from "@/components/ui/amount.tsx";
+import { Disclosure } from "@/components/ui/disclosure.tsx";
+import { HashChip } from "@/components/ui/hash-chip.tsx";
+import { CheckIcon, CrossIcon } from "@/components/ui/icons.tsx";
+import { bytesText, countText, dateText } from "@/lib/format.ts";
+
+type Props = {
+  epoch: EpochResponse;
+  /** Null for a fixed list, and when it isn't known. */
+  token: Asset | null;
+};
+
+export function EpochDetails({ epoch, token }: Props) {
+  const { root, dataHash, policyHash, policy, startBlock, endBlock, ledgerBytes, review, engines, asset } = epoch;
+  return (
+    <section aria-labelledby="details" className="grid grid-cols-1 gap-6">
+      <h2 className="text-28" id="details">
+        Details
+      </h2>
+      <dl className="border-t border-line">
+        <Row label="Root">
+          <HashChip hash={root} label="Root" />
+        </Row>
+        <Row label="Ledger hash">
+          <HashChip hash={dataHash} label="Ledger hash" />
+          {ledgerBytes !== null && <Note>The ledger has {bytesText(ledgerBytes)}.</Note>}
+        </Row>
+        <Row label="Blocks">
+          {countText(Number(startBlock))} to {countText(Number(endBlock) - 1)}
+        </Row>
+        <Row label="Rules">
+          {policy !== null && (
+            <Disclosure summary="Rules of this epoch">
+              <PolicySentence asset={asset} policy={policy} recipients={recipientsOf(epoch, token)} />
+            </Disclosure>
+          )}
+          <HashChip hash={policyHash} label="Policy hash" />
+          {policy === null && <Note>Nobody has published the rules behind this hash.</Note>}
+        </Row>
+        {epoch.status !== "cancelled" && (
+          <Row label="Dust">
+            <Dust epoch={epoch} />
+          </Row>
+        )}
+        {review !== null && (
+          <Row label="Checks">
+            {review.verdict === "attested" && "The attester has confirmed this epoch."}
+            {review.verdict === "cancelled" && "The attester has refused this epoch."}
+            {review.verdict === "rechecking" && "Something didn't match. The attester reads everything again before it decides."}
+            <Note>
+              Checked on {dateText(review.checkedAt)}. The publisher&apos;s engine is written in {engines.publisher}, the attester&apos;s in {engines.attester}.
+            </Note>
+            <Disclosure summary="What the attester checked">
+              <ul className="grid grid-cols-1 gap-2">
+                {review.checks.map(({ id, passed, detail }) => (
+                  <li className="flex gap-2 text-15 wrap-anywhere" key={id}>
+                    {passed ? <CheckIcon className="mt-0.5 size-4 text-leaf" /> : <CrossIcon className="mt-0.5 size-4 text-danger" />}
+                    <span>
+                      <span className="sr-only">{passed ? "Passed: " : "Failed: "}</span>
+                      {detail}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Disclosure>
+          </Row>
+        )}
+      </dl>
+    </section>
+  );
+}
+
+/** Whose rules these are can only be said in full while the token is still the one of the distributor. */
+function recipientsOf({ policy, recipients }: EpochResponse, token: Asset | null): Recipients {
+  if (policy?.mode === "fixed-split") return { kind: "fixed", count: recipients };
+  return token === null ? { kind: "unknown" } : { kind: "holders", token };
+}
+
+function Dust({ epoch: { dust, asset, policy } }: { epoch: EpochResponse }) {
+  if (dust === "0") return "Nothing is left over.";
+  // Without published rules nobody can tell whether small payouts were left out as well.
+  const from = policy === null || policy.minAmount === "0" ? "left over from rounding" : "left over from rounding and from payouts below the minimum";
+  return (
+    <>
+      <Amount asset={asset} value={dust} /> {from} stays in the distributor.
+    </>
+  );
+}
+
+const Note = ({ children }: { children: ReactNode }) => <p className="text-15 text-muted">{children}</p>;
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-1 gap-x-6 border-b border-line py-2 sm:grid-cols-[10rem_minmax(0,1fr)]">
+      <dt className="text-muted sm:flex sm:min-h-11 sm:items-center">{label}</dt>
+      <dd className="grid min-h-11 min-w-0 grid-cols-1 content-center wrap-anywhere">{children}</dd>
+    </div>
+  );
+}

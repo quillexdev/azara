@@ -1,0 +1,110 @@
+"use client";
+
+import type { Address } from "@azara/protocol";
+import type { Asset, DistributorResponse } from "@azara/protocol/api";
+import { useEffect, useRef, useState } from "react";
+import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
+import { AddressChip } from "@/components/ui/address-chip.tsx";
+import { Amount } from "@/components/ui/amount.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { DataTable } from "@/components/ui/data-table.tsx";
+import type { Column } from "@/components/ui/data-table.tsx";
+import { bpsText, shortHex } from "@/lib/format.ts";
+import { useSite } from "@/lib/use-site.ts";
+import { useTransaction } from "@/lib/use-transaction.ts";
+import { openWalletDialog, useWallet } from "@/lib/wallet.ts";
+
+type Splitter = DistributorResponse["splitters"][number];
+
+type Props = {
+  distributor: Address;
+  asset: Asset;
+  splitters: readonly Splitter[];
+};
+
+/** The splitters that lead to a distributor. Anybody can release what has arrived in them. */
+export function Splitters({ distributor, asset, splitters }: Props) {
+  const { transactionsOff } = useSite();
+  const { address: wallet } = useWallet();
+  const { state, isBusy, send } = useTransaction();
+  const [released, setReleased] = useState<Address | null>(null);
+  const { newest, follow } = useReleased(distributor, splitters);
+
+  const release = async (splitter: Splitter) => {
+    if (wallet === null) {
+      openWalletDialog();
+      return;
+    }
+    setReleased(splitter.address);
+    const { splitterAbi } = await import("@azara/protocol/abi");
+    const receipt = await send({ to: splitter.address, abi: splitterAbi, functionName: "release", args: [] }, { done: "Released the funds" });
+    if (receipt !== null) await follow(splitter);
+  };
+
+  const action: Column<Splitter> = {
+    header: "Release",
+    isNumber: true,
+    cell: (splitter) => (
+      <Button isLoading={isBusy && released === splitter.address} onClick={() => void release(splitter)} variant="secondary">
+        Release
+        <span className="sr-only"> the funds of splitter {shortHex(splitter.address)}</span>
+      </Button>
+    ),
+  };
+
+  return (
+    <div className="grid grid-cols-1 gap-4">
+      <DataTable
+        caption="Splitters"
+        columns={[
+          { header: "Splitter", isTitle: true, cell: ({ address }) => <AddressChip address={address} label="Splitter" /> },
+          { header: "Share", isNumber: true, cell: ({ shareBps }) => bpsText(shareBps) },
+          { header: "Received", isNumber: true, cell: ({ totalReceived }) => <Amount asset={asset} isCompact value={totalReceived} /> },
+          { header: "Sent here", isNumber: true, cell: ({ totalShared }) => <Amount asset={asset} isCompact value={totalShared} /> },
+          { header: "The rest goes to", isNumber: true, cell: ({ beneficiary }) => <AddressChip address={beneficiary} label="Beneficiary" /> },
+          ...(transactionsOff === null ? [action] : []),
+        ]}
+        rowKey={({ address }) => address}
+        rows={newest}
+      />
+      <TransactionStatus className="empty:hidden" state={state} />
+    </div>
+  );
+}
+
+const POLL_MS = 2_000;
+/** After that the page shows it on its own, because it refreshes anyway. */
+const MOST_POLLS = 30;
+
+/** The totals of the page, or newer ones that the API gave after a release of this visit. */
+function useReleased(distributor: Address, splitters: readonly Splitter[]) {
+  const [later, setLater] = useState<readonly Splitter[]>([]);
+  const isOpen = useRef(true);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
+
+  /** Totals only grow, so the larger ones are the newer ones. */
+  const newerOf = (shown: Splitter): Splitter => {
+    const found = later.find(({ address }) => address === shown.address);
+    return found !== undefined && BigInt(found.totalReceived) > BigInt(shown.totalReceived) ? found : shown;
+  };
+
+  const follow = async ({ address, totalReceived }: Splitter) => {
+    const { api } = await import("@/lib/api.ts");
+    for (let polls = 0; polls < MOST_POLLS && isOpen.current; polls += 1) {
+      const answer = await api.distributor(distributor, { cache: "no-store" }).catch(() => null);
+      const found = answer?.splitters.find((splitter) => splitter.address === address);
+      if (answer !== null && found !== undefined && BigInt(found.totalReceived) > BigInt(totalReceived)) {
+        setLater(answer.splitters);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    }
+  };
+
+  return { newest: splitters.map(newerOf), follow };
+}

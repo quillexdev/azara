@@ -107,6 +107,6 @@ export function verifyCommand({ distributor, id }: EpochRef, isFile = false): st
   return [
     "node packages/cli/src/main.ts verify \\",
     `    --distributor ${distributor} --epoch ${id} \\`,
-    `    --rpc ${settings.rpcUrl}${isFile ? " --ledger ledger.txt" : ""}`,
+    `    --rpc ${settings.rpcUrl}${isFile ? " --ledger epoch.ledger" : ""}`,
   ].join("\n");
 }

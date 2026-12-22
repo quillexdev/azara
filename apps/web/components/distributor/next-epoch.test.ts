@@ -1,0 +1,57 @@
+import { describe, expect, test } from "vitest";
+import { nextPeriod, servedBy } from "./next-epoch.ts";
+
+const DAY = 86_400;
+const START = 1_800_000_000;
+const week = { periodStart: START, periodEnd: START + 7 * DAY, periodsCovered: 1, pool: "5", minPool: "0", belowMinimum: false };
+const at = (days: number) => START + days * DAY;
+
+describe("the next epoch", () => {
+  test("waits for its first period, and then for the end of it", () => {
+    expect(nextPeriod(week, at(-1))).toEqual({ phase: "ahead", clock: START, periods: 1 });
+    expect(nextPeriod(week, at(0))).toEqual({ phase: "running", clock: at(7), periods: 1 });
+    expect(nextPeriod(week, at(7) - 1)).toEqual({ phase: "running", clock: at(7), periods: 1 });
+  });
+
+  test("is on its way once the period is over, and late after an hour", () => {
+    expect(nextPeriod(week, at(7))).toEqual({ phase: "preparing", since: at(7), periods: 1, isLate: false });
+    expect(nextPeriod(week, at(7) + 3_601)).toMatchObject({ phase: "preparing", isLate: true });
+  });
+
+  test("covers every period that is over", () => {
+    const three = { ...week, periodEnd: at(21), periodsCovered: 3 };
+    expect(nextPeriod(three, at(21) + 60)).toMatchObject({ phase: "preparing", since: at(21), periods: 3 });
+  });
+
+  test.each([
+    ["too little", { pool: "5", minPool: "9", belowMinimum: true }],
+    ["nothing", { pool: "0", minPool: "0", belowMinimum: false }],
+  ])("joins the running period when there is %s to pay", (_, money) => {
+    expect(nextPeriod({ ...week, ...money }, at(3))).toEqual({ phase: "running", clock: at(7), periods: 1 });
+    expect(nextPeriod({ ...week, ...money }, at(7))).toEqual({ phase: "rolling", clock: at(14), periods: 2 });
+    // Two are over and safe, and a third one ended a minute ago.
+    const two = { ...week, ...money, periodEnd: at(14), periodsCovered: 2 };
+    expect(nextPeriod(two, at(21) + 60)).toEqual({ phase: "rolling", clock: at(28), periods: 4 });
+  });
+});
+
+describe("the operators", () => {
+  const AZARA = { publisher: `0x${"aa".repeat(20)}`, attester: `0x${"bb".repeat(20)}` } as const;
+  const OTHER = `0x${"cc".repeat(20)}` as const;
+
+  test.each([
+    [{ ...AZARA, azara: true }, { publisher: true, attester: true }],
+    [{ publisher: OTHER, attester: OTHER, azara: false }, { publisher: false, attester: false }],
+    [{ ...AZARA, publisher: OTHER, azara: false }, { publisher: false, attester: true }],
+    [{ ...AZARA, attester: OTHER, azara: false }, { publisher: true, attester: false }],
+    // An address that is only right in the other role is a stranger in this one.
+    [{ publisher: AZARA.attester, attester: AZARA.publisher, azara: false }, { publisher: false, attester: false }],
+  ])("%j are %j", (operators, served) => {
+    expect(servedBy({ operators }, { operators: AZARA })).toEqual(served);
+  });
+
+  test("are strangers as long as nobody knows Azara's own", () => {
+    expect(servedBy({ operators: { ...AZARA, azara: false } }, { operators: null })).toEqual({ publisher: false, attester: false });
+    expect(servedBy({ operators: { ...AZARA, azara: true } }, null)).toEqual({ publisher: true, attester: true });
+  });
+});

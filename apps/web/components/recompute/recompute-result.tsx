@@ -1,0 +1,166 @@
+"use client";
+
+import type { Hex } from "@azara/protocol";
+import Link from "next/link";
+import { Button } from "@/components/ui/button.tsx";
+import { CodeBlock } from "@/components/ui/code-block.tsx";
+import { Disclosure } from "@/components/ui/disclosure.tsx";
+import { ExternalLink } from "@/components/ui/external-link.tsx";
+import { HashCompare } from "@/components/ui/hash-compare.tsx";
+import { HashChip } from "@/components/ui/hash-chip.tsx";
+import { CheckIcon, CrossIcon } from "@/components/ui/icons.tsx";
+import { cx } from "@/lib/classes.ts";
+import { bytesText, countOf } from "@/lib/format.ts";
+import { to } from "@/lib/pages.ts";
+import type { Computation, Outcome } from "@/lib/recompute/run.ts";
+import type { EpochRef } from "@/lib/recompute/target.ts";
+import { missingText, reportUrl, timeText, verdictOf, verifyCommand } from "@/lib/recompute/words.ts";
+import { ComparisonTable } from "./comparison-table.tsx";
+import { YourShare } from "./your-share.tsx";
+
+const COMMAND_LINE = to("/docs/recompute-from-the-command-line");
+
+/** What a recompute has found out, for whatever it was that somebody wanted to recompute. */
+export function RecomputeResult({ outcome, isFile }: { outcome: Outcome; isFile: boolean }) {
+  switch (outcome.kind) {
+    case "computed":
+      return <Computed isFile={isFile} outcome={outcome} />;
+    case "missing":
+      return <Title kind="wrong" text={missingText(outcome.missing, outcome.epoch)} title="Not found" />;
+    case "not-a-ledger":
+      return (
+        <Title
+          kind="wrong"
+          text="The first lines don't look like the ones of a ledger. The page of every epoch offers its ledger as a download."
+          title="This file isn't a ledger."
+        />
+      );
+    case "too-large":
+      return <TooLarge bytes={outcome.bytes} epoch={outcome.epoch} isFile={isFile} />;
+  }
+}
+
+/** Also stands in the place of the button, when the size is known from the start. */
+export function TooLarge({ bytes, epoch, isFile = false }: { bytes: number; epoch: EpochRef; isFile?: boolean }) {
+  return (
+    <div className="grid grid-cols-1 gap-4">
+      <p>This ledger is {bytesText(bytes)}. Recompute it on a computer:</p>
+      <CodeBlock code={verifyCommand(epoch, isFile)} label="Command" />
+      <p>
+        <Link className="text-link" href={COMMAND_LINE}>
+          How to install the command line tool
+        </Link>
+      </p>
+    </div>
+  );
+}
+
+function Title({ title, text, kind }: { title: string; text: string; kind: "right" | "wrong" | "neutral" }) {
+  return (
+    <div className="grid grid-cols-1 gap-2">
+      <div className={cx("flex items-center gap-2", kind === "right" && "text-leaf", kind === "wrong" && "text-danger")}>
+        {kind === "right" && <CheckIcon className="size-7" />}
+        {kind === "wrong" && <CrossIcon className="size-7" />}
+        <p className="text-28 font-bold">{title}</p>
+      </div>
+      <p className="max-w-measure">{text}</p>
+    </div>
+  );
+}
+
+function Computed({ outcome, isFile }: { outcome: Computation; isFile: boolean }) {
+  const { computed, comparisons, facts, milliseconds, isMatch } = outcome;
+  const { title, text, isReportable } = verdictOf(outcome, isFile);
+  const hasRecipients = comparisons?.some(({ value }) => value === "recipients") ?? true;
+  return (
+    <div className="grid grid-cols-1 gap-6">
+      <Title kind={isMatch === null ? "neutral" : isMatch ? "right" : "wrong"} text={text} title={title} />
+      <Hashes outcome={outcome} />
+      {computed.result !== null && (
+        <p>
+          {countOf(computed.result.payouts.length, "payout")} computed in {timeText(milliseconds)}.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        {!isFile && <DownloadLedger outcome={outcome} />}
+        {isReportable && <ExternalLink href={reportUrl(outcome)}>Report it on GitHub</ExternalLink>}
+      </div>
+      {isMatch === true && <YourShare outcome={outcome} />}
+      {comparisons !== null && (
+        <Disclosure summary="Everything that was compared">
+          <div className="grid grid-cols-1 gap-4">
+            <ComparisonTable asset={facts?.asset ?? null} comparisons={comparisons} />
+            {!hasRecipients && computed.result !== null && (
+              <p className="max-w-measure text-15 text-muted">
+                The number of recipients isn&apos;t among them, because your browser didn&apos;t find the transaction that names it.
+              </p>
+            )}
+          </div>
+        </Disclosure>
+      )}
+      {isMatch === true && (
+        <p className="max-w-measure text-15 text-muted">
+          A match shows that this ledger is the one whose hash is stored on chain, and that the root follows from it. It doesn&apos;t
+          show that the ledger is complete. The attester checks that.{" "}
+          <Link className="text-link" href={to("/docs/recompute-from-the-command-line#what-a-match-tells-you-and-what-it-doesnt")}>
+            What a match tells you
+          </Link>
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Hashes({ outcome: { computed, comparisons, isMatch } }: { outcome: Computation }) {
+  if (comparisons === null) {
+    return (
+      <dl className="grid grid-cols-1 gap-3">
+        {computed.result !== null && <Hash hash={computed.result.root} label="Root" />}
+        <Hash hash={computed.hash} label="Ledger hash" />
+      </dl>
+    );
+  }
+  // After a match one pair is enough. Otherwise both show where the difference begins.
+  const pairs = comparisons.filter(({ value }) => value === "root" || (value === "hash" && isMatch === false));
+  return pairs.map(({ value, onChain, computed: own }) => {
+    const name = value === "root" ? "Root" : "Ledger hash";
+    return (
+      <HashCompare
+        first={{ label: `${name} on chain`, hash: onChain as Hex }}
+        key={value}
+        second={{ label: `${name} in your browser`, hash: own as Hex }}
+      />
+    );
+  });
+}
+
+function Hash({ label, hash }: { label: string; hash: Hex }) {
+  return (
+    <div>
+      <dt className="text-15 text-muted">{label}</dt>
+      <dd>
+        <HashChip hash={hash} label={label} />
+      </dd>
+    </div>
+  );
+}
+
+/** The very bytes that this browser has computed from, not another download. */
+function DownloadLedger({ outcome: { epoch, ledger } }: { outcome: Computation }) {
+  const save = () => {
+    const url = URL.createObjectURL(new Blob([new Uint8Array(ledger)], { type: "text/plain" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `epoch-${epoch.id}.ledger`;
+    link.click();
+    // Some browsers read the file only after this function has ended.
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+    }, 60_000);
+  };
+  return (
+    <Button onClick={save} variant="secondary">
+      Download ledger
+    </Button>
+  );
+}

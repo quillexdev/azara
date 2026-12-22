@@ -93,11 +93,11 @@ function receiptOf({ recipients = 2, event = { distributor: DISTRIBUTOR, id: 6n 
 // --------------------------------------------------------- the recompute
 
 /** The engine without a worker. */
-const engine: typeof recompute = async (bytes, { signal, onHash, onProgress } = {}) => {
+const engine: typeof recompute = async (bytes, options) => {
   await Promise.resolve();
-  signal?.throwIfAborted();
-  onHash?.(hashLedger(bytes));
-  return computeEpoch(bytes, onProgress);
+  options?.signal?.throwIfAborted();
+  options?.onHash?.(hashLedger(bytes));
+  return computeEpoch(bytes, options?.onProgress);
 };
 
 const facts: Facts = { proposeTx: PROPOSE_TX, asset: ETH, token: null, ledgerBytes: ledger.length };
@@ -284,8 +284,9 @@ describe("a ledger of more than 40 MB is left to a computer", () => {
     });
 
   test("when the API names its size", async () => {
-    const { outcome, load } = await start({}, { job: { describe: () => Promise.resolve({ ...facts, ledgerBytes: MOST_BYTES + 1 }) } });
+    const { outcome, reports, load } = await start({}, { job: { describe: () => Promise.resolve({ ...facts, ledgerBytes: MOST_BYTES + 1 }) } });
     expect(outcome).toEqual({ kind: "too-large", epoch: EPOCH, bytes: MOST_BYTES + 1 });
+    expect(steps(reports)).toEqual(["chain", "ledger"]);
     expect(load).not.toHaveBeenCalled();
   });
 

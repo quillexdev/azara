@@ -23,7 +23,7 @@ test("the command can be pasted into a terminal", () => {
   expect(verifyCommand(EPOCH)).toBe(
     `node packages/cli/src/main.ts verify \\\n    --distributor ${EPOCH.distributor} --epoch 6 \\\n    --rpc http://localhost:4010/rpc`,
   );
-  expect(verifyCommand(EPOCH, true)).toMatch(/--rpc \S+ --ledger ledger\.txt$/);
+  expect(verifyCommand(EPOCH, true)).toMatch(/--rpc \S+ --ledger epoch\.ledger$/);
 });
 
 test("an epoch without a usable number isn't called epoch 0", () => {

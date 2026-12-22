@@ -1,0 +1,32 @@
+import type { Metadata } from "next";
+import { Directory } from "@/components/distributor/directory.tsx";
+import { DirectoryFilters } from "@/components/distributor/directory-filters.tsx";
+import { readDirectoryQuery } from "@/components/distributor/directory-query.ts";
+import type { SearchParams } from "@/lib/page-data.ts";
+import { PAGES } from "@/lib/pages.ts";
+import { getSite } from "@/lib/site.ts";
+
+export const metadata: Metadata = {
+  title: "Explore",
+  description: "Every distributor on Azara: which asset it pays out, who receives it, how much has been claimed, and when the next epoch comes.",
+  alternates: { canonical: PAGES.explore },
+};
+
+/** Nothing here waits in a Suspense: only a script could put it into its place, and the search has to work without one. */
+export default async function ExplorePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const query = readDirectoryQuery(await searchParams);
+  const assets = (await getSite()).config?.assets ?? [];
+  return (
+    <div className="page-width grid gap-8 pt-12 pb-18">
+      <div className="grid gap-3">
+        <h1 className="text-38">Explore</h1>
+        <p className="max-w-measure text-muted">
+          Anyone can create a distributor and give it any name. Compare the address with one that the project itself has
+          published.
+        </p>
+      </div>
+      <DirectoryFilters assets={assets} query={query} />
+      <Directory assets={assets} query={query} />
+    </div>
+  );
+}
