@@ -163,7 +163,7 @@ function ConnectedWallet({ address, name, isWrongNetwork }: Wallet & { address: 
           Your distributors
         </ButtonLink>
       </div>
-      <Button className="justify-self-start" onClick={() => void leave()} variant="quiet">
+      <Button className="-ml-4 justify-self-start" onClick={() => void leave()} variant="quiet">
         Disconnect
       </Button>
       <p aria-live="polite" className="text-15 text-danger empty:hidden">

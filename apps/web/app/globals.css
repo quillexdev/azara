@@ -1,6 +1,7 @@
 /* The design system of docs/09 as tokens. Classes are built from the names below, for example
-   `bg-surface`, `text-muted`, `text-21`, `rounded-control` and `max-w-content`. Colours outside
-   this list don't exist, so a page can't leave the palette by accident. */
+   `bg-surface`, `text-muted`, `text-21`, `rounded-control` and `max-w-content`. Tailwind's own
+   colours, sizes, radii and shadows are switched off, so a page can't leave the system by accident:
+   `max-w-md` or `text-sm` do nothing. */
 @import "tailwindcss" source("../");
 
 @theme {
@@ -59,6 +60,7 @@
   --container-content: 70rem;
   --container-reading: 45rem;
   --container-measure: 66ch;
+  --container-dialog: 28rem;
 
   --default-transition-duration: 180ms;
   --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);

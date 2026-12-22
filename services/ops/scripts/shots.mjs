@@ -8,7 +8,8 @@
 //   --themes light,dark
 //   --init <file>                a script that runs in every page before its own scripts
 //   --cookie <name=value>        for example the preview cookie of the closed site, can be repeated
-//   --click <selector>           pressed before the picture, for example "text=Connect wallet", can be repeated
+//   --click <selector>           pressed before the picture, for example "text=Connect wallet", can be repeated.
+//                                The picture then shows the window instead of the whole page
 //
 // Writes <page>-<width>-<theme>.png, a long page in numbered parts, and report.json. Then it prints
 // every finding once, with the views that have it. The exit code is 1 when there is any.
@@ -66,6 +67,10 @@ async function settle(page) {
 }
 
 async function takePictures(page, name, width) {
+  if (values.click.length > 0) {
+    await page.screenshot({ path: join(values.out, `${name}.png`) });
+    return [`${name}.png`];
+  }
   const height = await page.evaluate(() => document.documentElement.scrollHeight);
   const pictures = [];
   for (let y = 0; y < height; y += PART_HEIGHT) {

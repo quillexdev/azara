@@ -15,7 +15,7 @@ export function Toaster() {
     >
       {toasts.map(({ id, tone, text, link }) => (
         <div
-          className="pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-panel border border-line-strong bg-surface py-3 pr-1 pl-4 shadow-float"
+          className="pointer-events-auto flex w-full max-w-dialog items-start gap-3 rounded-panel border border-line-strong bg-surface py-3 pr-1 pl-4 shadow-float"
           key={id}
         >
           {tone === "done" ? <CheckIcon className="mt-1 text-leaf" /> : <AlertIcon className="mt-1 text-danger" />}

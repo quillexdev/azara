@@ -29,7 +29,7 @@ export function Dialog({ isOpen, onClose, title, children, actions }: Props) {
   return (
     <dialog
       aria-labelledby={titleId}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-panel border border-line bg-surface text-ink shadow-float backdrop:bg-[rgb(12_23_18/0.55)]"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-dialog overflow-y-auto rounded-panel border border-line bg-surface text-ink shadow-float backdrop:bg-[rgb(12_23_18/0.55)]"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
