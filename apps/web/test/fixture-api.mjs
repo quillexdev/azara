@@ -141,7 +141,7 @@ const PROVED_ENGINE = {
   properties: engine.properties.map((property) => ({ ...property, status: property.id === "P6" ? "tested" : "proved" })),
 };
 
-function statusOfSystem(scenario, now) {
+function statusOfSystem(scenario, entries, now) {
   const isWaiting = scenario === "waiting" || scenario === "closed";
   const hasTrouble = scenario === "mismatch";
   const service = (name) => ({ name, state: isWaiting && name !== "api" ? "waiting" : "ok", lastSeen: now - 12, version: COMMIT });
@@ -154,11 +154,11 @@ function statusOfSystem(scenario, now) {
   return {
     overall: hasTrouble ? "down" : scenario === "empty" ? "delayed" : "operational", contractsReady: !isWaiting, chainId: CHAIN_ID,
     latestBlock: String(blockAt(now)), safeBlock: String(blockAt(now - 900)), services,
-    indexerLagSeconds: hasTrouble ? 640 : 4, heldEpochs: scenario === "live" ? 6 : 0, attesterRpcIndependent: !hasTrouble,
+    indexerLagSeconds: hasTrouble ? 640 : 4, heldEpochs: entries.filter(({ of }) => of.hold !== null).length, attesterRpcIndependent: !hasTrouble,
     engine: scenario === "empty" ? PROVED_ENGINE : engine,
-    metrics: scenario === "live"
-      ? { recomputeMatches: 52, recomputeChecks: 53, onTimeEpochs: 50, totalEpochs: 53 }
-      : { recomputeMatches: 0, recomputeChecks: 0, onTimeEpochs: 0, totalEpochs: 0 },
+    metrics: entries.length === 0
+      ? { recomputeMatches: 0, recomputeChecks: 0, onTimeEpochs: 0, totalEpochs: 0 }
+      : { recomputeMatches: 52, recomputeChecks: 53, onTimeEpochs: 50, totalEpochs: 53 },
   };
 }
 
@@ -175,8 +175,8 @@ function stepsUntil(all, now, current, stateThere, detailThere = null) {
 }
 
 function launchOf(scenario, now) {
-  const hasPassed = scenario === "empty";
   const isOpen = scenario === "mismatch"; // the site has been open for a while, and a newer version stumbles on the testnet
+  const hasPassed = isOpen || scenario === "empty";
   const testnet = {
     waiting: { state: "waiting_for_funds", balanceWei: "0", soakEndsAt: null, steps: stepsUntil(TESTNET_STEPS, now, 0, "waiting") },
     mismatch: {
@@ -196,7 +196,7 @@ function launchOf(scenario, now) {
     gate: scenario === "live" || hasPassed ? { passed: hasPassed, checkedAt: now - HOUR, items } : { passed: false, checkedAt: null, items: [] },
     mainnet: {
       state: isOpen ? "done" : hasPassed ? "waiting_for_funds" : "locked", address: hasPassed ? address("mainnet treasury") : null,
-      requiredWei: hasPassed ? "12000000000000000" : null, balanceWei: hasPassed ? "5000000000000000" : null,
+      requiredWei: hasPassed ? "12000000000000000" : null, balanceWei: isOpen ? "13100000000000000" : hasPassed ? "5000000000000000" : null,
       siteUrl: isOpen ? "https://azara.example" : null,
       steps: isOpen ? stepsUntil(MAINNET_STEPS, now, MAINNET_STEPS.length) : stepsUntil(MAINNET_STEPS, now, hasPassed ? 1 : 0, hasPassed ? "waiting" : "pending"),
     },
@@ -248,7 +248,7 @@ function createRoutes(scenario, world) {
   return [
     ["GET", "/config", () => configOf(scenario)],
     ["GET", "/stats", () => ({ ...statsOf(entries.filter(isListed)), ...asOf() })],
-    ["GET", "/status", () => statusOfSystem(scenario, now())],
+    ["GET", "/status", () => statusOfSystem(scenario, entries, now())],
     ["GET", "/launch", () => (scenario === "closed" ? raise(missing("NOT_FOUND")) : launchOf(scenario, now()))],
     ["GET", "/distributors", (query) => pageOf(listDistributors(entries, query), query, asOf())],
     ["GET", `/distributors/${ADDRESS}`, (_query, at) => ({ ...entryOf(at).of, ...asOf() })],
@@ -295,7 +295,9 @@ async function readBody(request) {
 /** Listens on a free port when `port` is 0. */
 export async function startFixture({ port = 0, scenario = "live" } = {}) {
   if (!SCENARIOS.includes(scenario)) throw new Error(`there is no scenario ${scenario}`);
-  const world = createWorld(Math.floor(Date.now() / 60_000) * 60);
+  const minute = Math.floor(Date.now() / 60_000) * 60;
+  // The last epochs closed at midnight UTC. Until they have been proposed and checked, it is five past.
+  const world = createWorld(Math.max(minute, minute - (minute % DAY) + 300));
   const routes = createRoutes(scenario, world);
 
   const server = createServer(async (request, response) => {
