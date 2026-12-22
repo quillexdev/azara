@@ -999,9 +999,11 @@ contract OwnerTest is AzaraTest {
     }
 
     function test_thePayoutAssetCannotBeRescued() public {
-        vm.prank(owner);
-        vm.expectRevert(AzaraDistributor.CannotRescueAsset.selector);
-        distributor.rescue(ETH, owner, 1);
+        for (uint256 amount = 0; amount < 2; amount++) {
+            vm.prank(owner);
+            vm.expectRevert(AzaraDistributor.CannotRescueAsset.selector);
+            distributor.rescue(ETH, owner, amount);
+        }
 
         StagingUSD usd = new StagingUSD(address(this));
         AzaraDistributor d = create(address(usd));
