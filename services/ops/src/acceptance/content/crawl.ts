@@ -25,15 +25,18 @@ export type SitePage = {
   texts: string[];
   /** Whole addresses. */
   links: string[];
+  /** Files and answers of this site that the page wanted and did not get. */
+  missing: string[];
 };
 
 export type Crawl = { pages: SitePage[]; scripts: Map<string, string> };
 
 /** What is wrong with these pages, apart from what they say. */
-export const findBroken = (pages: readonly SitePage[]): string[] => pages.flatMap(({ path, status, language, headings }) => {
+export const findBroken = (pages: readonly SitePage[]): string[] => pages.flatMap(({ path, status, language, headings, missing }) => {
   if (status !== 200) return [`${path} answers with ${status}`];
   if (language !== "en") return [`${path} says that its language is "${language}"`];
-  return headings === 1 ? [] : [`${path} has ${headings} main headings`];
+  if (headings !== 1) return [`${path} has ${headings} main headings`];
+  return missing.map((what) => `${path} did not get ${what}`);
 });
 
 /** Runs in the page. */
@@ -72,15 +75,20 @@ export async function crawl(context: BrowserContext, siteUrl: string, paths: rea
 
   const visit = async (path: string): Promise<void> => {
     const page = await context.newPage();
+    const missing: string[] = [];
     page.on("response", (response) => {
-      if (response.request().resourceType() === "script" && new URL(response.url()).origin === origin) files.add(response.url());
+      const url = new URL(response.url());
+      const type = response.request().resourceType();
+      if (url.origin !== origin || type === "document") return;
+      if (response.status() >= 400) missing.push(`${url.pathname}: ${response.status()}`);
+      else if (type === "script") files.add(url.href);
     });
     try {
       const response = present(await page.goto(path, { timeout: LOAD_WITHIN_MS }), `${path} did not load`);
       const html = await response.text();
       await page.waitForLoadState("networkidle", { timeout: SETTLE_MS }).catch(() => undefined);
       const content = pageContent.parse(await page.evaluate(READ_PAGE));
-      pages.push({ path, status: response.status(), html, ...content });
+      pages.push({ path, status: response.status(), html, missing, ...content });
       for (const link of content.links.filter((href) => URL.canParse(href)).map((href) => new URL(href))) {
         const kind = kindOf(link.pathname);
         if (link.origin !== origin || visited.has(link.pathname) || (kinds.get(kind) ?? 0) >= PER_KIND) continue;
@@ -100,8 +108,9 @@ export async function crawl(context: BrowserContext, siteUrl: string, paths: rea
   const scripts = new Map<string, string>();
   for (const url of files) {
     const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(LOAD_WITHIN_MS)]) });
-    must(response.ok, `${url} answered with ${response.status}`);
-    scripts.set(new URL(url).pathname, await response.text());
+    const { pathname } = new URL(url);
+    must(response.ok, `the script ${pathname} answered with ${response.status}`);
+    scripts.set(pathname, await response.text());
   }
   return { pages: pages.sort((a, b) => (a.path < b.path ? -1 : 1)), scripts };
 }

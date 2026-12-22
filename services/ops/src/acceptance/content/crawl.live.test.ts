@@ -16,7 +16,7 @@ const PAGES: Record<string, string> = {
   "/about": page('<h1>About</h1><img alt="A  tree" src="data:,"><button aria-label="Close it">x</button><script>const inline = "code";</script><a href="/gone">Gone</a>', {
     head: '<meta name="description" content="What it is">',
   }),
-  "/late": page('<h1>Late</h1><p id="p"></p><script src="/late.js"></script>'),
+  "/late": page('<h1>Late</h1><p id="p"></p><script src="/late.js"></script><img alt="" src="/lost.png">'),
   "/two": page("<h1>One</h1><h1>Two</h1>", { lang: "id" }),
   ...Object.fromEntries([1, 2, 3, 4, 5].map((digit) => [`/d/${address(digit)}`, page("<h1>Distributor</h1>")])),
 };
@@ -53,7 +53,7 @@ it("follows every link of the site, and reads what a visitor can read", async ()
   expect(texts["/about"]).toEqual(["A page", "What it is", "Close it", "A tree", "About", "x", "Gone"]);
   expect(texts["/late"]).toContain("Written later");
   expect(pages[0]?.links).toContain("https://example.org/elsewhere");
-  expect(findBroken(pages)).toEqual(["/gone answers with 404", '/two says that its language is "id"']);
+  expect(findBroken(pages)).toEqual(["/gone answers with 404", "/late did not get /lost.png: 404", '/two says that its language is "id"']);
   await context.close();
 });
 
