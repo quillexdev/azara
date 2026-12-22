@@ -3,7 +3,7 @@
 // minute that the steady load needs.
 import { setTimeout as sleep } from "node:timers/promises";
 import { firstBlockAtOrAfter } from "@azara/chain/blocks";
-import { BaseError, createPublicClient, erc20Abi, http, parseAbiItem } from "viem";
+import { BaseError, createPublicClient, erc20Abi, http, keccak256, parseAbiItem, stringToHex } from "viem";
 import type { PublicClient } from "viem";
 
 type Hex = `0x${string}`;
@@ -41,9 +41,12 @@ const LOAD_SECONDS = 60;
 type Check = { name: string; ok: boolean; detail: string; ms: number };
 type Report = { chainId: number; host: string; checks: Check[] };
 
+/** A thousand blocks from 30 days ago as the first RPC in the list reports them. */
+type History = { host: string; fromBlock: bigint; digest: Hex };
+
 /** An error in one line, without the URL, which may hold an API key. */
 function explain(error: unknown, url: string): string {
-  const text = error instanceof BaseError ? `${error.shortMessage} ${error.details}` : String(error);
+  const text = error instanceof BaseError ? error.details || error.shortMessage : String(error);
   return text.replaceAll(url, new URL(url).host).replace(/\s+/g, " ").trim().slice(0, 160);
 }
 
@@ -58,6 +61,28 @@ async function discover(chainId: number): Promise<string[]> {
     console.error(`the chain directory gave no answer: ${String(error)}`);
     return [];
   }
+}
+
+/** One hash over a block and the transfers after it, so that two RPCs can be compared. */
+async function digestHistory(client: PublicClient, token: Hex, fromBlock: bigint): Promise<{ digest: Hex; logs: number }> {
+  const [block, logs] = await Promise.all([
+    client.getBlock({ blockNumber: fromBlock }),
+    client.getLogs({ address: token, event: TRANSFER, fromBlock, toBlock: fromBlock + 999n }),
+  ]);
+  const rows = logs
+    .map((log) => [log.blockHash, log.transactionHash, log.logIndex, ...log.topics, log.data].join())
+    .sort();
+  return { digest: keccak256(stringToHex([block.hash, ...rows].join("\n"))), logs: logs.length };
+}
+
+async function readHistory(network: Network): Promise<History | null> {
+  const [url] = network.urls;
+  const token = network.tokens[0]?.address;
+  if (url === undefined || token === undefined) return null;
+  const client: PublicClient = createPublicClient({ transport: http(url, { retryCount: 2, timeout: 20_000 }) });
+  const { timestamp } = await client.getBlock({ blockTag: "latest" });
+  const fromBlock = await firstBlockAtOrAfter(client, timestamp - 30n * 86_400n);
+  return { host: new URL(url).host, fromBlock, digest: (await digestHistory(client, token, fromBlock)).digest };
 }
 
 async function steadyLoad(client: PublicClient): Promise<string> {
@@ -82,7 +107,7 @@ async function steadyLoad(client: PublicClient): Promise<string> {
   return `${count} requests, median ${at(0.5)} ms, 95% within ${at(0.95)} ms`;
 }
 
-async function measure(network: Network, url: string): Promise<Report | null> {
+async function measure(network: Network, url: string, history: History | null): Promise<Report | null> {
   const client: PublicClient = createPublicClient({ transport: http(url, { retryCount: 0, timeout: 20_000 }) });
   const report: Report = { chainId: network.chainId, host: new URL(url).host, checks: [] };
   const check = async (name: string, run: () => Promise<string>): Promise<void> => {
@@ -115,8 +140,10 @@ async function measure(network: Network, url: string): Promise<Report | null> {
     await check(`logs, ${range} blocks`, () => countLogs(latest.number - range + 1n, latest.number));
   }
   await check("logs, 30 days old", async () => {
-    const start = await firstBlockAtOrAfter(client, latest.timestamp - 30n * 86_400n);
-    return await countLogs(start, start + 999n);
+    if (history === null) throw new Error("the first RPC gave no history to compare with");
+    const { digest, logs } = await digestHistory(client, busyToken, history.fromBlock);
+    if (digest !== history.digest) throw new Error(`differs from ${history.host}`);
+    return `${logs} logs, same as ${history.host}`;
   });
   await check("call at a block 1 hour old", async () => {
     const blockNumber = await firstBlockAtOrAfter(client, latest.timestamp - 3_600n);
@@ -170,10 +197,19 @@ export async function preflightRpc(): Promise<void> {
   const tables = await Promise.all(
     NETWORKS.map(async (network) => {
       const extra = (process.env[`RPC_CANDIDATES_${network.chainId}`] ?? "").split(",").filter((url) => url !== "");
-      const urls = [...new Set([...extra, ...network.urls, ...(await discover(network.chainId))])];
+      const [listed, history] = await Promise.all([
+        discover(network.chainId),
+        readHistory(network).catch((error: unknown) => {
+          console.error(`${network.name}: no history to compare with: ${explain(error, network.urls[0] ?? "")}`);
+          return null;
+        }),
+      ]);
+      // Several paths on one host are the same provider, so the first one is enough.
+      const byHost = new Map([...extra, ...network.urls, ...listed].reverse().map((url) => [new URL(url).host, url]));
+      const urls = [...byHost.values()].reverse();
       const reports = await Promise.all(
         urls.map((url) =>
-          measure(network, url).catch((error: unknown) => {
+          measure(network, url, history).catch((error: unknown) => {
             console.error(`${new URL(url).host}: ${explain(error, url)}`);
             return null;
           }),

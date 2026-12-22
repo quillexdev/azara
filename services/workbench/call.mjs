@@ -82,6 +82,9 @@ child.on("close", () => {
     const key = /^\[(\d+)\] /.exec(line)?.[1] ?? "";
     groups.set(key, [...(groups.get(key) ?? []), line]);
   }
+  // Lines without a number come from preparing the checkout. They matter only
+  // when no command got to run.
+  if (groups.size > 1) groups.delete("");
   for (const [, group] of [...groups].sort(([a], [b]) => Number(a) - Number(b))) {
     if (group.length > tail) console.log(`… ${group.length - tail} earlier lines in ${path.relative(ROOT, logFile)}`);
     console.log(group.slice(-tail).join("\n"));
