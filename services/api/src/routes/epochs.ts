@@ -118,10 +118,10 @@ export function addEpochs(app: App, context: ApiContext): void {
     const { limit, cursor, account } = c.req.valid("query");
     const head = await readHead(db);
     const { epoch } = await readEpoch(address, id);
-    const rows = await db
-      .select({ payout: payouts, claim: claims })
+    // The claims are looked up for one page only, whatever Postgres believes about the size of the epoch.
+    const shown = db
+      .select({ account: payouts.account, weight: payouts.weight, amount: payouts.amount, treeIndex: payouts.treeIndex })
       .from(payouts)
-      .leftJoin(claims, and(eq(claims.distributor, payouts.distributor), eq(claims.epochId, payouts.epochId), eq(claims.account, payouts.account)))
       .where(and(
         // The publisher stores payouts before it proposes them. They count once the chain names the same ledger.
         eq(payouts.distributor, address), eq(payouts.epochId, id), eq(payouts.dataHash, epoch.dataHash),
@@ -129,14 +129,19 @@ export function addEpochs(app: App, context: ApiContext): void {
         behind([payouts.amount, payouts.account], largestFirst.after(cursor)),
       ))
       .orderBy(desc(payouts.amount), desc(payouts.account))
-      .limit(limit + 1);
-    const page = largestFirst.cut(rows, limit, ({ payout }) => [payout.amount, payout.account]);
+      .limit(limit + 1)
+      .as("shown");
+    const rows = await db
+      .select({ account: shown.account, weight: shown.weight, amount: shown.amount, treeIndex: shown.treeIndex, claim: claims })
+      .from(shown)
+      .leftJoin(claims, and(eq(claims.distributor, address), eq(claims.epochId, id), eq(claims.account, shown.account)))
+      .orderBy(desc(shown.amount), desc(shown.account));
+    const page = largestFirst.cut(rows, limit, ({ amount, account: last }) => [amount, last]);
     const body: PayoutsResponse = {
-      items: page.rows.map(({ payout, claim }) => ({
-        account: payout.account,
+      items: page.rows.map(({ claim, ...payout }) => ({
+        ...payout,
         weight: String(payout.weight),
         amount: String(payout.amount),
-        treeIndex: payout.treeIndex,
         claim: claim === null ? null : { txHash: claim.txHash, sentTo: claim.sentTo, at: Number(claim.blockTime) },
       })),
       nextCursor: page.nextCursor,

@@ -1,6 +1,7 @@
 // An epoch can have 100,000 recipients. No answer may need longer because of that.
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
+import { openDatabase } from "@azara/db";
 import { hashLeaf, verifyProof } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { accountPayoutsResponse, payoutsResponse, proofResponse } from "@azara/protocol/api";
@@ -12,7 +13,7 @@ import type { World } from "../testing/world.ts";
 const RECIPIENTS = 100_000;
 
 type Query = { text: string; values: unknown[] };
-type Client = { query(query: string | { text: string }, values?: unknown[]): Promise<{ rows: { "QUERY PLAN": [{ Plan: Node }] }[] }> };
+type Client = { query: (query: string | { text: string }, values?: unknown[]) => Promise<{ rows: { "QUERY PLAN": [{ Plan: Node }] }[] }> };
 type Node = { "Relation Name"?: string; "Actual Rows": number; "Actual Loops": number; "Rows Removed by Filter"?: number; Plans?: Node[] };
 
 let chain: TestChain;
@@ -34,7 +35,10 @@ beforeAll(async () => {
   await world.index();
   await world.db.execute(sql`
     insert into claims select distributor, epoch_id, account, account, amount, data_hash, 1 from payouts where tree_index % 2 = 0`);
-  await world.db.execute(sql`analyze`);
+  // Postgres does this by itself within a minute. Only the owner of the tables may ask for it.
+  const owner = openDatabase({ url: world.database.urls.migrator });
+  await owner.db.execute(sql`analyze`);
+  await owner.close();
   expected = [...result.payouts].sort((a, b) => (a.amount === b.amount ? (a.account < b.account ? 1 : -1) : a.amount < b.amount ? 1 : -1));
 });
 afterAll(async () => {
@@ -76,15 +80,17 @@ it("no query reads more than what the answer shows", async () => {
     `${path()}/payouts?limit=100`, `${path()}/payouts?limit=100&cursor=${after(70_000)}`, `${path()}/payouts?account=${claimable}`, `${path()}/proof/${claimable}`, path(),
     `/v1/accounts/${claimable}/payouts`, `/v1/accounts/${claimable}/payouts?status=claimable`, `/v1/distributors/${address}`, "/v1/distributors", "/v1/distributors?sort=claimed", "/v1/stats", "/v1/status",
   ];
+  const slow: { path: string; text: string; rows: number }[] = [];
   for (const one of paths) {
     const queries = await record(async () => { expect((await send(world.app, one)).status, one).toBe(200); });
     expect(queries.length, one).toBeGreaterThan(0);
     for (const { text, values } of queries) {
-      const { rows } = await client().query(`explain (analyze, format json) ${text}`, values);
-      const plan = rows[0]?.["QUERY PLAN"][0].Plan;
-      expect(plan === undefined ? Number.NaN : rowsRead(plan), `${one}\n${text}\n${JSON.stringify(plan, null, 1)}`).toBeLessThan(500);
+      const { rows: [answer] } = await client().query(`explain (analyze, format json) ${text}`, values);
+      const rows = answer === undefined ? Number.POSITIVE_INFINITY : rowsRead(answer["QUERY PLAN"][0].Plan);
+      if (rows > 500) slow.push({ path: one, text, rows });
     }
   }
+  expect(slow).toEqual([]);
   expect((await get(world.app, accountPayoutsResponse, `/v1/accounts/${claimable}/payouts`)).items).toHaveLength(1);
 });
 
@@ -94,10 +100,10 @@ const client = () => (world.db as unknown as { $client: Client }).$client;
 async function record(work: () => Promise<void>): Promise<Query[]> {
   const queries: Query[] = [];
   const pool = client();
-  const { query } = pool;
+  const query = pool.query.bind(pool);
   pool.query = (what, values = []) => {
     queries.push({ text: typeof what === "string" ? what : what.text, values });
-    return query.call(pool, what, values);
+    return query(what, values);
   };
   await work();
   pool.query = query;
