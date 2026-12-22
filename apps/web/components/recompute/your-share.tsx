@@ -40,7 +40,7 @@ export function YourShare({ outcome }: { outcome: Computation }) {
           />
         )}
       </Field>
-      <p aria-live="polite" className="font-medium wrap-anywhere empty:hidden">
+      <p aria-live="polite" className="min-h-6 font-medium wrap-anywhere">
         {address !== null && shareText(shareOf(outcome.computed, address), outcome)}
       </p>
     </div>
