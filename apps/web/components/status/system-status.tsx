@@ -15,29 +15,30 @@ import { explainError } from "@/lib/errors.ts";
 import { countText, dayText, durationText } from "@/lib/format.ts";
 import { to } from "@/lib/pages.ts";
 import type { Contact } from "./contact.ts";
-import { Fact, Facts } from "./facts.tsx";
-import { Freshness, Headline } from "./headline.tsx";
+import type { First } from "./first-answer.ts";
+import { Freshness, Headline, SILENT } from "./headline.tsx";
+import { Fact, Facts, Report, Section } from "./report.tsx";
 import { blockText, headlineOf, lookOf, reportedText, SERVICES, shareText } from "./summary.ts";
 import { useLive } from "./use-live.ts";
 
 /** How Azara's services are doing, and how that changes while the page is open. */
-export function SystemStatus({ first }: { first: StatusResponse | null }) {
+export function SystemStatus({ first }: { first: First<StatusResponse> }) {
   const { data: status, contact, answeredAt, error, retry } = useLive("status", (signal) => api.status({ signal }), first);
   const headline = status === undefined ? null : headlineOf(status, contact);
   if (contact === "none") {
     return (
-      <Page>
-        <Headline look={{ text: "Azara's server isn't answering.", tone: "danger", glyph: "cross" }} title="Status">
+      <Report>
+        <Headline look={SILENT} title="Status">
           <Freshness answeredAt={answeredAt} contact={contact} />
         </Headline>
         <ErrorState explanation={explainError(error)} onRetry={retry} />
-      </Page>
+      </Report>
     );
   }
   return (
-    <Page>
+    <Report>
       <Headline look={headline} title="Status">
-        {headline === null ? <Skeleton className="h-16 max-w-measure sm:h-8" /> : <p className="max-w-measure text-21 text-muted">{headline.note}</p>}
+        {headline === null ? <Skeleton className="h-15 max-w-measure sm:h-7.5" /> : <p className="max-w-measure text-21 text-muted">{headline.note}</p>}
         <Freshness answeredAt={answeredAt} contact={contact} />
       </Headline>
       <Services contact={contact} status={status} />
@@ -46,20 +47,7 @@ export function SystemStatus({ first }: { first: StatusResponse | null }) {
         <Epochs status={status} />
       </div>
       {status !== undefined && <SecondEngine status={status} />}
-    </Page>
-  );
-}
-
-function Page({ children }: { children: ReactNode }) {
-  return <div className="page-width grid gap-18 py-12 lg:py-18">{children}</div>;
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="grid content-start gap-4">
-      <h2 className="text-28">{title}</h2>
-      {children}
-    </section>
+    </Report>
   );
 }
 

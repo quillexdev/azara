@@ -10,7 +10,7 @@ import { ENGINE_TEXT } from "./values.ts";
 
 const STATUS_SECONDS = 10;
 
-const getStatus = cache(() => firstAnswer(api.status, STATUS_SECONDS));
+const getStatus = cache(async () => (await firstAnswer(api.status, STATUS_SECONDS)).data);
 
 export async function EngineStatement() {
   const status = await getStatus();

@@ -1,4 +1,18 @@
+// The frame of a page that reports how things are: /status and /launch.
 import type { ReactNode } from "react";
+
+export function Report({ children }: { children: ReactNode }) {
+  return <div className="page-width grid gap-18 py-12 lg:py-18">{children}</div>;
+}
+
+export function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="grid content-start gap-4">
+      <h2 className="text-28">{title}</h2>
+      {children}
+    </section>
+  );
+}
 
 /** A list of names and values, with a line below each pair. */
 export function Facts({ children }: { children: ReactNode }) {

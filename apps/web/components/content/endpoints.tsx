@@ -10,7 +10,7 @@ import { endpointsOf } from "./values.ts";
 const DOCUMENT_SECONDS = 3_600;
 
 export async function Endpoints() {
-  const document = await firstAnswer(api.openapi, DOCUMENT_SECONDS);
+  const { data: document } = await firstAnswer(api.openapi, DOCUMENT_SECONDS);
   if (document === null) return <ErrorState />;
   // The launch only exists on the way to mainnet. Production answers that there is no such page.
   const endpoints = endpointsOf(document.paths).filter(({ path }) => path !== "/v1/launch" || settings.env !== "production");

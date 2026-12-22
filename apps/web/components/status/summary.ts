@@ -5,6 +5,7 @@ import { listText } from "@/components/content/values.ts";
 import { CANNOT_LOAD, CONTRACTS_NOT_LIVE } from "@/lib/errors.ts";
 import { agoText, amountText, countText } from "@/lib/format.ts";
 import type { Contact } from "./contact.ts";
+import { SILENT } from "./headline.tsx";
 import type { Look } from "./headline.tsx";
 
 type Service = StatusResponse["services"][number];
@@ -39,7 +40,7 @@ const CLAIMS_GO_ON = "Open epochs can still be claimed. New ones may open later 
 
 /** One sentence for the whole system, and one or two about what it means. */
 export function headlineOf({ services }: Pick<StatusResponse, "services">, contact: Contact): Headline {
-  if (contact === "lost") return { ...NO_ANSWER, text: "Azara's server isn't answering.", note: CANNOT_LOAD };
+  if (contact === "lost") return { ...SILENT, note: CANNOT_LOAD };
   const labelsOf = (state: State) =>
     SERVICES.filter(({ name }) => services.some((service) => service.name === name && service.state === state)).map(
       ({ label }) => `the ${label === "API" ? label : label.toLowerCase()}`,

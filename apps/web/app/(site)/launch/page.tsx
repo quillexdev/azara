@@ -1,0 +1,34 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { robinhood } from "viem/chains";
+import type { Networks } from "@/components/launch/networks.ts";
+import { firstAnswer } from "@/components/status/first-answer.ts";
+import { api } from "@/lib/api.ts";
+import { chain } from "@/lib/chain.ts";
+import { settings } from "@/lib/config.ts";
+
+export const metadata: Metadata = {
+  title: "Launch",
+  description: "What happens next on the way to mainnet, and what it waits for.",
+  robots: { index: false, follow: false },
+};
+
+const FRESH_SECONDS = 10;
+const FAUCET = "https://faucet.testnet.chain.robinhood.com";
+
+/** The rehearsal plays both networks on private chains, which nobody can look into. */
+const isPublic = settings.explorerUrl !== null;
+
+const networks: Networks = {
+  testnet: { name: chain.name, chainId: chain.id, unit: "testnet ETH", explorerUrl: settings.explorerUrl, faucetUrl: isPublic ? FAUCET : null },
+  mainnet: {
+    name: robinhood.name, chainId: robinhood.id, unit: "ETH", explorerUrl: isPublic ? robinhood.blockExplorers.default.url : null, faucetUrl: null,
+  },
+};
+
+export default async function LaunchPage() {
+  if (settings.env === "production") notFound();
+  // Production must not load a script that names the other network.
+  const { LaunchView } = await import("@/components/launch/launch-view.tsx");
+  return <LaunchView first={await firstAnswer(api.launch, FRESH_SECONDS)} networks={networks} />;
+}

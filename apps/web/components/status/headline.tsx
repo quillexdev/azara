@@ -10,6 +10,8 @@ import type { Contact } from "./contact.ts";
 /** How a state looks. Yellow stays for money that can be claimed. */
 export type Look = { text: string; tone: Exclude<Tone, "blossom">; glyph: GlyphKind };
 
+export const SILENT: Look = { text: "Azara's server isn't answering.", tone: "danger", glyph: "cross" };
+
 const COLOURS: Record<Look["tone"], string> = {
   neutral: "text-line-strong", leaf: "text-leaf", warn: "text-warn", danger: "text-danger",
 };
