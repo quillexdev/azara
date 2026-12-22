@@ -594,11 +594,11 @@ describe("a round with much to do", () => {
       expect(job).toMatchObject({ attempt: attempt + 1 });
       return ((job?.nextRunAt.getTime() ?? 0) - Date.now()) / 60_000;
     };
-    expect(await failAgain(6)).toBeCloseTo(32, 0);
+    expect(await failAgain(5)).toBeCloseTo(16, 0);
+    expect(await failAgain(6)).toBeCloseTo(30, 0);
     expect(alerts).toEqual([]);
-    expect(await failAgain(7)).toBeCloseTo(64, 0);
+    expect(await failAgain(7)).toBeCloseTo(30, 0);
     expect(alerts).toEqual(["EPOCH_HELD"]);
-    expect(await failAgain(30)).toBeCloseTo(360, 0);
   });
 });
 
@@ -712,14 +712,45 @@ describe("the database", () => {
     expect(alerts).toEqual([]);
   });
 
+  /** A record from before every epoch, which shows that the outbox has lost nothing. */
+  const addOldRecord = async ({ db, outbox }: Services, azara: Azara) => {
+    await outbox.enqueue({ purpose: "something older", to: azara.factory, data: "0x" });
+    await db.update(outboxTxs).set({ status: "confirmed", createdAt: new Date(0) });
+  };
+
+  it("waits for the rules of an epoch while they may be lost with everything else", async () => {
+    for (const hasRecords of [false, true]) {
+      const azara = await deployAzara(chain);
+      const services = await start(azara);
+      const { db, index, epochs, alerts, context } = services;
+      if (hasRecords) await addOldRecord(services, azara);
+      const startAt = await chain.now();
+      const { address } = await azara.createDistributor({ policyHash: hashPolicy(fixed()), startAt, reviewPeriod: 4_000n });
+      await chain.send(7, address, "0x", ETHER);
+      await chain.wait(PERIOD);
+      const { root, dataHash } = await azara.propose(address, honest(startAt));
+      await azara.attest(address, 1n, { root, dataHash });
+      await index();
+      const look = async () => {
+        await checkProposals(context, { later: new Map(), readAgain: new Set() }, await blockTime(chain.reader, "latest"), signal);
+        return alerts;
+      };
+      expect(await look()).toEqual(hasRecords ? ["UNEXPECTED_PROPOSAL"] : []);
+      if (hasRecords) continue;
+      // Once somebody brings the file back, everything about the epoch is found out again.
+      await savePolicy(db, fixed());
+      expect(await look()).toEqual([]);
+      expect(await epochs(address)).toMatchObject([{ status: "review" }]);
+      expect(await db.select().from(outboxTxs)).toMatchObject([{ purpose: `propose:${address}:1:${dataHash}`, status: "confirmed" }]);
+    }
+  });
+
   it("knows it as well when the issuer was faster, unless all of its own records are gone", async () => {
     for (const hasRecords of [false, true]) {
       const azara = await deployAzara(chain);
-      const { db, round, epochs, alerts, outbox } = await start(azara);
-      if (hasRecords) {
-        await outbox.enqueue({ purpose: "something older", to: azara.factory, data: "0x" });
-        await db.update(outboxTxs).set({ status: "confirmed", createdAt: new Date(0) });
-      }
+      const services = await start(azara);
+      const { db, round, epochs, alerts } = services;
+      if (hasRecords) await addOldRecord(services, azara);
       const startAt = await chain.now();
       const { address } = await open(azara, db, fixed(), { startAt });
       await chain.wait(PERIOD);

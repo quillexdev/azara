@@ -42,6 +42,6 @@ export async function prune(context: TokenContext, safe: BlockTime, signal: Abor
     await attempt(makeRoom(store, token, () => neededFrom(context, token, safe), limits));
   }
   await attempt(shareRoom(store, limits, () => readPayers(context, safe)));
-  const lost = await readLostAgain(store, finder, await readPayers(context, safe), safe, readAgain);
+  const lost = await readLostAgain(store, finder, await readPayers(context, safe), safe, readAgain, limits);
   if (lost !== null) log.warn({ token: lost }, "reading a token again, because a period needs transfers that were summed up");
 }

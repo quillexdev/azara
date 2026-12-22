@@ -223,11 +223,12 @@ const SAME_AGAIN_EVERY_MS = 7 * 86_400_000;
  * A token can lose transfers that a distributor still needs, while there is no money behind it and
  * others take the space. Once there is, it is read again from its start. Of all distributors that pay
  * its holders, only the one with the most money counts: a stranger could otherwise have a token read
- * again whenever he likes, and the others would have to wait each time. `times` says when each
- * token was read again last. Returns the token, or null when there is none.
+ * again whenever he likes, and the others would have to wait each time. A token that has too many
+ * transfers of its own would lose them again. `times` says when each token was read again last.
+ * Returns the token, or null when there is none.
  */
 export async function readLostAgain(
-  store: TransferStore, finder: BlockFinder, payers: Payers, safe: BlockTime, times: Map<Address, number>,
+  store: TransferStore, finder: BlockFinder, payers: Payers, safe: BlockTime, times: Map<Address, number>, { keptPerToken }: Pick<StoreLimits, "keptPerToken">,
 ): Promise<Address | null> {
   const now = Date.now();
   if ([...times.values()].some((time) => time > now - AGAIN_EVERY_MS)) return null;
@@ -240,6 +241,7 @@ export async function readLostAgain(
   for (const { token, since } of heaviest) {
     const stored = await store.read((view) => view.stored(token));
     if (stored === null || stored.from === 0n || stored.from <= (await finder.firstAtOrAfter(since))) continue;
+    if ((await store.count(token)) >= keptPerToken) continue;
     times.set(token, now);
     await store.forget(token);
     return token;

@@ -426,7 +426,8 @@ describe("reading the transfers of many tokens", () => {
       [poor, [{ since: 20n, money: 0n }]],
     ]);
     const times = new Map<Address, number>();
-    const look = () => readLostAgain(store, finder, payers, { number: 99n, timestamp: 99n }, times);
+    const look = (keptPerToken = 1) => readLostAgain(store, finder, payers, { number: 99n, timestamp: 99n }, times, { keptPerToken });
+    expect(await look(0)).toBeNull(); // each has so many of its own that it would lose them again
     const HOUR = 3_600_000;
     expect(await look()).toBe(lost);
     expect(await store.nextBlock(lost)).toBeNull();

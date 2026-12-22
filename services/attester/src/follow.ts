@@ -217,6 +217,6 @@ export async function tidyUp(context: FollowContext, states: readonly Distributo
   };
   for (const [token, needs] of needed) await attempt(makeRoom(store, token, () => keepFrom(oldestOf(needs, safe), safe), limits));
   await attempt(shareRoom(store, limits, () => Promise.resolve(needed)));
-  const lost = await readLostAgain(store, finder, needed, safe, readAgain);
+  const lost = await readLostAgain(store, finder, needed, safe, readAgain, limits);
   if (lost !== null) log.warn({ token: lost }, "reading a token again, because a period needs transfers that were summed up");
 }

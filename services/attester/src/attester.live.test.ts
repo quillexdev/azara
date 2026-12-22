@@ -763,6 +763,21 @@ describe("a confirmation that it did not make", () => {
     expect(await statusOf(distributor)).toBe("Review");
     expect(await services.reviews(distributor)).toEqual([]);
     expect(services.alerts).toEqual([]);
+
+    // Also when its own records of that are lost, because the chain still knows it.
+    const lose = async () => {
+      await services.db.update(knownDistributors).set({ oursSince: 0n });
+      await services.hurry();
+      await services.attest();
+    };
+    await lose();
+    expect(await statusOf(distributor)).toBe("Review");
+    expect(services.alerts).toEqual([]);
+    // Until it is too late to look, because then nobody could stop a false one any more.
+    await chain.wait(3_100);
+    await lose();
+    expect(await statusOf(distributor)).toBe("Cancelled");
+    expect(services.alerts).toEqual(["UNEXPECTED_ATTESTATION"]);
   });
 });
 

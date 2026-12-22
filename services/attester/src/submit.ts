@@ -6,6 +6,7 @@ import type { BlockTime } from "@azara/chain/blocks";
 import { weighAmount } from "@azara/chain/config";
 import { lastCall, readDistributor } from "@azara/chain/distributor";
 import type { DistributorState, EpochOnChain } from "@azara/chain/distributor";
+import { readLogs } from "@azara/chain/logs";
 import type { Rounds } from "@azara/chain/turns";
 import type { Outbox, OutboxStore } from "@azara/chain/tx";
 import { chunk, createOutboxStore } from "@azara/db";
@@ -13,11 +14,11 @@ import type { Tx } from "@azara/db";
 import { knownDistributors, reviews } from "@azara/db/schema";
 import type { ReviewCheck } from "@azara/db/schema";
 import { AzaraError } from "@azara/protocol";
-import type { Address } from "@azara/protocol";
+import type { Address, Hex } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
 import type { Logger, Service } from "@azara/shared";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { encodeFunctionData } from "viem";
+import { encodeEventTopics, encodeFunctionData } from "viem";
 import { NotYet, readPolicy, review } from "./review.ts";
 import type { Review, Reviewer } from "./review.ts";
 
@@ -26,8 +27,11 @@ const READ_TOGETHER = 40;
 const LONGEST_PAUSE_SECONDS = 120n;
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
+const WEEK = 604_800n;
 /** What these compare comes from the stored transfers. When both pass, those are right. */
 const ABOUT_TRANSFERS = ["A6", "A10"];
+const [ATTESTED] = encodeEventTopics({ abi: distributorAbi, eventName: "EpochAttested" });
+const [ROLES_APPLIED] = encodeEventTopics({ abi: distributorAbi, eventName: "RolesApplied" });
 
 export type Attester = Reviewer & {
   outbox: Outbox;
@@ -208,6 +212,21 @@ async function decide(context: Attester, subject: Subject, signal: AbortSignal):
   await conclude(context, subject, { attempt, verdict: "cancelled", checks: result.checks }, signal);
 }
 
+/** Whether the operators of a distributor have changed since the epoch was confirmed, so that another attester may have done that. */
+async function hasChangedHands({ client, finder }: Attester, { state, epoch }: Subject, confirmedAt: bigint, signal: AbortSignal): Promise<boolean> {
+  const fromBlock = await finder.firstAtOrAfter(confirmedAt);
+  const query = { address: state.address, topics: [[ATTESTED, ROLES_APPLIED] as Hex[]], fromBlock, toBlock: await client.getBlockNumber(), signal };
+  let changes = 0;
+  await readLogs(client, query, (logs) => {
+    for (const { topics: [name, id] } of logs) {
+      if (name === ROLES_APPLIED) changes += 1;
+      else if (BigInt(id ?? 0) === epoch.id) changes = 0; // both can happen in the same second
+    }
+    return Promise.resolve(changes === 0);
+  });
+  return changes > 0;
+}
+
 /**
  * Looks at an epoch that was confirmed without a record here. After a loss of data the checks pass,
  * and the record is written again. Otherwise somebody else has our key. A fault of the RPC looks the
@@ -215,10 +234,11 @@ async function decide(context: Attester, subject: Subject, signal: AbortSignal):
  * cancelled as well, because a thief can also just keep the ledger to himself.
  */
 async function vouch(context: Attester, subject: Subject, signal: AbortSignal): Promise<void> {
-  const { db, strange, alert } = context;
+  const { db, strange, alert, log } = context;
   const { state, epoch, safe, now } = subject;
   const { claimableAt } = epoch;
-  if (claimableAt - state.reviewPeriod < state.oursSince) return; // the attester before this one confirmed it
+  const confirmedAt = claimableAt - state.reviewPeriod;
+  if (confirmedAt < state.oursSince) return; // the attester before this one confirmed it
   const name = `${state.address}:${epoch.id}`;
   const { since, next } = strange.get(name) ?? { since: Date.now(), next: 0 };
   const isOutOfTime = () =>
@@ -245,6 +265,12 @@ async function vouch(context: Attester, subject: Subject, signal: AbortSignal): 
   }
   if (result.verdict === "in doubt" && attempt === 1 && !isOutOfTime()) {
     await saveReview(db, context, subject, { attempt, verdict: "rechecking", checks: result.checks });
+    return;
+  }
+  // It may have seen no other attester here only because its records are new.
+  if (state.oursSince === 0n && !isOutOfTime() && now() - confirmedAt < WEEK && (await hasChangedHands(context, subject, confirmedAt, signal))) {
+    strange.set(name, { since, next: Infinity });
+    log.info({ distributor: state.address, epochId: epoch.id.toString() }, "an epoch from the time of another attester does not follow our rules");
     return;
   }
   strange.set(name, { since, next: Infinity });

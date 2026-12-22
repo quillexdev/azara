@@ -31,8 +31,10 @@ import type { EpochOrder, Plan } from "./plan.ts";
 import type { Space } from "./space.ts";
 
 const MINUTE = 60_000;
-/** The longest pause before an epoch is computed again that can't be computed. */
+/** The longest pause before an epoch is computed again that is held. */
 const LONGEST_PAUSE = 360 * MINUTE;
+/** The same after any other failure. An RPC that was away causes those too, and then nobody should have to wait long. */
+const PAUSE_AFTER_FAILURE = 30 * MINUTE;
 /** After so many failures in a row, which take about an hour, somebody should look. */
 const FAILURES_BEFORE_ALARM = 8;
 /** Reads that are made at the same moment share one request, and this many still fit into it. */
@@ -360,7 +362,7 @@ async function noteProblem(context: Publisher, { key, job, order, epochId }: Bui
   log.warn({ err: error, distributor }, "could not compute an epoch");
   await saveJob(db, key, {
     state: job?.state === "held" ? "held" : "building", epochId, periodEnd, attempt, lastErrorCode: job?.lastErrorCode ?? null, lastError: reason,
-    nextRunAt: later(attempt, 15_000, LONGEST_PAUSE),
+    nextRunAt: later(attempt, 15_000, PAUSE_AFTER_FAILURE),
   });
   if (attempt >= FAILURES_BEFORE_ALARM) {
     reportHold(context, { address: distributor, asset: policy.asset }, order.pool, { code: null, reason: `it could not be computed for an hour, ${reason}` });

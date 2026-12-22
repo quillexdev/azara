@@ -171,27 +171,29 @@ const isUnderReview = ({ status, claimableAt }: EpochRow, now: BlockTime) => sta
 
 /** Raises the alarm about an epoch that nobody here can reproduce, and stops it while that is possible. */
 async function disown(context: Publisher, { epoch, isSent }: Subject, now: BlockTime, reason: string): Promise<number> {
-  const { db, outbox, alert } = context;
-  const { distributor, id, status, proposedAt, proposeTx: txHash, dataHash } = epoch;
+  const { alert } = context;
+  const { distributor, id, status, proposeTx: txHash, dataHash } = epoch;
   const about = { distributor, epochId: id, txHash, dataHash, reason };
   if (isSent) {
     if (status === "cancelled") return Infinity; // nobody needs it any more
     alert("RECOMPUTE_MISMATCH", `the ledger of epoch ${id} of ${distributor} is lost, and can't be computed again`, about);
   } else {
-    if (status === "cancelled") {
-      // Without anything older, the outbox itself may be what was lost.
-      const [older] = await db
-        .select({ id: outboxTxs.id })
-        .from(outboxTxs)
-        .where(and(eq(outboxTxs.sender, outbox.sender), lt(outboxTxs.createdAt, new Date(Number(proposedAt) * 1_000))))
-        .limit(1);
-      if (older === undefined) return Infinity;
-    }
-    alert("UNEXPECTED_PROPOSAL", `epoch ${id} of ${distributor} was proposed with our key, but not by us`, about);
+    if (status === "cancelled" && !(await hasOlderRecord(context, epoch))) return Infinity;
+    alert("UNEXPECTED_PROPOSAL", `nothing shows that we proposed epoch ${id} of ${distributor}, although our key did`, about);
   }
   // The wrong people could claim from it, or nobody at all.
   if (status === "proposed" || isUnderReview(epoch, now)) await cancelEpoch(context, distributor, BigInt(id));
   return Infinity;
+}
+
+/** Whether the outbox knows anything from before the epoch was proposed. Otherwise the outbox itself may be what was lost. */
+async function hasOlderRecord({ db, outbox }: Publisher, { proposedAt }: EpochRow): Promise<boolean> {
+  const [older] = await db
+    .select({ id: outboxTxs.id })
+    .from(outboxTxs)
+    .where(and(eq(outboxTxs.sender, outbox.sender), lt(outboxTxs.createdAt, new Date(Number(proposedAt) * 1_000))))
+    .limit(1);
+  return older !== undefined;
 }
 
 /** Returns after how many milliseconds to look again, or null when everything about the epoch is known again. */
@@ -200,8 +202,11 @@ async function recover(context: Publisher, readAgain: Set<Address>, subject: Sub
   const { epoch, isSent, isStored } = subject;
   const { distributor, policyHash, periodStart, periodEnd, startBlock, endBlock, pool, dataHash } = epoch;
   const policy = await readPolicy(db, policyHash);
-  // We never propose anything without the rules for it, but they can have been lost together with the ledger.
-  if (policy === null) return isSent ? HOUR : await disown(context, subject, now, "nobody has published its policy");
+  // We never propose anything without the rules for it, but they can have been lost together with the ledger or the outbox.
+  if (policy === null) {
+    const isStrange = !isSent && (await hasOlderRecord(context, epoch));
+    return isStrange ? await disown(context, subject, now, "nobody has published its policy") : HOUR;
+  }
   const order: EpochOrder = { distributor, epochId: BigInt(epoch.id), policy, policyHash, periodStart, periodEnd, pool };
   const store = createTransferStore(db);
   /** Has the indexer read the token anew, but only once, because others wait for it meanwhile. */
