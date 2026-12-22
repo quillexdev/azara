@@ -46,13 +46,24 @@ export function createdIn({ logs }: Pick<TransactionReceipt, "logs">, factory: A
   return { distributor: lower(created.args.distributor), splitter: split === undefined ? null : lower(split.args.splitter) };
 }
 
-/** True when the factory made this splitter for this distributor. Revenue goes there, so the word of the API isn't enough. */
-export async function feeds(client: ChainClient, factory: Address, splitter: Address, distributor: Address): Promise<boolean> {
-  const [isKnown, target] = await Promise.all([
+/**
+ * True when the factory made this splitter with exactly these settings. Anybody can add a splitter
+ * to any distributor and name themselves as its beneficiary, so an address from the API isn't enough.
+ */
+export async function isSplitterOf(
+  client: ChainClient,
+  factory: Address,
+  splitter: Address,
+  { distributor, beneficiary, shareBps }: { distributor: Address; beneficiary: Address; shareBps: number },
+): Promise<boolean> {
+  const contract = { address: splitter, abi: splitterAbi } as const;
+  const [isKnown, ...settings] = await Promise.all([
     client.readContract({ address: factory, abi: factoryAbi, functionName: "isSplitter", args: [splitter] }),
-    client.readContract({ address: splitter, abi: splitterAbi, functionName: "distributor" }),
+    client.readContract({ ...contract, functionName: "distributor" }),
+    client.readContract({ ...contract, functionName: "beneficiary" }),
+    client.readContract({ ...contract, functionName: "shareBps" }),
   ]);
-  return isKnown && lower(target) === distributor;
+  return isKnown && lower(settings[0]) === distributor && lower(settings[1]) === beneficiary && settings[2] === shareBps;
 }
 
 /** An address without code of its own is a single key. So is one that only borrows code (EIP-7702). */

@@ -3,13 +3,12 @@ import type { Address, Hex } from "@azara/protocol";
 import { factoryAbi, splitterAbi } from "@azara/protocol/abi";
 import {
   createPublicClient, custom, decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionData, encodeFunctionResult,
-  toFunctionSelector,
 } from "viem";
 import { describe, expect, test } from "vitest";
 import { chain } from "@/lib/chain.ts";
 import type { ChainClient } from "@/lib/chain.ts";
 import type { Creation } from "./create.ts";
-import { createCall, createdIn, feeds, isCreated, isSingleKey, predictDistributor } from "./creation.ts";
+import { createCall, createdIn, isCreated, isSingleKey, isSplitterOf, predictDistributor } from "./creation.ts";
 
 const FACTORY = "0xfac70000000000000000000000000000000000a1";
 const STRANGER = "0xbad0000000000000000000000000000000000000";
@@ -110,15 +109,31 @@ describe("a receipt", () => {
   });
 });
 
-test("a splitter counts only when the factory made it for this distributor", async () => {
-  const chainWith = ({ isSplitter, target }: { isSplitter: boolean; target: Address }) => network({
-    call: ({ data }) => data.startsWith(toFunctionSelector("isSplitter(address)"))
-      ? encodeFunctionResult({ abi: factoryAbi, functionName: "isSplitter", result: isSplitter })
-      : encodeFunctionResult({ abi: splitterAbi, functionName: "distributor", result: target }),
+describe("a splitter that the API names", () => {
+  const right = { isSplitter: true, distributor: DISTRIBUTOR as Address, beneficiary: BENEFICIARY as Address, shareBps: 1_250 };
+  const check = (settings: typeof right) => isSplitterOf(network({
+    call: ({ data }) => {
+      const { functionName } = decodeFunctionData({ abi: [...factoryAbi, ...splitterAbi], data });
+      switch (functionName) {
+        case "isSplitter": return encodeFunctionResult({ abi: factoryAbi, functionName, result: settings.isSplitter });
+        case "distributor":
+        case "beneficiary": return encodeFunctionResult({ abi: splitterAbi, functionName, result: settings[functionName] });
+        case "shareBps": return encodeFunctionResult({ abi: splitterAbi, functionName, result: settings.shareBps });
+        default: throw new Error(`unexpected ${functionName}`);
+      }
+    },
+  }), FACTORY, SPLITTER, { distributor: DISTRIBUTOR, beneficiary: BENEFICIARY, shareBps: 1_250 });
+
+  test("counts with exactly the settings that were asked for", async () => {
+    expect(await check(right)).toBe(true);
   });
-  expect(await feeds(chainWith({ isSplitter: true, target: DISTRIBUTOR }), FACTORY, SPLITTER, DISTRIBUTOR)).toBe(true);
-  expect(await feeds(chainWith({ isSplitter: false, target: DISTRIBUTOR }), FACTORY, SPLITTER, DISTRIBUTOR)).toBe(false);
-  expect(await feeds(chainWith({ isSplitter: true, target: STRANGER }), FACTORY, SPLITTER, DISTRIBUTOR)).toBe(false);
+
+  test("doesn't count when a stranger made it for the same distributor", async () => {
+    expect(await check({ ...right, beneficiary: STRANGER })).toBe(false);
+    expect(await check({ ...right, shareBps: 1 })).toBe(false);
+    expect(await check({ ...right, distributor: STRANGER })).toBe(false);
+    expect(await check({ ...right, isSplitter: false })).toBe(false);
+  });
 });
 
 test.each([["0x", true], [`0xef0100${"11".repeat(20)}`, true], ["0x6080", false]] as const)("an owner with the code %s", async (code, expected) => {

@@ -100,6 +100,11 @@ export function unitsFor(shortest: number) {
 
 const toField = (at: number) => new Date(at * 1_000).toISOString().slice(0, 16);
 
+/** The first and the last start that the contract takes, for the calendar of the browser. */
+export function startLimits(now: number, { limits }: ConfigResponse): { min: string; max: string } {
+  return { min: toField(now - limits.startRange), max: toField(now + limits.startRange) };
+}
+
 /** Unix seconds, or null while the field holds no whole date. */
 function fromField(text: string): number | null {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text)) return null;

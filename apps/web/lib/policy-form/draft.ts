@@ -17,9 +17,12 @@ const sent = z.object({
   distributor: address,
   asset: address,
   owner: address,
-  hasSplitter: z.boolean(),
-  /** Null until a receipt or the API has named it. */
-  splitter: address.nullable(),
+  splitter: z.object({
+    beneficiary: address,
+    shareBps: z.number(),
+    /** Null until a receipt or the API has named it. */
+    address: address.nullable(),
+  }).nullable(),
   /** False while nobody has seen the distributor on chain. */
   isCreated: z.boolean(),
 });

@@ -1,10 +1,11 @@
 // From what somebody has typed to the rules of a distributor. The wizard and `Schedule new rules`
 // share this, so both refuse the same things with the same words.
-import { AzaraError, lowestMinAmount, MAX_EXCLUDED, MAX_SHARES, MAX_UINT256, parseAmount, parsePolicy, ZERO_ADDRESS } from "@azara/protocol";
+import { lowestMinAmount, MAX_EXCLUDED, MAX_SHARES, MAX_UINT256, parsePolicy, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Policy } from "@azara/protocol";
 import type { Asset, ConfigResponse, PreflightResponse } from "@azara/protocol/api";
 import { z } from "zod";
 import { readAddress } from "@/lib/address.ts";
+import { readAmount } from "@/lib/amount.ts";
 import { PREFLIGHT_TEXT } from "@/lib/errors.ts";
 import { amountText, countOf, countText, durationText } from "@/lib/format.ts";
 import { lineText, readAddresses, readShares } from "./lines.ts";
@@ -65,19 +66,19 @@ export function readPolicy(entries: PolicyEntries, context: PolicyContext): Read
   const { config, asset, check } = context;
   const suggested = suggestPolicy(entries, context);
   const problems: Problems<PolicyField> = {};
-  const minPool = readAmount(entries.minPool ?? suggested.minPool, asset);
-  const minAmount = readAmount(entries.minAmount ?? suggested.minAmount, asset);
+  const minPool = readAmount(entries.minPool ?? suggested.minPool, asset.decimals);
+  const minAmount = readAmount(entries.minAmount ?? suggested.minAmount, asset.decimals);
   const periodSeconds = entries.periodSeconds ?? suggested.periodSeconds;
   const largest = BigInt(asset.maxPool);
 
-  if (typeof minPool === "string") problems.minPool = minPool;
-  else if (minPool > largest) problems.minPool = `One epoch pays out at most ${inWords(largest, asset)}, so a larger minimum would never be reached.`;
-  if (typeof minAmount === "string") problems.minAmount = minAmount;
+  if (minPool.problem !== null) problems.minPool = minPool.problem;
+  else if (minPool.amount > largest) problems.minPool = `One epoch pays out at most ${inWords(largest, asset)}, so a larger minimum would never be reached.`;
+  if (minAmount.problem !== null) problems.minAmount = minAmount.problem;
   if (!config.periods.includes(periodSeconds)) problems.periodSeconds = "Choose a period from the list.";
   if (entries.mode === null) return { value: null, problems: { ...problems, mode: "Choose who gets paid." } };
   const common = {
     version: "azara-policy-1", chainId: String(config.chainId), asset: asset.address,
-    periodSeconds: String(periodSeconds), minPool: String(minPool), minAmount: String(minAmount),
+    periodSeconds: String(periodSeconds), minPool: String(minPool.amount), minAmount: String(minAmount.amount),
   } as const;
 
   if (entries.mode === "fixed-split") {
@@ -87,7 +88,7 @@ export function readPolicy(entries: PolicyEntries, context: PolicyContext): Read
   }
 
   const lowest = lowestMinAmount(largest);
-  if (typeof minAmount === "bigint" && minAmount < lowest) problems.minAmount = `Token holders need a minimum payout of at least ${inWords(lowest, asset)}.`;
+  if (minAmount.amount !== null && minAmount.amount < lowest) problems.minAmount = `Token holders need a minimum payout of at least ${inWords(lowest, asset)}.`;
   const token = readToken(entries.token, check);
   if (token.problem !== null) problems.token = token.problem;
   const projection = projectionOf(check, periodSeconds);
@@ -139,16 +140,6 @@ function linesProblem(problems: readonly LineProblem[]): string {
   const [first, ...others] = problems;
   if (first === undefined) return "";
   return others.length === 0 ? lineText(first) : `${countOf(problems.length, "line needs", "lines need")} attention.`;
-}
-
-/** The amount, or what is wrong with it. */
-function readAmount(text: string, { decimals }: Asset): bigint | string {
-  try {
-    return parseAmount(text.trim(), decimals);
-  } catch (error) {
-    if (!(error instanceof AzaraError)) throw error;
-    return `${error.message.slice(0, 1).toUpperCase()}${error.message.slice(1)}.`;
-  }
 }
 
 /** How many transfers a period of this length would have. Undefined while nobody knows. */

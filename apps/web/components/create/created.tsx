@@ -1,0 +1,135 @@
+"use client";
+
+import type { Address } from "@azara/protocol";
+import type { Asset, ConfigResponse } from "@azara/protocol/api";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import type { ReactNode } from "react";
+import { ProfileForm } from "@/components/manage/profile-form.tsx";
+import { AddressChip } from "@/components/ui/address-chip.tsx";
+import { ButtonLink } from "@/components/ui/button-link.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { QrCode } from "@/components/ui/qr-code.tsx";
+import { Skeleton, SkeletonLines } from "@/components/ui/skeleton.tsx";
+import { api } from "@/lib/api.ts";
+import { settings } from "@/lib/config.ts";
+import { bpsText, shortHex } from "@/lib/format.ts";
+import { distributorPage, managePage } from "@/lib/pages.ts";
+import { changeDraft, NO_DRAFT } from "@/lib/policy-form/draft.ts";
+import type { Sent } from "@/lib/policy-form/draft.ts";
+import { useSite } from "@/lib/use-site.ts";
+import { useWallet } from "@/lib/wallet.ts";
+import { FirstFunds } from "./first-funds.tsx";
+
+/** The API reads a new contract some seconds after its block. */
+const LOOK_EVERY_MS = 2_000;
+
+/** The distributor exists. What it needs now is an address for its funds, and a name. */
+export function Created({ config, sent }: { config: ConfigResponse; sent: Sent }) {
+  const { address: wallet } = useWallet();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
+
+  const { data: distributor, refetch } = useQuery({
+    queryKey: ["distributor", sent.distributor],
+    queryFn: ({ signal }) => api.distributor(sent.distributor, { signal, cache: "no-store" }),
+    refetchInterval: ({ state }) => (state.data === undefined ? LOOK_EVERY_MS : false),
+  });
+  const splitter = useSplitter(sent, distributor?.splitters.map(({ address }) => address) ?? []);
+  const asset = config.assets.find(({ address }) => address === sent.asset) ?? distributor?.asset;
+  const target = sent.splitter === null ? sent.distributor : splitter;
+
+  return (
+    <>
+      <div className="grid gap-3">
+        <h1 className="text-38 focus-visible:outline-none" ref={heading} tabIndex={-1}>Your distributor is ready</h1>
+        <p className="max-w-measure text-muted">It belongs to {sent.owner === wallet ? "your wallet" : shortHex(sent.owner)}. The rules you chose are public.</p>
+      </div>
+      <Section title={sent.splitter === null ? "Send funds to this address" : "Send revenue to the splitter"}>
+        {sent.splitter !== null && (
+          <p className="max-w-measure">
+            The splitter passes {bpsText(sent.splitter.shareBps)} of everything it receives on to the distributor. The rest
+            belongs to {shortHex(sent.splitter.beneficiary)}.
+          </p>
+        )}
+        {asset === undefined ? <SkeletonLines count={5} /> : <Funding asset={asset} target={target} />}
+      </Section>
+      <Section title="Give it a name">
+        {distributor === undefined ? (
+          <>
+            <p className="text-muted">Azara is reading the new contract. This takes a few seconds.</p>
+            <SkeletonLines count={4} label="Waiting for the new contract" />
+          </>
+        ) : distributor.owner === wallet ? (
+          <ProfileForm distributor={distributor} onSettled={() => void refetch()} />
+        ) : (
+          <p className="max-w-measure">Only the owner can name the distributor. Connect {shortHex(distributor.owner)} on its Manage page to do that.</p>
+        )}
+      </Section>
+      <Section title="What comes next">
+        <p className="max-w-measure">Share the public page. It shows every epoch, and anyone can recompute it.</p>
+        <div className="flex flex-wrap items-start gap-3">
+          {/* Both pages need what the API knows. */}
+          {distributor !== undefined && (
+            <>
+              <ButtonLink href={distributorPage(sent.distributor)} variant="secondary">Open the public page</ButtonLink>
+              <ButtonLink href={managePage(sent.distributor)} variant="secondary">Manage this distributor</ButtonLink>
+            </>
+          )}
+          <Button onClick={() => { changeDraft(() => NO_DRAFT); }} variant="quiet">Create another distributor</Button>
+        </div>
+      </Section>
+    </>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="grid gap-4 border-t border-line pt-6">
+      <h2 className="text-21">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+/** The address of the splitter: from the receipt, or else the one of the API's that has exactly the chosen settings on chain. */
+function useSplitter({ distributor, splitter }: Sent, candidates: readonly Address[]): Address | null {
+  const { data } = useQuery({
+    queryKey: ["splitter", distributor, candidates],
+    queryFn: async () => {
+      if (splitter === null) return null;
+      const [{ publicClient }, { isSplitterOf }] = await Promise.all([import("@/lib/chain.ts"), import("@/lib/policy-form/creation.ts")]);
+      for (const candidate of candidates) {
+        if (await isSplitterOf(publicClient, settings.factory, candidate, { ...splitter, distributor })) return candidate;
+      }
+      return null;
+    },
+    enabled: splitter?.address === null && candidates.length > 0,
+  });
+  return splitter?.address ?? data ?? null;
+}
+
+/** Funds go to this address for good, so it isn't handed out while the site and its server disagree. */
+function Funding({ asset, target }: { asset: Asset; target: Address | null }) {
+  const { transactionsOff } = useSite();
+  if (transactionsOff !== null) return <p className="max-w-measure font-medium">{transactionsOff}</p>;
+  return (
+    <div className="grid items-start gap-x-12 gap-y-6 sm:grid-cols-[12rem_minmax(0,1fr)]">
+      {target === null ? (
+        <Skeleton className="size-48" />
+      ) : (
+        // With the network in it, a wallet can't send to the same address on another chain.
+        <QrCode className="size-48" label="Funding address as a QR code" text={`ethereum:${target}@${settings.chainId}`} />
+      )}
+      <div className="grid gap-6">
+        <div className="grid gap-2">
+          {target === null ? <Skeleton className="h-6 w-full" /> : <AddressChip address={target} isFull label="Funding address" />}
+          <p className="max-w-measure">
+            Send only {asset.symbol} on Robinhood Chain. Funds can&apos;t be taken back, they leave the distributor only through claims.
+          </p>
+        </div>
+        {target !== null && <FirstFunds asset={asset} target={target} />}
+      </div>
+    </div>
+  );
+}

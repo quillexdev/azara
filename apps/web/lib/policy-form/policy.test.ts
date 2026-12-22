@@ -77,7 +77,7 @@ describe("problems", () => {
   });
 
   test.each([
-    ["", "Enter a number such as 1.5."], ["1,5", "Enter a number such as 1.5."], ["-1", "Enter a number such as 1.5."],
+    ["", "Enter an amount."], ["1,5", "Enter a number such as 1.5."], ["-1", "Enter a number such as 1.5."],
     ["0.0000000000000000001", "Use at most 18 decimal places."],
     ["2.000000000000000001", "One epoch pays out at most 2 ETH, so a larger minimum would never be reached."],
   ])("a minimum pool of %j", (minPool, problem) => {
