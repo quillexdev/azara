@@ -59,7 +59,7 @@ export const SCHEMA_TEXTS: Record<string, string> = {
   "Policy.chainId": "The chain that the distributor is on.",
   "Policy.asset": "What gets paid out.",
   "Policy.periodSeconds": "The length of a period in seconds.",
-  "Policy.minPool": "When there is less than this at the end of a period, it is joined with the next one.",
+  "Policy.minPool": "When there is less than this at the end of a period, it is joined with the next one, unless both are too large for one epoch.",
   "Policy.minAmount": "Smaller payouts than this are not made. They stay in the pool.",
   "Policy.mode": "`holders-twab` pays the holders of a token by their balance over time, `fixed-split` a fixed list of accounts.",
   "Policy.token": "The token whose holders get paid.",

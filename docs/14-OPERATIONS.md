@@ -7,14 +7,14 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 | Alarm | Tingkat | Pemicu |
 |---|---|---|
 | `ATTESTER_REJECTED` | Kritis | Attester membatalkan epoch |
-| `UNEXPECTED_PROPOSAL` | Kritis | `EpochProposed` tanpa catatan di outbox publisher |
-| `UNEXPECTED_ATTESTATION` | Kritis | `EpochAttested` tanpa catatan di outbox attester |
+| `UNEXPECTED_PROPOSAL` | Kritis | `EpochProposed` dengan kunci publisher tanpa catatan di outbox, yang ledger, root, total, atau jumlah penerimanya tidak bisa dihitung ulang |
+| `UNEXPECTED_ATTESTATION` | Kritis | Epoch yang disetujui dengan kunci attester tanpa catatan di `attester.reviews`, dan tidak lolos pemeriksaan atau tidak sempat diperiksa sebelum klaim dibuka |
 | `DRIFT` | Kritis | Database berbeda dari kontrak |
-| `RECOMPUTE_MISMATCH` | Kritis | `recompute-audit` gagal |
-| `EPOCH_HELD` | Tinggi | Job berstatus `held` selain `CANCELLED_BY_ISSUER`, bila distributornya berisi dana |
+| `RECOMPUTE_MISMATCH` | Kritis | `recompute-audit` gagal, atau ledger sebuah epoch hilang dan tidak bisa dihitung lagi |
+| `EPOCH_HELD` | Tinggi | Job berstatus `held` selain `CANCELLED_BY_ISSUER`, atau epoch yang gagal dihitung 8 kali berturut-turut (sekitar satu jam), bila distributornya berisi paling sedikit seperseribu batas per epoch |
 | `NO_VERDICT` | Tinggi | Attester belum menjawab usulan setelah 2 jam atau setengah `staleAfter` |
 | `LOW_GAS` | Tinggi | Saldo operator < kebutuhan 7 hari |
-| `LOW_SPACE` | Tinggi | Database memakai lebih dari 70% `DATABASE_MAX_GB`. Di atas 90% hanya epoch dengan paling banyak 1.000 penerima yang diusulkan |
+| `LOW_SPACE` | Tinggi | Database memakai lebih dari 70% `DATABASE_MAX_GB`. Di atas itu, epoch yang besar dibanding pembayarannya menunggu, dan di atas 97% semua epoch (`16` D-72) |
 | `FEE_TOO_HIGH` | Tinggi | Biaya satu transaksi di atas `MAX_TX_FEE_WEI`, jadi belum dikirim |
 | `INDEXER_LAG` | Tinggi | > 5 menit di belakang chain, atau event sebuah distributor tidak bisa diterapkan |
 | `TASK_FAILING` | Tinggi | Satu tugas di dalam service gagal terus selama 5 menit |

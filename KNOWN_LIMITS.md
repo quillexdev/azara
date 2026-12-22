@@ -28,9 +28,11 @@ on a real network, and the launch tests them on the testnet first:
 ## RPC servers
 
 **All RPC servers are public ones.** They need no account, but promise no availability. The
-operator of the attester's mainnet server is not documented.
+operator of the attester's mainnet server is not documented. The official server counts
+requests by address, and services on Railway share their outgoing addresses with other projects.
 
-- Effect: when one is down, epochs are proposed or confirmed later. Funds are not affected.
+- Effect: when one is down or refuses more requests, epochs are proposed or confirmed later,
+  and the website shows older data. Funds are not affected.
 - Solution: get your own access from two different providers, and set `RPC_URLS_A` (`api`,
   `indexer`, `publisher`, `ops`) and `RPC_URLS_B` (`attester`) in Railway.
 
@@ -61,8 +63,9 @@ the contract. A distributor whose issuer appoints other operators is not bound b
 
 - **One epoch holds at most 500,000 transfers and 100,000 recipients.** When several periods
   are over and don't fit together, an epoch covers as many of them as fit and pays their part
-  of the funds. When one period alone is too large, the payouts of that token wait.
-  - Effect: somebody who spends about 0.05 ETH on gas for 500,000 transfers within one period
+  of the funds, also when that is less than the minimum pool. When one period alone is too
+  large, or when that part is too small to pay anybody, the payouts of that token wait.
+  - Effect: somebody who spends about 0.04 ETH on gas for 500,000 transfers within one period
     delays the payouts of a token. No funds are lost, and the issuer can appoint other operators.
   - Solution: raise `MAX_EPOCH_TRANSFERS` or `MAX_EPOCH_RECIPIENTS` in all services, then run
     `ops release-hold <distributor>`. A ledger above 120 MB can't be proposed even then.
@@ -72,12 +75,18 @@ the contract. A distributor whose issuer appoints other operators is not bound b
   that begins before the kept transfers can't be computed.
   - Effect: a distributor that had nothing to pay for a very long time, for a token with
     hundreds of thousands of transfers a month, may have to wait for an operator. The same goes
-    for one whose policy file is published more than 31 days after its start.
+    for one whose policy file is published more than 31 days after its start. A token that has
+    lost what its largest payer needs is read again from the start, but only once a week.
   - Solution: a larger volume, higher limits, and an indexer that reads the token again.
+- **Tokens with money behind them come first.** What counts is what their distributors hold and
+  what they paid out last, compared with the limit per epoch. The history of a token that no
+  distributor has any funds for is only read while no other one waits for its turn.
 - **The database grows with every payout**, by about half a kilobyte per recipient and epoch.
   Twenty distributors that pay 1,000 recipients every day fill the volume in about ten weeks.
-  Above 70% of `DATABASE_MAX_GB` an alarm is raised. Above 90%, epochs with more than 1,000
-  recipients wait.
+  Strangers can also fill it on purpose, with ledgers or events of distributors of their own. By
+  our measurements a gigabyte of events costs them 0.1 to 0.2 ETH in gas.
+  - Effect: above 70% of `DATABASE_MAX_GB` an alarm is raised, and epochs that take much space
+    for what they pay out wait. Above 97%, all new epochs wait. Claims go on.
   - Solution: a larger volume, which needs Railway's Pro plan.
 - **The attester needs hours for the history of a token.** Its public RPC server only answers
   for 2,000 blocks at a time. A token that is as old as the network takes about 5 hours, and
@@ -90,6 +99,9 @@ the contract. A distributor whose issuer appoints other operators is not bound b
   publisher and 25 from the attester, and the public RPC servers allow five per second. By that
   calculation, the last of 100 epochs is confirmed after about a quarter of an hour, and the
   last of 1,000 after two to three hours.
+- **Anybody can create distributors that name Azara's operators.** Each one adds to what the
+  services look at in every round. 10,000 of them, which cost about 0.45 ETH in gas, make a round
+  of the attester about four minutes longer. Those with the most funds are always served first.
 - **The balances of a token above 100,000 transfers are compared only when an epoch is made**,
   not when a distributor is created. A token that changes balances without an event is found
   then, and its epochs wait.
@@ -108,7 +120,15 @@ policy files.
 
 - Ether that is forced into a distributor without a call leaves no event. Somebody who does
   this right before a proposal, with at least 0.5% of its pool, can have it cancelled. The
-  recipients get that ether, and the next proposal includes it.
+  recipients get that ether, and the next proposal includes it. It follows after a pause of up
+  to an hour, however often this happens.
+- Somebody who has stolen the publisher's key and proposes exactly the epoch that Azara would
+  have proposed is not noticed. The payouts are the right ones then. Anything else that is
+  proposed with that key is cancelled, and raises an alarm.
+- Smart contract wallets can sign for a profile or a new proposal once they exist on chain. A
+  wallet that is only planned to be deployed (ERC-6492) can't.
+- The check of a token before a distributor is created may need several attempts for a token
+  with more than 300,000 transfers a day. One visitor can have three such checks at a time.
 - Some block explorers refuse requests from servers. The names of large holders are missing
   then, and the source code of new contracts goes to Sourcify instead.
 - When `rehearsal-reset` is killed in the middle, the services of the rehearsal stay locked

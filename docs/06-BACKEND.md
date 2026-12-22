@@ -202,7 +202,7 @@ stateDiagram-v2
   built --> proposed: propose terkonfirmasi
   proposed --> attested: event EpochAttested
   proposed --> cancelled: event EpochCancelled
-  cancelled --> building: dibatalkan attester, percobaan pertama
+  cancelled --> building: dibatalkan attester, percobaan pertama, atau hanya karena ada dana baru
   cancelled --> held: dibatalkan issuer, atau ditolak dua kali
   attested --> done: status Open
 ```
@@ -217,7 +217,7 @@ stateDiagram-v2
 6. Simpan `ledgers` dan `payouts` dalam satu transaksi, baru kirim `propose`. API **menyembunyikan** `payouts` sampai indexer melihat `EpochProposed` dengan `data_hash` yang sama. Bila `propose` gagal final, hapus baris itu.
 7. `dataURI` = `${PUBLIC_API_URL}/v1/ledgers/{dataHash}`.
 
-**Setelah pembatalan:** bila `cancelled_by` adalah owner, jangan mengusulkan ulang isi yang sama secara otomatis. Tandai `held: CANCELLED_BY_ISSUER`. Issuer melanjutkan dari halaman Manage lewat tombol *Propose again* (pesan bertanda tangan, `07` §4). Bila dibatalkan attester: buang cache transfer untuk jendela itu, baca ulang dari RPC, susun ledger baru, dan usulkan **sekali** lagi. Penolakan kedua → `held: ATTESTER_REJECTED` dan alarm.
+**Setelah pembatalan:** bila `cancelled_by` adalah owner, jangan mengusulkan ulang isi yang sama secara otomatis. Tandai `held: CANCELLED_BY_ISSUER`. Issuer melanjutkan dari halaman Manage lewat tombol *Propose again* (pesan bertanda tangan, `07` §4). Bila dibatalkan attester: susun ledger baru dan usulkan **sekali** lagi. Bila catatan attester menyebut A6 atau A10, transfer token itu dibaca ulang dari RPC lebih dulu. Penolakan kedua → `held: ATTESTER_REJECTED` dan alarm. Penolakan yang hanya menyangkut A8 tidak dihitung: ada dana baru yang masuk, dan epoch diusulkan lagi dengan jeda yang tumbuh dari 1 menit sampai 1 jam (`16` D-66).
 
 **Perawatan:** `cancel` untuk epoch basi, `close` untuk epoch yang berakhir, dan `release` pada splitter bila `pending` ≥ 10× perkiraan biaya gas.
 
@@ -250,7 +250,7 @@ Dipicu event `EpochProposed` dari RPC B, ditambah pemindaian tiap 60 detik.
 ### 6.3 Aturan kemandirian
 
 - RPC B harus dari penyedia berbeda. Bila di testnet hanya ada satu RPC yang memadai, setel `ATTESTER_RPC_INDEPENDENT=false` dan status menampilkannya. Di production nilai ini **harus** `true`.
-- Attester tidak membaca `payouts`, `token_transfers` publik, atau hasil publisher. Ia hanya membaca berkas ledger dan isi policy, lalu memeriksa hash keduanya.
+- Attester tidak membaca `payouts`, `token_transfers` publik, atau hasil publisher. Epoch yang disetujui dengan kuncinya tanpa catatannya sendiri diperiksa dengan cara yang sama, dan dibatalkan sebelum klaim dibuka bila tidak lolos atau tidak sempat diperiksa (`16` D-70). Ia hanya membaca berkas ledger dan isi policy, lalu memeriksa hash keduanya.
 
 ### 6.4 Rekonsiliasi saldo
 
