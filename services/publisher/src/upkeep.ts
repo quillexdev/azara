@@ -3,21 +3,22 @@
 import { HistoryGone } from "@azara/chain/balances";
 import type { BlockTime } from "@azara/chain/blocks";
 import { maxPoolOf } from "@azara/chain/config";
+import { lastCall } from "@azara/chain/distributor";
 import { reconcileLedger } from "@azara/chain/reconcile";
 import { createTransferStore } from "@azara/db";
 import type { Db } from "@azara/db";
-import { distributors, epochs, payouts, splitters } from "@azara/db/schema";
+import { distributors, epochs, outboxTxs, payouts, splitters } from "@azara/db/schema";
 import { AzaraError, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { distributorAbi, splitterAbi } from "@azara/protocol/abi";
-import { and, asc, eq, exists, gt, lte, ne, not, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, lt, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { encodeFunctionData } from "viem";
 import { computeOrder } from "./build.ts";
 import type { BuiltEpoch } from "./build.ts";
 import { packLedger, readPolicy, removeLedger, saveJob, servedBy, storeLedger } from "./jobs.ts";
 import type { EpochOrder } from "./plan.ts";
-import { cancelEpoch } from "./submit.ts";
+import { cancelEpoch, proposalOf } from "./submit.ts";
 import type { Publisher } from "./submit.ts";
 
 const HOUR = 3_600_000;
@@ -107,56 +108,105 @@ export async function removeReplaced({ db, log }: Pick<Publisher, "db" | "log">)
 }
 
 export type Strangers = {
-  /** When to look again at epochs that Azara has no payouts for, by name. */
+  /** When to look again at epochs that Azara can't account for yet, by name. */
   later: Map<string, number>;
   /** Tokens that were read again from the start for such an epoch. Once has to be enough. */
   readAgain: Set<Address>;
 };
 
+/** An epoch of our key, and what is known about it here. */
+type Subject = {
+  epoch: EpochRow;
+  reviewPeriod: bigint;
+  /** Whether the outbox has sent the transaction that proposed it. */
+  isSent: boolean;
+  /** Whether its payouts are there, or were removed on purpose. */
+  isStored: boolean;
+};
+
+const isSentBy = (db: Db, sender: Address) => {
+  const record = db.select({ one: sql`1` }).from(outboxTxs).where(and(eq(outboxTxs.txHash, epochs.proposeTx), eq(outboxTxs.sender, sender)));
+  return sql<boolean>`${exists(record)}`;
+};
+const isStoredIn = (db: Db) => sql<boolean>`(${exists(payoutsOf(db))} or ${isReplaced(db)})`;
+
 /**
- * Looks at epochs that our key proposed and that Azara has no payouts for. After a loss of
- * data they are built again from the chain. One that can't be reproduced is not ours, which
+ * Looks at epochs that our key proposed, but that the outbox or the payouts know nothing about. After a
+ * loss of data they are built again from the chain. One that can't be reproduced is not ours, which
  * means that somebody else has the key.
  */
 export async function checkProposals(context: Publisher, strangers: Strangers, now: BlockTime, signal: AbortSignal): Promise<void> {
-  const { db, log } = context;
-  const unknown = await db
-    .select()
+  const { db, outbox, log } = context;
+  const { later } = strangers;
+  const [sent, stored] = [isSentBy(db, outbox.sender), isStoredIn(db)];
+  const subjects: Subject[] = await db
+    .select({ epoch: epochs, reviewPeriod: distributors.reviewPeriod, isSent: sent, isStored: stored })
     .from(epochs)
-    .where(and(eq(epochs.publisher, context.outbox.sender), notExists(payoutsOf(db)), not(isReplaced(db))))
+    .innerJoin(distributors, eq(distributors.address, epochs.distributor))
+    .where(and(eq(epochs.publisher, outbox.sender), sql`not (${sent} and ${stored})`))
     .orderBy(asc(epochs.proposedBlock));
-  for (const epoch of unknown) {
+  for (const subject of subjects) {
     signal.throwIfAborted();
+    const { epoch } = subject;
     const name = `${epoch.distributor}:${epoch.id}:${epoch.dataHash}`;
-    if ((strangers.later.get(name) ?? 0) > Date.now()) continue;
+    const next = later.get(name) ?? 0;
+    // Once people can claim, nobody can stop it any more.
+    const isOutOfTime = isUnderReview(epoch, now) && now.timestamp >= lastCall({ claimableAt: epoch.claimableAt ?? 0n, reviewPeriod: subject.reviewPeriod });
+    if (next === Infinity || (next > Date.now() && !isOutOfTime)) continue;
+    let again: number | null;
     try {
-      const again = await recover(context, strangers.readAgain, epoch, now);
-      if (again === null) strangers.later.delete(name);
-      else strangers.later.set(name, Date.now() + again);
+      again = await recover(context, strangers.readAgain, subject, now);
     } catch (error) {
       if (signal.aborted) throw error;
       log.warn({ err: error, distributor: epoch.distributor, epochId: epoch.id }, "could not build an epoch again");
-      strangers.later.set(name, Date.now() + HOUR / 6);
+      again = HOUR / 6;
     }
+    if (again !== null && again !== Infinity && isOutOfTime) again = await disown(context, subject, now, "there was no time left to check it");
+    if (again === null) later.delete(name);
+    else later.set(name, Date.now() + again);
   }
 }
 
-/** Returns after how many milliseconds to look again, or null when the ledger is back. */
-async function recover(context: Publisher, readAgain: Set<Address>, epoch: EpochRow, now: BlockTime): Promise<number | null> {
-  const { db, client, config, log, alert } = context;
+const isUnderReview = ({ status, claimableAt }: EpochRow, now: BlockTime) => status === "review" && (claimableAt ?? 0n) > now.timestamp;
+
+/** Raises the alarm about an epoch that nobody here can reproduce, and stops it while that is possible. */
+async function disown(context: Publisher, { epoch, isSent }: Subject, now: BlockTime, reason: string): Promise<number> {
+  const { db, outbox, alert } = context;
+  const { distributor, id, status, proposedAt, proposeTx: txHash, dataHash } = epoch;
+  const about = { distributor, epochId: id, txHash, dataHash, reason };
+  if (isSent) {
+    if (status === "cancelled") return Infinity; // nobody needs it any more
+    alert("RECOMPUTE_MISMATCH", `the ledger of epoch ${id} of ${distributor} is lost, and can't be computed again`, about);
+  } else {
+    if (status === "cancelled") {
+      // Without anything older, the outbox itself may be what was lost.
+      const [older] = await db
+        .select({ id: outboxTxs.id })
+        .from(outboxTxs)
+        .where(and(eq(outboxTxs.sender, outbox.sender), lt(outboxTxs.createdAt, new Date(Number(proposedAt) * 1_000))))
+        .limit(1);
+      if (older === undefined) return Infinity;
+    }
+    alert("UNEXPECTED_PROPOSAL", `epoch ${id} of ${distributor} was proposed with our key, but not by us`, about);
+  }
+  // The wrong people could claim from it, or nobody at all.
+  if (status === "proposed" || isUnderReview(epoch, now)) await cancelEpoch(context, distributor, BigInt(id));
+  return Infinity;
+}
+
+/** Returns after how many milliseconds to look again, or null when everything about the epoch is known again. */
+async function recover(context: Publisher, readAgain: Set<Address>, subject: Subject, now: BlockTime): Promise<number | null> {
+  const { db, client, config, log } = context;
+  const { epoch, isSent, isStored } = subject;
   const { distributor, policyHash, periodStart, periodEnd, startBlock, endBlock, pool, dataHash } = epoch;
   const policy = await readPolicy(db, policyHash);
-  if (policy === null) return HOUR;
+  // We never propose anything without the rules for it, but they can have been lost together with the ledger.
+  if (policy === null) return isSent ? HOUR : await disown(context, subject, now, "nobody has published its policy");
   const order: EpochOrder = { distributor, epochId: BigInt(epoch.id), policy, policyHash, periodStart, periodEnd, pool };
   const store = createTransferStore(db);
   /** Has the indexer read the token anew, but only once, because others wait for it meanwhile. */
-  const startOver = async () => {
-    if (epoch.status === "cancelled") return Infinity;
-    if (policy.mode !== "holders-twab" || readAgain.has(policy.token)) {
-      const message = `the ledger of epoch ${epoch.id} of ${distributor} is lost, and can't be computed again`;
-      alert("RECOMPUTE_MISMATCH", message, { distributor, epochId: epoch.id, dataHash });
-      return Infinity;
-    }
+  const startOver = async (reason: string) => {
+    if (epoch.status === "cancelled" || policy.mode !== "holders-twab" || readAgain.has(policy.token)) return await disown(context, subject, now, reason);
     readAgain.add(policy.token);
     await store.forget(policy.token);
     return HOUR / 12;
@@ -171,27 +221,44 @@ async function recover(context: Publisher, readAgain: Set<Address>, epoch: Epoch
   } catch (error) {
     if (!(error instanceof AzaraError)) throw error;
     if (error.code === "BLOCK_NOT_FOUND") return 0; // the indexer is still reading
-    if (error instanceof HistoryGone || error.code === "RECONCILIATION_FAILED") return await startOver();
+    if (error instanceof HistoryGone || error.code === "RECONCILIATION_FAILED") return await startOver(error.message);
     // We would never have proposed an epoch that can't be computed, for example because it is too large.
   }
 
   if (built !== null && built.result.dataHash === dataHash) {
-    const packed = await packLedger(built);
-    const isDone = epoch.status === "closed" || (epoch.claimableAt !== null && epoch.claimableAt <= now.timestamp);
-    await db.transaction(async (tx) => {
-      await storeLedger(tx, { distributor, epochId: epoch.id }, packed, built);
-      if (epoch.status === "cancelled") return;
-      await saveJob(tx, { distributor, periodStart }, { state: isDone ? "done" : "proposed", epochId: epoch.id, periodEnd, dataHash });
-    });
-    log.info({ distributor, epochId: epoch.id }, "built a lost ledger again");
+    // The same ledger always leads to the same payouts, so anything else was made up.
+    const { root, total, payouts: found } = built.result;
+    if (root !== epoch.root || total !== epoch.total || BigInt(found.length) !== epoch.recipients) {
+      return await disown(context, subject, now, "its root, total or number of recipients doesn't follow from its ledger");
+    }
+    await restore(context, subject, order, built, now);
+    log.info({ distributor, epochId: epoch.id, isSent, isStored }, "found out again what was lost about an epoch");
     return null;
   }
-  if (epoch.status === "cancelled") return Infinity;
   // Before anybody is blamed, make sure that our own copy of the transfers is right.
-  if (built?.input.mode === "holders-twab" && !(await reconcileLedger({ client, store }, built.input, dataHash)).ok) return await startOver();
-  alert("UNEXPECTED_PROPOSAL", `epoch ${epoch.id} of ${distributor} was proposed with our key, but not by us`, {
-    distributor, epochId: epoch.id, txHash: epoch.proposeTx,
+  if (built?.input.mode === "holders-twab" && !(await reconcileLedger({ client, store }, built.input, dataHash)).ok) {
+    return await startOver("the transfers of its token don't add up");
+  }
+  return await disown(context, subject, now, "its ledger is another one than ours for the same period");
+}
+
+/** Writes down again what was lost about an epoch of ours. */
+async function restore(context: Publisher, { epoch, isSent, isStored }: Subject, order: EpochOrder, built: BuiltEpoch, now: BlockTime): Promise<void> {
+  const { db, outbox } = context;
+  const { distributor, periodStart, periodEnd } = order;
+  const packed = await packLedger(built);
+  const isDone = epoch.status === "closed" || (epoch.status === "review" && !isUnderReview(epoch, now));
+  await db.transaction(async (tx) => {
+    if (!isStored) {
+      await storeLedger(tx, { distributor, epochId: epoch.id }, packed, built);
+      if (epoch.status !== "cancelled") {
+        await saveJob(tx, { distributor, periodStart }, { state: isDone ? "done" : "proposed", epochId: epoch.id, periodEnd, dataHash: epoch.dataHash });
+      }
+    }
+    if (!isSent) {
+      const { purpose, to, data } = proposalOf(context, order, built);
+      const mined = { sender: outbox.sender, toAddress: to, data, status: "confirmed", txHash: epoch.proposeTx, error: null } as const;
+      await tx.insert(outboxTxs).values({ purpose, ...mined }).onConflictDoUpdate({ target: outboxTxs.purpose, set: { ...mined, updatedAt: sql`now()` } });
+    }
   });
-  if (epoch.status === "proposed" || (epoch.claimableAt ?? 0n) > now.timestamp) await cancelEpoch(context, distributor, order.epochId);
-  return Infinity;
 }

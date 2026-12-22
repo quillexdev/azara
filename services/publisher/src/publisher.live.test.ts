@@ -8,14 +8,14 @@ import type { TestChain } from "@azara/chain/testing/anvil";
 import { Outbox } from "@azara/chain/tx";
 import { createOutboxStore, createTransferStore } from "@azara/db";
 import type { Db } from "@azara/db";
-import { epochJobs, epochs, ledgers, outboxTxs, payouts, policies, tokens } from "@azara/db/schema";
+import { distributors, epochJobs, epochs, ledgers, outboxTxs, payouts, policies, reviews, tokens } from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
 import type { TestDatabase } from "@azara/db/testing";
 import { canonicalizePolicy, computeEpoch, hashPolicy, proofAt, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, FixedPolicy, Hex, HoldersPolicy, Policy } from "@azara/protocol";
 import { distributorAbi, splitterAbi } from "@azara/protocol/abi";
 import { createLogger } from "@azara/shared";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, like, sql } from "drizzle-orm";
 import { encodeFunctionData, parseAbi } from "viem";
 import type { PublicClient } from "viem";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
@@ -23,7 +23,7 @@ import { registerFactory } from "../../indexer/src/factory.ts";
 import { createTestIndexer } from "../../indexer/src/testing/index.ts";
 import { createRound } from "./round.ts";
 import { createSpace } from "./space.ts";
-import { refuseLate } from "./submit.ts";
+import { refuse } from "./submit.ts";
 import type { Publisher } from "./submit.ts";
 import { checkProposals } from "./upkeep.ts";
 import type { Strangers } from "./upkeep.ts";
@@ -53,16 +53,16 @@ function configFor(factory: Address, assets: Address[] = []): ChainConfig {
   };
 }
 
-type Options = { db?: Db; client?: PublicClient; assets?: Address[]; slotSeconds?: bigint; gigabytes?: number; maxTransfers?: number; maxRecipients?: number };
+type Options = { database?: TestDatabase; client?: PublicClient; assets?: Address[]; slotSeconds?: bigint; gigabytes?: number; maxTransfers?: number; maxRecipients?: number };
+type Services = Awaited<ReturnType<typeof start>>;
 
 /** A database with the indexer and the publisher at work, as after a fresh start. */
 async function start(azara: Azara, options: Options = {}) {
   const client = options.client ?? chain.reader;
-  let { db } = options;
-  if (db === undefined) {
-    const database = await createTestDatabase(inject("postgresPort"));
+  const database = options.database ?? (await createTestDatabase(inject("postgresPort")));
+  const { db } = database.app;
+  if (options.database === undefined) {
     opened.push(database);
-    ({ db } = database.app);
     await registerFactory({ db, client: chain.reader, explorer: null }, 46_630, azara.factory);
   }
   const { maxTransfers = 500_000, maxRecipients = 100_000 } = options;
@@ -77,7 +77,7 @@ async function start(azara: Azara, options: Options = {}) {
   const publish = createRound(context, { slotSeconds: options.slotSeconds ?? 1n });
   const index = createTestIndexer({ db, client: chain.reader, config, log });
   return {
-    db, alerts, store, index, outbox, context,
+    database, db, alerts, store, index, outbox, context,
     /** One round of the publisher, between two looks of the indexer. */
     round: async () => {
       await index();
@@ -118,6 +118,19 @@ async function open(azara: Azara, db: Db, policy: Policy, options: Partial<NewDi
 
 /** Ignores the pause after a failure. */
 const hurry = (db: Db) => db.update(epochJobs).set({ nextRunAt: new Date(0) });
+
+/** Cancels the newest epoch as the attester. Its review names the checks that failed, unless nobody knows that attester. */
+async function reject(azara: Azara, { database, epochs: list }: Services, distributor: Address, failed: string[] | null): Promise<void> {
+  const epoch = (await list(distributor)).at(-1);
+  if (epoch === undefined) throw new Error("there is no epoch");
+  if (failed !== null) {
+    await database.attester.db.insert(reviews).values({
+      distributor, epochId: epoch.id, dataHash: epoch.dataHash, attempt: 2, verdict: "cancelled", engineSha256: "0".repeat(64),
+      checks: failed.map((id) => ({ id, passed: false, detail: "it differs" })),
+    });
+  }
+  await azara.call(ATTESTER, distributor, distributorAbi, "cancel", [BigInt(epoch.id)]);
+}
 
 const readEpoch = (address: Address, id: bigint) =>
   chain.client.readContract({ abi: distributorAbi, address, functionName: "epoch", args: [id] });
@@ -237,11 +250,11 @@ describe("an epoch", () => {
     await chain.wait(PERIOD);
     await first.round();
     expect(await first.jobs(address)).toMatchObject([{ state: "held", lastErrorCode: "CAPACITY_EXCEEDED", lastError: expect.stringContaining("one period has more than 2 transfers") as string }]);
-    const second = await start(azara, { db: first.db, maxTransfers: 3, maxRecipients: 3 });
+    const second = await start(azara, { database: first.database, maxTransfers: 3, maxRecipients: 3 });
     await hurry(first.db);
     await second.round();
     expect(await second.jobs(address)).toMatchObject([{ state: "held", lastErrorCode: "CAPACITY_EXCEEDED", lastError: "4 accounts would be paid, the limit is 3" }]);
-    const third = await start(azara, { db: first.db, maxTransfers: 3, maxRecipients: 4 });
+    const third = await start(azara, { database: first.database, maxTransfers: 3, maxRecipients: 4 });
     await hurry(first.db);
     await third.round();
     expect(await third.epochs(address)).toMatchObject([{ status: "proposed", recipients: 4n }]);
@@ -266,6 +279,34 @@ describe("an epoch", () => {
     await hurry(db);
     await round();
     expect(await epochs(address)).toMatchObject([{ status: "proposed", pool: ETHER, recipients: 1n }]);
+  });
+
+  it("does not wait for the minimum when that would only make it too large", async () => {
+    const azara = await deployAzara(chain);
+    const { db, round, epochs, jobs, alerts } = await start(azara, { maxTransfers: 4 });
+    const token = await azara.deployToken("StagingToken");
+    await azara.mint(token, chain.address(4), 1_000n);
+    await chain.wait(5);
+    const startAt = await chain.now();
+    const poor = { minPool: String(2n * ETHER) };
+    const { address } = await open(azara, db, holders(token, poor), { startAt });
+    const forNobody = await open(azara, db, holders(token, { ...poor, minAmount: String(ETHER) }), { startAt });
+    const trade = async (count: number) => {
+      for (let i = 0; i < count; i++) await azara.transfer(4, token, chain.address(5 + (i % 2)), 100n);
+      await chain.wait(PERIOD);
+    };
+    // While everything fits, more periods can only add to what there is to pay.
+    for (const [count, periods] of [[3, 1n], [1, 2n]] as const) {
+      await trade(count);
+      await round();
+      expect(await jobs(address)).toMatchObject([{ state: "rolled_over", periodEnd: startAt + periods * PERIOD }]);
+    }
+    await trade(3);
+    await round();
+    expect(await epochs(address)).toMatchObject([{ status: "proposed", periodStart: startAt, periodEnd: startAt + 2n * PERIOD, pool: (2n * ETHER) / 3n }]);
+    // Nobody expects a payout from so little, so nobody has to look.
+    expect(await jobs(forNobody.address)).toMatchObject([{ state: "rolled_over", periodEnd: startAt + 3n * PERIOD, lastErrorCode: "NO_RECIPIENTS" }]);
+    expect(alerts).toEqual([]);
   });
 
   it("pays at most the limit, and the rest later", async () => {
@@ -306,6 +347,8 @@ describe("a distributor whose policy nobody knows", () => {
     const { round, jobs, alerts } = await start(azara);
     const { address } = await azara.createDistributor({ policyHash: `0x${"77".repeat(32)}`, startAt: await chain.now() });
     await chain.wait(PERIOD);
+    // Anybody can send next to nothing, so it takes a thousandth of the limit per epoch.
+    await chain.send(7, address, "0x", ETHER / 500n - 1n);
     await round();
     expect(await jobs(address)).toMatchObject([{ state: "held", lastErrorCode: "POLICY_UNKNOWN" }]);
     expect(alerts).toEqual([]);
@@ -359,27 +402,70 @@ describe("a cancelled epoch", () => {
     expect(alerts).toEqual([]);
   });
 
-  it("is computed from fresh data after the attester's first rejection, and held after the second", async () => {
+  it("is computed from fresh data when the attester found other transfers, and held after its second rejection", async () => {
     const azara = await deployAzara(chain);
-    const { db, round, jobs, epochs, alerts, store, publish, index } = await start(azara);
+    const services = await start(azara);
+    const { db, round, jobs, epochs, alerts, store, publish, index } = services;
     const token = await azara.deployToken("StagingToken");
     await azara.mint(token, chain.address(4), 1_000n);
     const { address } = await open(azara, db, holders(token));
     await chain.wait(PERIOD);
     await round();
-    await azara.call(ATTESTER, address, distributorAbi, "cancel", [1n]);
+    await reject(azara, services, address, ["A6", "A10"]);
     await index();
     await publish();
     expect(await store.nextBlock(token)).toBeNull();
     expect(await jobs(address)).toMatchObject([{ state: "building", epochId: 1 }]);
     await round();
     expect(await epochs(address)).toMatchObject([{ status: "cancelled", cancelledAs: "attester" }, { status: "proposed" }]);
-    await azara.call(ATTESTER, address, distributorAbi, "cancel", [2n]);
+    await reject(azara, services, address, ["A6"]);
     await round();
     await round();
     expect(await jobs(address)).toMatchObject([{ state: "held", epochId: 2, lastErrorCode: "ATTESTER_REJECTED" }]);
     expect(await epochs(address)).toHaveLength(2);
     expect(new Set(alerts)).toEqual(new Set(["EPOCH_HELD"]));
+  });
+
+  it.each([["another check failed", ["A9"]], ["nobody knows that attester", null]])("costs the token nothing when %s", async (_, failed) => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { db, round, epochs, store, publish, index } = services;
+    const token = await azara.deployToken("StagingToken");
+    await azara.mint(token, chain.address(4), 1_000n);
+    const { address } = await open(azara, db, holders(token));
+    await chain.wait(PERIOD);
+    await round();
+    await reject(azara, services, address, failed);
+    await index();
+    await publish();
+    expect(await store.nextBlock(token)).not.toBeNull();
+    await round();
+    expect(await epochs(address)).toMatchObject([{ status: "cancelled" }, { status: "proposed" }]);
+  });
+
+  it("is proposed again as often as somebody forces money into the distributor, a little later each time", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { db, round, jobs, epochs, alerts } = services;
+    const { address } = await open(azara, db, fixed());
+    await chain.wait(PERIOD);
+    await round();
+    for (const pause of [0, 60_000, 120_000]) {
+      await reject(azara, services, address, ["A8"]);
+      const before = Date.now();
+      await round();
+      const [job] = await jobs(address);
+      expect(job).toMatchObject({ state: "building" });
+      const waits = (job?.nextRunAt.getTime() ?? 0) - before;
+      expect(waits).toBeGreaterThanOrEqual(pause - 1_000);
+      expect(waits).toBeLessThan(pause + 15_000);
+      const { length } = await epochs(address);
+      await hurry(db);
+      await round();
+      expect(await epochs(address)).toHaveLength(length + 1);
+      expect((await epochs(address)).at(-1)).toMatchObject({ status: "proposed" });
+    }
+    expect(alerts).toEqual([]);
   });
 
   it("is proposed again when the attester never answered, after an alarm", async () => {
@@ -415,7 +501,7 @@ describe("a crash", () => {
     const before = await transactionsOf(PUBLISHER);
     await first.publish().catch(() => undefined);
     expect(await first.jobs(address)).toMatchObject([{ state: "built", epochId: 1 }]);
-    const second = await start(azara, { db: first.db });
+    const second = await start(azara, { database: first.database });
     await second.round();
     await second.round();
     expect(await second.epochs(address)).toHaveLength(1);
@@ -431,7 +517,7 @@ describe("a crash", () => {
     const before = await transactionsOf(PUBLISHER);
     await first.publish().catch(() => undefined);
     expect(await first.db.select().from(outboxTxs)).toMatchObject([{ status: "sent" }]);
-    const second = await start(azara, { db: first.db });
+    const second = await start(azara, { database: first.database });
     await second.round();
     await second.round();
     expect(await second.jobs(address)).toMatchObject([{ state: "proposed", epochId: 1 }]);
@@ -455,7 +541,7 @@ describe("a crash", () => {
       await azara.call(ISSUER, address, distributorAbi, "applyRoles");
     };
     await change(chain.address(5), chain.address(6));
-    const second = await start(azara, { db: first.db });
+    const second = await start(azara, { database: first.database });
     await second.round();
     expect(await second.db.select().from(outboxTxs)).toMatchObject([{ status: "failed", error: "NotPublisher" }]);
     await change(chain.address(PUBLISHER), chain.address(ATTESTER));
@@ -467,6 +553,52 @@ describe("a crash", () => {
     await second.round();
     expect(await second.epochs(address)).toMatchObject([{ id: 1, status: "proposed" }]);
     expect(await second.db.select().from(payouts)).toHaveLength(5);
+  });
+});
+
+describe("a round with much to do", () => {
+  it("begins with those that hold the most", async () => {
+    const azara = await deployAzara(chain);
+    const { db, round } = await start(azara);
+    const created: Address[] = [];
+    for (const fund of [ETHER / 10n, 2n * ETHER, ETHER]) created.push((await open(azara, db, fixed(), { fund })).address);
+    await chain.wait(PERIOD);
+    await round();
+    const sent = (await db.select().from(outboxTxs).orderBy(asc(outboxTxs.id))).map(({ toAddress }) => toAddress);
+    expect(sent[0]).toBe(created[1]);
+    expect(new Set(sent)).toEqual(new Set(created));
+  });
+
+  it("holds nobody up for an epoch that can't be computed, and raises an alarm when that lasts", async () => {
+    const azara = await deployAzara(chain);
+    const token = await azara.deployToken("StagingToken");
+    await azara.mint(token, chain.address(4), 1_000n);
+    type Call = { functionName: string; args?: [{ target?: Address }[]] };
+    const readContract = ((call: Call) =>
+      (call.functionName === "aggregate3" && call.args?.[0].some(({ target }) => target === token)
+        ? Promise.reject(new Error("the connection broke"))
+        : chain.reader.readContract(call as never))) as PublicClient["readContract"];
+    const { db, round, epochs, jobs, alerts } = await start(azara, { client: { ...chain.reader, readContract } });
+    const broken = await open(azara, db, holders(token), { fund: 2n * ETHER });
+    const fine = await open(azara, db, fixed(), { fund: ETHER / 10n });
+    await chain.wait(PERIOD);
+    await round();
+    expect(await epochs(fine.address)).toMatchObject([{ status: "proposed" }]);
+    expect(await jobs(broken.address)).toMatchObject([{ state: "building", attempt: 1, lastError: "the connection broke" }]);
+    expect(alerts).toEqual([]);
+
+    const failAgain = async (attempt: number) => {
+      await db.update(epochJobs).set({ attempt, nextRunAt: new Date(0) }).where(eq(epochJobs.distributor, broken.address));
+      await round();
+      const [job] = await jobs(broken.address);
+      expect(job).toMatchObject({ attempt: attempt + 1 });
+      return ((job?.nextRunAt.getTime() ?? 0) - Date.now()) / 60_000;
+    };
+    expect(await failAgain(6)).toBeCloseTo(32, 0);
+    expect(alerts).toEqual([]);
+    expect(await failAgain(7)).toBeCloseTo(64, 0);
+    expect(alerts).toEqual(["EPOCH_HELD"]);
+    expect(await failAgain(30)).toBeCloseTo(360, 0);
   });
 });
 
@@ -516,6 +648,11 @@ describe("the database", () => {
       ledgers: await db.select({ dataHash: ledgers.dataHash, body: ledgers.bodyGzip, tree: ledgers.tree }).from(ledgers).orderBy(asc(ledgers.dataHash)),
       payouts: await db.select().from(payouts).orderBy(asc(payouts.epochId), asc(payouts.account)),
       epochs: await db.select().from(epochs).orderBy(asc(epochs.id)),
+      proposals: await db
+        .select({ purpose: outboxTxs.purpose, to: outboxTxs.toAddress, data: outboxTxs.data, txHash: outboxTxs.txHash, status: outboxTxs.status })
+        .from(outboxTxs)
+        .where(like(outboxTxs.purpose, "propose:%"))
+        .orderBy(asc(outboxTxs.purpose)),
     });
     expect(await contents(after.db)).toEqual(await contents(before.db));
     expect(await after.jobs(address)).toMatchObject([{ state: "done", epochId: 2 }, { state: "proposed", epochId: 3 }]);
@@ -538,6 +675,89 @@ describe("the database", () => {
     await round();
     expect(await epochs(address)).toMatchObject([{}, { status: "proposed", recipients: 5n }]);
     expect(alerts).toHaveLength(1);
+  });
+
+  /** The epoch that the publisher would propose with the rules of `fixed()`. */
+  const honest = (startAt: bigint) => ({
+    epochId: 1n, policyHash: hashPolicy(fixed()), periodStart: startAt, periodEnd: startAt + PERIOD, pool: ETHER,
+    shares: shares(5).map(({ account, share }) => ({ account, share: BigInt(share) })),
+  });
+
+  it.each([["root", { root: `0x${"ab".repeat(32)}` as Hex }], ["total", { total: 1n }], ["number of recipients", { recipients: 4 }]])(
+    "knows it as well when only the %s is wrong, because the ledger alone decides who gets what", async (_, change) => {
+      const azara = await deployAzara(chain);
+      const { db, round, epochs, alerts } = await start(azara);
+      const startAt = await chain.now();
+      const { address } = await open(azara, db, fixed(), { startAt });
+      await chain.wait(PERIOD);
+      await azara.propose(address, honest(startAt), change);
+      await round();
+      expect(alerts).toEqual(["UNEXPECTED_PROPOSAL"]);
+      expect(await epochs(address)).toMatchObject([{ status: "cancelled", cancelledAs: "publisher" }]);
+    });
+
+  it("takes a proposal for its own that it would have made itself, and writes its record again", async () => {
+    const azara = await deployAzara(chain);
+    const { db, round, epochs, alerts } = await start(azara);
+    const startAt = await chain.now();
+    const { address } = await open(azara, db, fixed(), { startAt });
+    await chain.wait(PERIOD);
+    const { dataHash } = await azara.propose(address, honest(startAt));
+    await round();
+    await round();
+    const [epoch, ...others] = await epochs(address);
+    expect(others).toEqual([]);
+    expect(await db.select().from(outboxTxs)).toMatchObject([{ purpose: `propose:${address}:1:${dataHash}`, status: "confirmed", txHash: epoch?.proposeTx }]);
+    expect(await db.select().from(payouts)).toHaveLength(5);
+    expect(alerts).toEqual([]);
+  });
+
+  it("knows it as well when the issuer was faster, unless all of its own records are gone", async () => {
+    const azara = await deployAzara(chain);
+    for (const hasRecords of [false, true]) {
+      const { db, round, epochs, alerts, outbox } = await start(azara);
+      if (hasRecords) {
+        await outbox.enqueue({ purpose: "something older", to: azara.factory, data: "0x" });
+        await db.update(outboxTxs).set({ status: "confirmed", createdAt: new Date(0) });
+      }
+      const startAt = await chain.now();
+      const { address } = await open(azara, db, fixed(), { startAt });
+      await chain.wait(PERIOD);
+      await azara.propose(address, { ...honest(startAt), shares: [{ account: chain.address(11), share: 1n }] });
+      await azara.call(ISSUER, address, distributorAbi, "cancel", [1n]);
+      await round();
+      expect(await epochs(address)).toMatchObject([{ status: "cancelled", cancelledAs: "issuer" }]);
+      expect(alerts).toEqual(hasRecords ? ["UNEXPECTED_PROPOSAL"] : []);
+    }
+  });
+
+  it("stops a confirmed epoch that it can't check before people can claim from it", async () => {
+    const azara = await deployAzara(chain);
+    const { db, index, epochs, alerts, context, store } = await start(azara);
+    const token = await azara.deployToken("StagingToken");
+    await azara.mint(token, chain.address(4), 1_000n);
+    const startAt = await chain.now();
+    const { address } = await open(azara, db, holders(token), { startAt, reviewPeriod: 400n });
+    await chain.wait(PERIOD);
+    const { number: endBlock } = await blockTime(chain.reader, "latest");
+    const [root, dataHash]: [Hex, Hex] = [`0x${"ab".repeat(32)}`, `0x${"cd".repeat(32)}`];
+    await azara.call(PUBLISHER, address, distributorAbi, "propose", [{
+      epochId: 1n, root, dataHash, total: ETHER, pool: ETHER, periodStart: startAt, periodEnd: startAt + PERIOD, startBlock: 1n, endBlock,
+      recipients: 1, dataURI: "",
+    }]);
+    await azara.attest(address, 1n, { root, dataHash });
+    await index();
+    await store.forget(token); // it has to be read again, and that takes long
+    const claimableAt = (await epochs(address))[0]?.claimableAt ?? 0n;
+    const strangers: Strangers = { later: new Map(), readAgain: new Set() };
+    const look = (timestamp: bigint) => checkProposals(context, strangers, { number: endBlock + 100n, timestamp }, signal);
+    await look(claimableAt - 101n);
+    expect(alerts).toEqual([]);
+    expect(await db.select().from(outboxTxs)).toEqual([]);
+    await look(claimableAt - 100n); // a quarter of the review period
+    await look(claimableAt - 90n);
+    expect(alerts).toEqual(["UNEXPECTED_PROPOSAL"]);
+    expect(await db.select().from(outboxTxs)).toMatchObject([{ purpose: `cancel:${address}:1`, status: "queued" }]);
   });
 
   it("knows it as well when it names blocks that don't exist, so that nobody waits for them", async () => {
@@ -563,7 +783,7 @@ describe("the database", () => {
     const { db, round, index, store, context, alerts } = await start(azara);
     const token = await azara.deployToken("StagingToken");
     for (const holder of [4, 5]) await azara.mint(token, chain.address(holder), 1_000n);
-    await open(azara, db, holders(token));
+    const { address } = await open(azara, db, holders(token));
     await chain.wait(PERIOD);
     await round();
     const stored = () => db.select().from(payouts).orderBy(asc(payouts.account));
@@ -589,10 +809,12 @@ describe("the database", () => {
     expect(await stored()).toEqual(before);
     expect(alerts).toEqual([]);
 
+    // Without its ledger, nobody could claim from it.
     await lose();
     await look();
     expect(await store.nextBlock(token)).not.toBeNull();
     expect(alerts).toEqual(["RECOMPUTE_MISMATCH"]);
+    expect(await db.select().from(outboxTxs).where(eq(outboxTxs.purpose, `cancel:${address}:1`))).toMatchObject([{ status: "queued" }]);
   });
 });
 
@@ -622,14 +844,49 @@ describe("upkeep", () => {
   });
 });
 
-describe("a proposal that waited", () => {
-  it("goes out only while it still pays out what is there", async () => {
+describe("the key of the publisher", () => {
+  const cancel = encodeFunctionData({ abi: distributorAbi, functionName: "cancel", args: [1n] });
+  const release = encodeFunctionData({ abi: splitterAbi, functionName: "release" });
+
+  it("signs nothing but what the publisher is there for, whatever the database says", async () => {
     const azara = await deployAzara(chain);
-    const { db, context } = await start(azara);
+    const { db, context, index } = await start(azara);
+    const { address, splitter } = await open(azara, db, fixed(), { splitter: { beneficiary: chain.address(8), shareBps: 3_000 } });
+    if (splitter === null) throw new Error("no splitter");
+    await index();
+    const ask = (to: Address | null, data: Hex, value = 0n) => refuse(context, { to, data, value, createdAt: new Date() });
+    const close = encodeFunctionData({ abi: distributorAbi, functionName: "close", args: [1n] });
+    expect([await ask(address, cancel), await ask(address, close), await ask(splitter, release)]).toEqual([null, null, null]);
+
+    const never = "the publisher never sends that";
+    const claim = encodeFunctionData({ abi: distributorAbi, functionName: "claim", args: [1n, chain.address(9), 1n, []] });
+    expect([await ask(address, claim), await ask(address, "0x"), await ask(address, cancel, 1n), await ask(null, cancel)]).toEqual([never, never, never, never]);
+
+    const fake: Address = `0x${"fa".repeat(20)}`;
+    expect(await ask(fake, cancel)).toBe(`no factory knows ${fake}`);
+    const [row] = await db.select().from(distributors).where(eq(distributors.address, address));
+    if (row === undefined) throw new Error("the distributor is not stored");
+    await db.insert(distributors).values({ ...row, address: fake });
+    expect(await ask(fake, cancel)).toBe(`no factory knows ${fake}`);
+    expect([await ask(address, release), await ask(splitter, cancel)]).toEqual([`no factory knows ${address}`, `no factory knows ${splitter}`]);
+  });
+
+  it("still serves the distributors of an older factory", async () => {
+    const [azara, older] = [await deployAzara(chain), await deployAzara(chain)];
+    const { db, context, index } = await start(azara);
+    await registerFactory({ db, client: chain.reader, explorer: null }, 46_630, older.factory);
+    const { address } = await open(older, db, fixed());
+    await index();
+    expect(await refuse(context, { to: address, data: cancel, value: 0n, createdAt: new Date() })).toBeNull();
+  });
+
+  it("proposes an epoch that waited only while that still pays out what is there", async () => {
+    const azara = await deployAzara(chain);
+    const { db, context, index } = await start(azara);
     const { address } = await open(azara, db, fixed());
+    await index();
     const hash: Hex = `0x${"ab".repeat(32)}`;
-    const proposal = (pool: bigint) => ({
-      purpose: `propose:${address}:1:${hash}`,
+    const proposal = (pool: bigint, waited = 6 * 60_000) => ({
       to: address,
       data: encodeFunctionData({
         abi: distributorAbi, functionName: "propose",
@@ -638,33 +895,52 @@ describe("a proposal that waited", () => {
           recipients: 1, dataURI: "",
         }],
       }),
-      createdAt: new Date(Date.now() - 6 * 60_000),
+      value: 0n,
+      createdAt: new Date(Date.now() - waited),
     });
     const tooLate = "more funds have arrived while it waited";
-    expect(await refuseLate(context, proposal(ETHER))).toBeNull();
+    expect(await refuse(context, proposal(ETHER))).toBeNull();
     await chain.send(7, address, "0x", ETHER / 100n);
-    expect(await refuseLate(context, proposal(ETHER))).toBe(tooLate);
-    expect(await refuseLate(context, { ...proposal(ETHER), createdAt: new Date() })).toBeNull();
-    expect(await refuseLate(context, { ...proposal(ETHER), purpose: `cancel:${address}:1` })).toBeNull();
+    expect(await refuse(context, proposal(ETHER))).toBe(tooLate);
+    expect(await refuse(context, proposal(ETHER, 0))).toBeNull();
+    expect(await refuse(context, { ...proposal(ETHER), data: cancel })).toBeNull();
     // One epoch pays out two ether at most, so what arrives above that changes nothing.
     await chain.send(7, address, "0x", 5n * ETHER);
-    expect(await refuseLate(context, proposal(ETHER))).toBe(tooLate);
-    expect(await refuseLate(context, proposal(2n * ETHER))).toBeNull();
+    expect(await refuse(context, proposal(ETHER))).toBe(tooLate);
+    expect(await refuse(context, proposal(2n * ETHER))).toBeNull();
   });
 });
 
 describe("a database that is almost full", () => {
-  it("raises an alarm, and has no room for large epochs", async () => {
+  /** How many gigabytes it could have, if it were full to this part. */
+  const sizeFor = async (db: Db, share: number) => {
+    const { rows } = await db.execute<{ bytes: string }>(sql`select pg_database_size(current_database())::text as bytes`);
+    return Number(rows[0]?.bytes) / share / 1e9;
+  };
+
+  it("raises an alarm, and goes on with epochs that are small or pay out much", async () => {
     const azara = await deployAzara(chain);
-    const { db, round, epochs, alerts } = await start(azara, { gigabytes: 0.001 });
+    const { database, db } = await start(azara);
+    const fits = async (share: number, bytes: number, pool: bigint) =>
+      await createSpace(db, await sizeFor(db, share)).require(bytes, pool).then(() => true, (error: unknown) => (error as { code?: string }).code);
+    const [nothing, whole] = [0n, 1_000_000n]; // of the limit per epoch
+    expect(await fits(0.5, 1e9, nothing)).toBe(true);
+    expect([await fits(0.8, 100_000, nothing), await fits(0.8, 100_001, nothing), await fits(0.8, 750_000_000, whole)]).toEqual([true, "CAPACITY_EXCEEDED", true]);
+    expect([await fits(0.93, 10_000, nothing), await fits(0.93, 10_001, nothing)]).toEqual([true, "CAPACITY_EXCEEDED"]);
+    expect([await fits(0.93, 75_000_000, whole), await fits(0.93, 75_010_001, whole)]).toEqual([true, "CAPACITY_EXCEEDED"]);
+    expect(await fits(1.2, 1, whole)).toBe("CAPACITY_EXCEEDED");
+
     const { address } = await open(azara, db, fixed());
     await chain.wait(PERIOD);
-    await round();
-    expect(await epochs(address)).toMatchObject([{ status: "proposed" }]);
-    expect(new Set(alerts)).toEqual(new Set(["LOW_SPACE"]));
-    await createSpace(db, 0.001).require(1_000);
-    await expect(createSpace(db, 0.001).require(1_001)).rejects.toMatchObject({ code: "CAPACITY_EXCEEDED" });
-    await createSpace(db, 100).require(100_000);
+    const full = await start(azara, { database, gigabytes: await sizeFor(db, 1.2) });
+    await full.round();
+    expect(await full.jobs(address)).toMatchObject([{ state: "held", lastErrorCode: "CAPACITY_EXCEEDED", lastError: expect.stringContaining("% full") as string }]);
+    expect(new Set(full.alerts)).toEqual(new Set(["LOW_SPACE", "EPOCH_HELD"]));
+    const almost = await start(azara, { database, gigabytes: await sizeFor(db, 0.8) });
+    await hurry(db);
+    await almost.round();
+    expect(await almost.epochs(address)).toMatchObject([{ status: "proposed" }]);
+    expect(new Set(almost.alerts)).toEqual(new Set(["LOW_SPACE"]));
   });
 });
 

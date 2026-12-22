@@ -2,40 +2,47 @@
 // that are due. Whatever a round leaves behind, the next one goes on from there.
 import { blockTime, safeBlock } from "@azara/chain/blocks";
 import type { BlockFinder, BlockTime } from "@azara/chain/blocks";
-import { isFullPool, maxPoolOf } from "@azara/chain/config";
+import { isFullPool, ledgerUrl, maxPoolOf, weighAmount } from "@azara/chain/config";
 import type { ChainConfig } from "@azara/chain/config";
 import { policyHashFor, readDistributor } from "@azara/chain/distributor";
 import type { DistributorState } from "@azara/chain/distributor";
 import { findSpan, partOf } from "@azara/chain/snapshot";
-import type { Outbox, OutboxTx } from "@azara/chain/tx";
+import type { Rounds } from "@azara/chain/turns";
+import type { Outbox, OutboxTx, TxIntent } from "@azara/chain/tx";
 import { chunk, createOutboxStore, createTransferStore } from "@azara/db";
 import type { Db } from "@azara/db";
-import { distributors, tokens } from "@azara/db/schema";
+import { distributors, splitters, tokens } from "@azara/db/schema";
 import { AzaraError } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
-import { distributorAbi } from "@azara/protocol/abi";
+import { distributorAbi, factoryAbi, splitterAbi } from "@azara/protocol/abi";
 import type { HoldCode } from "@azara/protocol/errors";
 import type { Logger, Service } from "@azara/shared";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, or } from "drizzle-orm";
 import { decodeFunctionData, encodeFunctionData } from "viem";
 import type { PublicClient } from "viem";
 import { buildEpoch } from "./build.ts";
 import type { BuiltEpoch } from "./build.ts";
 import {
-  packLedger, readCancellation, readJob, readPolicy, removeLedger, saveJob, servedBy, settleJobs, storeLedger,
+  packLedger, readCancellation, readJob, readPolicy, removeLedger, saveJob, servedBy, settleJobs, sizeOf, storeLedger,
 } from "./jobs.ts";
 import type { JobKey, JobRow } from "./jobs.ts";
-import { plan, poolOf } from "./plan.ts";
-import type { EpochOrder } from "./plan.ts";
+import { plan } from "./plan.ts";
+import type { EpochOrder, Plan } from "./plan.ts";
 import type { Space } from "./space.ts";
 
 const MINUTE = 60_000;
+/** The longest pause before an epoch is computed again that can't be computed. */
+const LONGEST_PAUSE = 360 * MINUTE;
+/** After so many failures in a row, which take about an hour, somebody should look. */
+const FAILURES_BEFORE_ALARM = 8;
 /** Reads that are made at the same moment share one request, and this many still fit into it. */
 const READ_TOGETHER = 40;
 /** A proposal that waited longer than this may pay out too little by now. The attester excuses twice as long. */
 const FRESH_FOR_MS = 5 * MINUTE;
 /** After so long without an answer from the attester, or half of the time that it has, somebody should look. */
 const SILENCE_SECONDS = 7_200n;
+/** Anybody can create a distributor that will never pay. Nobody has to look at one with less, in millionths of the limit per epoch. */
+const WORTH_A_LOOK = 1_000n;
 
 export type Publisher = {
   db: Db;
@@ -63,25 +70,53 @@ export async function cancelEpoch({ outbox }: Pick<Publisher, "outbox">, distrib
   await outbox.enqueue({ purpose: cancelPurpose(distributor, epochId), to: distributor, data });
 }
 
-/** Has the last word before a transaction is signed. Tells why not, or null. */
-export async function refuseLate(
-  { client, config }: Pick<Publisher, "client" | "config">,
-  { purpose, to, data, createdAt }: Pick<OutboxTx, "purpose" | "to" | "data" | "createdAt">,
+type Request = Pick<OutboxTx, "to" | "data" | "value" | "createdAt">;
+
+/**
+ * Has the last word before a transaction is signed. Tells why not, or null. The API writes into
+ * the same database, so what stands there is no reason to use this key for anything but the four
+ * calls that it exists for, at contracts that their factory knows.
+ */
+export async function refuse(
+  { db, client, config }: Pick<Publisher, "db" | "client" | "config">, { to, data, value, createdAt }: Request,
 ): Promise<string | null> {
-  if (to === null || !purpose.startsWith("propose:") || Date.now() - createdAt.getTime() < FRESH_FOR_MS) return null;
-  const { functionName, args } = decodeFunctionData({ abi: distributorAbi, data });
-  if (functionName !== "propose") return null;
+  const call = readCall(data);
+  if (to === null || value !== 0n || call === null) return "the publisher never sends that";
+  // Not always the newest factory, because the distributors of an older one are still served.
+  const [origin] = await db
+    .select({ factory: distributors.factory })
+    .from(distributors)
+    .leftJoin(splitters, eq(splitters.distributor, distributors.address))
+    .where(or(eq(distributors.address, to), eq(splitters.address, to)))
+    .limit(1);
+  const isKnown = origin !== undefined && (await client.readContract({
+    abi: factoryAbi, address: origin.factory, functionName: call.functionName === "release" ? "isSplitter" : "isDistributor", args: [to],
+  }));
+  if (!isKnown) return `no factory knows ${to}`;
+  if (call.functionName !== "propose" || Date.now() - createdAt.getTime() < FRESH_FOR_MS) return null;
   const read = { abi: distributorAbi, address: to } as const;
   const [available, asset] = await Promise.all([
     client.readContract({ ...read, functionName: "available" }),
     client.readContract({ ...read, functionName: "asset" }),
   ]);
-  const [{ pool }] = args;
-  return isFullPool(pool, available, maxPoolOf(config, asset.toLowerCase() as Address)) ? null : "more funds have arrived while it waited";
+  return isFullPool(call.pool, available, maxPoolOf(config, asset.toLowerCase() as Address)) ? null : "more funds have arrived while it waited";
+}
+
+type Call = { functionName: "cancel" | "close" | "release" } | { functionName: "propose"; pool: bigint };
+
+/** What the publisher's transactions can ask for. Null for anything else. */
+function readCall(data: Hex): Call | null {
+  try {
+    const { functionName, args } = decodeFunctionData({ abi: [...distributorAbi, ...splitterAbi], data });
+    if (functionName === "propose") return { functionName, pool: args[0].pool };
+    return functionName === "cancel" || functionName === "close" || functionName === "release" ? { functionName } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Returns how many distributors were looked at. */
-export async function publishRound(context: Publisher, signal: AbortSignal): Promise<number> {
+export async function publishRound(context: Publisher, rounds: Rounds, signal: AbortSignal): Promise<number> {
   const { db, client, config, outbox, log } = context;
   const latest = await blockTime(client, "latest");
   const safe = await safeBlock(client, config.safeMode);
@@ -92,6 +127,10 @@ export async function publishRound(context: Publisher, signal: AbortSignal): Pro
     .where(servedBy(outbox.sender, config.assets.map(({ address }) => address)))
     .orderBy(asc(distributors.address));
   const isOver = () => signal.aborted;
+  const noteFailure = (error: unknown, distributor: Address | undefined) => {
+    log.warn({ err: error, distributor }, "could not serve a distributor");
+  };
+  const due: DistributorState[] = [];
   let seen = 0;
   for (const part of chunk(served, READ_TOGETHER)) {
     // A new block for each part, because an RPC forgets the state of an old one while others are served.
@@ -101,15 +140,28 @@ export async function publishRound(context: Publisher, signal: AbortSignal): Pro
       // What was proposed stays so, and the next round gets past it quickly.
       if (isOver()) return seen;
       seen += 1;
-      const distributor = part[i]?.address;
       try {
         if (read.status === "rejected") throw read.reason;
         noteSilence(context, read.value, latest.timestamp);
-        await serve(context, read.value, safe, signal);
+        const step = await findStep(context, read.value, safe);
+        if (step?.next.action === "build") due.push(read.value);
+        else if (step !== null) await take(context, step, safe, signal);
       } catch (error) {
         if (isOver()) return seen;
-        log.warn({ err: error, distributor }, "could not serve a distributor");
+        noteFailure(error, part[i]?.address);
       }
+    }
+  }
+  // Computing an epoch can take long, and anybody can create distributors whose epochs always fail. So it
+  // comes last, and a round that runs out of time has at least begun with those that hold the most.
+  for (const { address } of rounds.over(due, ({ asset, available }) => weighAmount(config, asset, available), signal)) {
+    try {
+      // Others were served for a while, so look at this one again.
+      const step = await findStep(context, await readDistributor(client, address, await client.getBlockNumber()), safe);
+      if (step !== null) await take(context, step, safe, signal);
+    } catch (error) {
+      if (isOver()) return seen;
+      noteFailure(error, address);
     }
   }
   return seen;
@@ -124,18 +176,19 @@ function noteSilence({ alert }: Publisher, { address, last, staleAfter }: Distri
   alert("NO_VERDICT", message, { distributor: address, epochId: last.id.toString() });
 }
 
-/** Does the next thing for one distributor, if there is one. */
-async function serve(context: Publisher, state: DistributorState, safe: BlockTime, signal: AbortSignal): Promise<void> {
-  const { db, config, outbox, log, alert } = context;
-  if (state.publisher !== outbox.sender) return; // the operators changed a moment ago
+type Step = { state: DistributorState; key: JobKey; job: JobRow | null; epochId: number | null; next: Exclude<Plan, { action: "wait" }> };
+
+/** Finds out what to do next for one distributor. Null when that is nothing for now. */
+async function findStep(context: Publisher, state: DistributorState, safe: BlockTime): Promise<Step | null> {
+  const { db, config, outbox } = context;
+  if (state.publisher !== outbox.sender) return null; // the operators changed a moment ago
   const key: JobKey = { distributor: state.address, periodStart: state.nextPeriodStart };
   const epochId = state.last === null ? null : Number(state.last.id);
   const job = await readJob(db, key);
   if (job?.state === "built" && (job.epochId ?? 0) > (epochId ?? 0)) {
     await followProposal(context, key, job);
-    return;
+    return null;
   }
-
   const next = plan({
     state,
     job,
@@ -145,9 +198,13 @@ async function serve(context: Publisher, state: DistributorState, safe: BlockTim
     safeTime: safe.timestamp,
     maxPool: maxPoolOf(config, state.asset),
   });
+  const isPausing = next.action === "build" && job !== null && job.nextRunAt.getTime() > Date.now();
+  return next.action === "wait" || isPausing ? null : { state, key, job, epochId, next };
+}
+
+async function take(context: Publisher, { state, key, job, epochId, next }: Step, safe: BlockTime, signal: AbortSignal): Promise<void> {
+  const { db, outbox, log } = context;
   switch (next.action) {
-    case "wait":
-      return;
     case "cancel":
       log.info({ distributor: state.address, epochId: next.epochId.toString() }, "the attester did not answer in time, cancelling the epoch");
       await cancelEpoch(context, state.address, next.epochId);
@@ -155,34 +212,44 @@ async function serve(context: Publisher, state: DistributorState, safe: BlockTim
       return;
     case "hold":
       await saveJob(db, key, { state: "held", epochId, lastErrorCode: next.code, lastError: next.reason });
-      // Anybody can create a distributor that will never pay. It only matters once there is money in it.
-      if (next.code !== "CANCELLED_BY_ISSUER" && state.available > 0n) {
-        alert("EPOCH_HELD", `the next epoch of ${state.address} waits: ${next.reason}`, { distributor: state.address, code: next.code });
-      }
+      if (next.code !== "CANCELLED_BY_ISSUER") reportHold(context, state, state.available, next);
       return;
-    case "read again": {
-      log.warn({ distributor: state.address, epochId }, "the attester rejected an epoch, reading its transfers again");
-      const policy = await readPolicy(db, state.last?.policyHash ?? state.policyHash);
+    case "try again": {
+      const { readAgain, pauses } = next;
+      log.warn({ distributor: state.address, epochId, readAgain, pauses }, "the attester rejected an epoch, computing it again");
       context.finder.forget();
-      if (policy?.mode === "holders-twab") await createTransferStore(db).forget(policy.token);
-      await saveJob(db, key, { state: "building", epochId });
+      if (readAgain) {
+        const policy = await readPolicy(db, state.last?.policyHash ?? state.policyHash);
+        if (policy?.mode === "holders-twab") await createTransferStore(db).forget(policy.token);
+      }
+      await saveJob(db, key, { state: "building", epochId, ...(pauses === 0 ? {} : { nextRunAt: later(pauses - 1, MINUTE, 60 * MINUTE) }) });
       return;
     }
     case "roll over":
       await saveJob(db, key, { state: "rolled_over", epochId, periodEnd: next.periodEnd });
       return;
     case "build":
-      if (job !== null && job.nextRunAt.getTime() > Date.now()) return;
-      await buildAndPropose(context, { key, job, order: next.order, over: next.over, epochId, safe }, signal);
+      await buildAndPropose(context, { key, job, order: next.order, over: next.over, onlyIfTooMany: next.onlyIfTooMany, epochId, safe }, signal);
   }
 }
 
-type Build = { key: JobKey; job: JobRow | null; order: EpochOrder; over: bigint; epochId: number | null; safe: BlockTime };
+/** Raises an alarm about funds that can't be paid out, unless there are next to none. */
+function reportHold(
+  { config, alert }: Publisher, { address, asset }: Pick<DistributorState, "address" | "asset">, funds: bigint,
+  { code, reason }: { code: HoldCode | null; reason: string },
+): void {
+  if (weighAmount(config, asset, funds) < WORTH_A_LOOK) return;
+  alert("EPOCH_HELD", `the next epoch of ${address} waits: ${reason}`, { distributor: address, code });
+}
+
+type Build = {
+  key: JobKey; job: JobRow | null; order: EpochOrder; over: bigint; onlyIfTooMany: boolean; epochId: number | null; safe: BlockTime;
+};
 
 async function buildAndPropose(context: Publisher, build: Build, signal: AbortSignal): Promise<void> {
   const { db, client, config, outbox, finder, log } = context;
   const { chainId, maxTransfers, maxRecipients } = config;
-  const { key, job, over, epochId, safe } = build;
+  const { key, job, over, onlyIfTooMany, epochId, safe } = build;
   const { distributor, periodStart, periodEnd, policy } = build.order;
   // A held job keeps saying so until another attempt has worked.
   const isHeld = job?.state === "held" && (job.lastErrorCode === "CAPACITY_EXCEEDED" || job.lastErrorCode === "RECONCILIATION_FAILED");
@@ -201,12 +268,12 @@ async function buildAndPropose(context: Publisher, build: Build, signal: AbortSi
     }
     const span = await findSpan({ store, finder, maxTransfers }, { policy, periodStart, over }, safe);
     ({ covered } = span);
-    // Others may have been served since this round began, so look at the money once more.
-    const available = await client.readContract({ abi: distributorAbi, address: distributor, functionName: "available" });
-    const pool = partOf(poolOf(available, maxPoolOf(config, policy.asset)), span, BigInt(policy.minPool));
-    const order = { ...build.order, periodEnd: span.periodEnd, pool };
+    if (onlyIfTooMany && covered === over) {
+      await saveJob(db, key, { state: "rolled_over", epochId, periodEnd });
+      return;
+    }
+    const order = { ...build.order, periodEnd: span.periodEnd, pool: partOf(build.order.pool, span) };
     const built = await buildEpoch({ client, store, chainId, maxTransfers, maxRecipients }, order, span.window);
-    await context.space.require(built.result.payouts.length);
     if (policy.mode === "holders-twab") {
       // It adds up again, so an earlier failure was not the fault of the token.
       await db.update(tokens).set({ status: "ok" }).where(and(eq(tokens.address, policy.token), eq(tokens.status, "unreliable")));
@@ -215,8 +282,8 @@ async function buildAndPropose(context: Publisher, build: Build, signal: AbortSi
   } catch (error) {
     if (signal.aborted) throw error;
     const isNobodyPaid = error instanceof AzaraError && error.code === "NO_RECIPIENTS";
-    // More time would not help, because the epoch can't grow.
-    const problem = isNobodyPaid && covered < over
+    // More time would not help, because the epoch can't grow. Below the minimum, nobody expects a payout.
+    const problem = isNobodyPaid && covered < over && !onlyIfTooMany
       ? new AzaraError("CAPACITY_EXCEEDED", `only ${covered} of ${over} periods fit into one epoch, and their part of the funds is too small to pay anybody`)
       : error;
     await noteProblem(context, build, problem);
@@ -226,32 +293,40 @@ async function buildAndPropose(context: Publisher, build: Build, signal: AbortSi
   await outbox.pump(signal);
 }
 
-/** Stores the epoch and the intent to propose it in one step, so that a crash leaves both or none. */
-async function propose(context: Publisher, { key, job }: Build, order: EpochOrder, built: BuiltEpoch): Promise<void> {
-  const { db, outbox, publicApiUrl } = context;
-  const { distributor, pool, periodStart, periodEnd } = order;
-  const { input, result } = built;
+/** The transaction that proposes an epoch. */
+export function proposalOf({ publicApiUrl }: Pick<Publisher, "publicApiUrl">, order: EpochOrder, { input, result }: BuiltEpoch): TxIntent {
+  const { distributor, epochId, pool, periodStart, periodEnd } = order;
   const { root, dataHash, total } = result;
-  const epochId = Number(order.epochId);
   const data = encodeFunctionData({
     abi: distributorAbi,
     functionName: "propose",
     args: [{
-      epochId: order.epochId, root, dataHash, total, pool, periodStart, periodEnd, startBlock: input.startBlock, endBlock: input.endBlock,
-      recipients: result.payouts.length, dataURI: `${publicApiUrl}/v1/ledgers/${dataHash}`,
+      epochId, root, dataHash, total, pool, periodStart, periodEnd, startBlock: input.startBlock, endBlock: input.endBlock,
+      recipients: result.payouts.length, dataURI: ledgerUrl(publicApiUrl, dataHash),
     }],
   });
+  return { purpose: proposePurpose(distributor, Number(epochId), dataHash), to: distributor, data };
+}
+
+/** Stores the epoch and the intent to propose it in one step, so that a crash leaves both or none. */
+async function propose(context: Publisher, { key, job }: Build, order: EpochOrder, built: BuiltEpoch): Promise<void> {
+  const { db, config, outbox, space } = context;
+  const { distributor, pool, periodEnd } = order;
+  const { result } = built;
+  const { dataHash } = result;
+  const epochId = Number(order.epochId);
   const packed = await packLedger(built);
+  await space.require(sizeOf(packed, result.payouts.length), weighAmount(config, order.policy.asset, pool));
   await db.transaction(async (tx) => {
     await storeLedger(tx, { distributor, epochId }, packed, built);
     await saveJob(tx, key, { state: "built", epochId, periodEnd, dataHash, attempt: job?.attempt ?? 0 });
-    await createOutboxStore(tx).enqueue(outbox.sender, { purpose: proposePurpose(distributor, epochId, dataHash), to: distributor, data });
+    await createOutboxStore(tx).enqueue(outbox.sender, proposalOf(context, order, built));
   });
 }
 
 /** Decides what a failed attempt means for the job. */
 async function noteProblem(context: Publisher, { key, job, order, epochId }: Build, error: unknown): Promise<void> {
-  const { db, log, alert } = context;
+  const { db, log } = context;
   const { distributor, periodEnd, policy } = order;
   const attempt = (job?.attempt ?? 0) + 1;
   const code = error instanceof AzaraError ? error.code : null;
@@ -262,9 +337,9 @@ async function noteProblem(context: Publisher, { key, job, order, epochId }: Bui
     return;
   }
   const hold = async (holdCode: HoldCode) => {
-    const nextRunAt = later(attempt, 10 * MINUTE, 6 * 60 * MINUTE);
+    const nextRunAt = later(attempt, 10 * MINUTE, LONGEST_PAUSE);
     await saveJob(db, key, { state: "held", epochId, periodEnd, attempt, lastErrorCode: holdCode, lastError: reason, nextRunAt });
-    alert("EPOCH_HELD", `the next epoch of ${distributor} waits: ${reason}`, { distributor, code: holdCode });
+    reportHold(context, { address: distributor, asset: policy.asset }, order.pool, { code: holdCode, reason });
   };
   if (code === "CAPACITY_EXCEEDED") {
     await hold(code);
@@ -285,8 +360,11 @@ async function noteProblem(context: Publisher, { key, job, order, epochId }: Bui
   log.warn({ err: error, distributor }, "could not compute an epoch");
   await saveJob(db, key, {
     state: job?.state === "held" ? "held" : "building", epochId, periodEnd, attempt, lastErrorCode: job?.lastErrorCode ?? null, lastError: reason,
-    nextRunAt: later(attempt, 15_000, 10 * MINUTE),
+    nextRunAt: later(attempt, 15_000, LONGEST_PAUSE),
   });
+  if (attempt >= FAILURES_BEFORE_ALARM) {
+    reportHold(context, { address: distributor, asset: policy.asset }, order.pool, { code: null, reason: `it could not be computed for an hour, ${reason}` });
+  }
 }
 
 /** Looks after an epoch that was computed, but is not on the chain yet. */

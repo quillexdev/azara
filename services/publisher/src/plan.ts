@@ -18,7 +18,10 @@ export type Job = {
 
 export type Cancellation = {
   by: CancelledAs;
-  /** How many proposals for the same period the attester has cancelled so far. */
+  /** What the attester found wrong in it: only that there was more to pay, something about the transfers, or anything else. */
+  about: "money" | "transfers" | "other";
+  /** How many proposals for the same period the attester has cancelled so far only for the money, and for anything else. */
+  forMoney: number;
   rejections: number;
 };
 
@@ -48,11 +51,15 @@ export type Plan =
   | { action: "wait" }
   | { action: "cancel"; epochId: bigint }
   | { action: "hold"; code: HoldCode; reason: string }
-  /** Forget the transfers that the rejected epoch was computed from. */
-  | { action: "read again" }
+  /** Compute the epoch again, if need be from transfers that are read anew, and after a pause that grows with each attempt. */
+  | { action: "try again"; readAgain: boolean; pauses: number }
   | { action: "roll over"; periodEnd: bigint }
-  /** `over` counts the periods that the order covers. They may turn out to be too many for one epoch. */
-  | { action: "build"; order: EpochOrder; over: bigint };
+  /**
+   * `over` counts the periods that the order covers. They may turn out to be too many for one epoch.
+   * With `onlyIfTooMany`, there is less to pay than the minimum. Waiting for more can only help
+   * while another period fits, so when they don't, those that fit get their part right away.
+   */
+  | { action: "build"; order: EpochOrder; over: bigint; onlyIfTooMany: boolean };
 
 /** These last until somebody allows another proposal: the issuer by signature, or an operator. */
 const NEEDS_RELEASE: readonly (string | null)[] = ["CANCELLED_BY_ISSUER", "ATTESTER_REJECTED"];
@@ -78,8 +85,12 @@ export function plan(input: PlanInput): Plan {
       return { action: "hold", code: "CANCELLED_BY_ISSUER", reason: `the issuer cancelled epoch ${last.id}` };
     }
     if (cancellation.by === "attester") {
-      if (cancellation.rejections < 2) return { action: "read again" };
-      return { action: "hold", code: "ATTESTER_REJECTED", reason: `the attester rejected ${cancellation.rejections} proposals for this period` };
+      const { about, forMoney, rejections } = cancellation;
+      // Anybody can force ether into a distributor around a proposal. It costs them half a percent of
+      // the pool each time, and the next proposal pays it out, so nobody has to allow another one.
+      if (about === "money") return { action: "try again", readAgain: false, pauses: forMoney - 1 };
+      if (rejections < 2) return { action: "try again", readAgain: about === "transfers", pauses: 0 };
+      return { action: "hold", code: "ATTESTER_REJECTED", reason: `the attester rejected ${rejections} proposals for this period` };
     }
   }
 
@@ -94,10 +105,13 @@ export function plan(input: PlanInput): Plan {
   // A period that had too little to pay is looked at again once the one after it has ended.
   if (job?.state === "rolled_over" && job.periodEnd === period.end) return { action: "wait" };
   const pool = poolOf(state.available, maxPool);
-  if (pool === 0n || pool < BigInt(policy.minPool)) return { action: "roll over", periodEnd: period.end };
+  const isTooLittle = pool < BigInt(policy.minPool);
+  const canBeTooMany = policy.mode === "holders-twab" && period.covered > 1;
+  if (pool === 0n || (isTooLittle && !canBeTooMany)) return { action: "roll over", periodEnd: period.end };
   return {
     action: "build",
     over: BigInt(period.covered),
+    onlyIfTooMany: isTooLittle,
     order: {
       distributor: state.address, epochId: (last?.id ?? 0n) + 1n, policy, policyHash, periodStart: period.start, periodEnd: period.end, pool,
     },

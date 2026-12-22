@@ -4,7 +4,7 @@ import { gzip as gzipCallback } from "node:zlib";
 import type { DistributorState } from "@azara/chain/distributor";
 import { chunk } from "@azara/db";
 import type { Db, Tx } from "@azara/db";
-import { distributors, epochJobs, epochs, ledgers, payouts, policies } from "@azara/db/schema";
+import { distributors, epochJobs, epochs, ledgers, payouts, policies, reviews } from "@azara/db/schema";
 import { writeResult } from "@azara/protocol";
 import type { Address, Hex, Policy } from "@azara/protocol";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -71,22 +71,42 @@ export async function readPolicy(db: Db, hash: Hex): Promise<Policy | null> {
   return row?.body ?? null;
 }
 
-/** Who cancelled the newest epoch. Null when nobody did, or while the indexer has not seen it. */
+/** The attester's checks that compare the pool with what was there, and that compare the transfers with the chain. */
+const MONEY = "A8";
+const TRANSFERS = ["A6", "A10"];
+
+/** Who cancelled the newest epoch, and why. Null when nobody did, or while the indexer has not seen it. */
 export async function readCancellation(db: Db, { address, last }: DistributorState): Promise<Cancellation | null> {
   if (last?.status !== "Cancelled") return null;
   const cancelled = await db
-    .select({ id: epochs.id, by: epochs.cancelledAs })
+    .select({ id: epochs.id, by: epochs.cancelledAs, checks: reviews.checks })
     .from(epochs)
+    .leftJoin(reviews, and(eq(reviews.distributor, epochs.distributor), eq(reviews.epochId, epochs.id), eq(reviews.dataHash, epochs.dataHash)))
     .where(and(eq(epochs.distributor, address), eq(epochs.periodStart, last.periodStart), eq(epochs.status, "cancelled")));
-  const by = cancelled.find(({ id }) => BigInt(id) === last.id)?.by;
-  if (by === undefined || by === null) return null;
-  return { by, rejections: cancelled.filter((epoch) => epoch.by === "attester").length };
+  const failed = (epoch: (typeof cancelled)[number]) => (epoch.checks ?? []).filter(({ passed }) => !passed).map(({ id }) => id);
+  const isForMoney = (epoch: (typeof cancelled)[number]) => failed(epoch).length > 0 && failed(epoch).every((id) => id === MONEY);
+  const newest = cancelled.find(({ id }) => BigInt(id) === last.id);
+  if (newest === undefined || newest.by === null) return null;
+  const rejected = cancelled.filter(({ by }) => by === "attester");
+  const forMoney = rejected.filter(isForMoney).length;
+  return {
+    by: newest.by, forMoney, rejections: rejected.length - forMoney,
+    about: isForMoney(newest) ? "money" : failed(newest).some((id) => TRANSFERS.includes(id)) ? "transfers" : "other",
+  };
 }
 
 /** Compresses a ledger and its result. Slow for a large one, so it happens before the transaction. */
 export async function packLedger({ bytes, result }: BuiltEpoch): Promise<typeof ledgers.$inferInsert> {
   const [bodyGzip, resultGzip] = await Promise.all([gzip(bytes), gzip(writeResult(result))]);
   return { dataHash: result.dataHash, bodyGzip, rawBytes: bytes.length, resultGzip, tree: result.tree.nodes };
+}
+
+/** What one payout takes in its table, with its indexes. */
+const BYTES_PER_PAYOUT = 600;
+
+/** About how many bytes an epoch takes in the database. */
+export function sizeOf({ bodyGzip, resultGzip, tree }: Awaited<ReturnType<typeof packLedger>>, recipients: number): number {
+  return bodyGzip.length + resultGzip.length + tree.length + recipients * BYTES_PER_PAYOUT;
 }
 
 /** Stores a ledger with everything that is needed to claim from it. */

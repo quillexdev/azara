@@ -1,6 +1,6 @@
 // Computes the payouts when a period ends, and proposes them. See docs/06 section 5.
 import { BlockFinder } from "@azara/chain/blocks";
-import { chainVariables, listMaxPools, privateKey, readChainConfig, urlList, weiAmount } from "@azara/chain/config";
+import { chainVariables, listMaxPools, privateKey, publicUrl, readChainConfig, urlList, weiAmount } from "@azara/chain/config";
 import { Outbox } from "@azara/chain/tx";
 import { createOutboxStore } from "@azara/db";
 import { factoryAbi } from "@azara/protocol/abi";
@@ -9,7 +9,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { z } from "zod";
 import { createRound } from "./round.ts";
 import { createSpace } from "./space.ts";
-import { refuseLate } from "./submit.ts";
+import { refuse } from "./submit.ts";
 import type { Publisher } from "./submit.ts";
 
 const MINUTE = 60_000;
@@ -21,7 +21,7 @@ await startService({
     RPC_URLS_A: urlList,
     PUBLISHER_PRIVATE_KEY: privateKey,
     MAX_TX_FEE_WEI: weiAmount,
-    PUBLIC_API_URL: z.url().transform((url) => url.replace(/\/+$/, "")),
+    PUBLIC_API_URL: publicUrl,
     /** What the database may use of its volume, in gigabytes. */
     DATABASE_MAX_GB: z.coerce.number().positive().default(3.5),
   },
@@ -41,7 +41,7 @@ await startService({
       client,
       account,
       maxFee: env.MAX_TX_FEE_WEI,
-      refuse: (tx) => refuseLate({ client, config }, tx),
+      refuse: (tx) => refuse({ db, client, config }, tx),
       onEvent: noteTransactions({ log, alert }),
     });
     const named = await client.readContract({ abi: factoryAbi, address: config.factory, functionName: "publisher" });

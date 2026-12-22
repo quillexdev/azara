@@ -4,7 +4,7 @@ import type { Address, Hex, Policy } from "@azara/protocol";
 import type { EpochStatus } from "@azara/protocol/abi";
 import { describe, expect, it } from "vitest";
 import { plan } from "./plan.ts";
-import type { Job, PlanInput } from "./plan.ts";
+import type { Cancellation, Job, PlanInput } from "./plan.ts";
 
 const DAY = 86_400n;
 const START = 1_800_000_000n;
@@ -19,7 +19,7 @@ const policy: Policy = {
 function epoch(status: EpochStatus, id = 7n): EpochOnChain {
   return {
     id, status, root: hash("01"), dataHash: hash("02"), policyHash: hashPolicy(policy), total: 10n,
-    periodStart: START, periodEnd: START + DAY, proposedAt: START + DAY + 60n,
+    periodStart: START, periodEnd: START + DAY, proposedAt: START + DAY + 60n, claimableAt: 0n,
   };
 }
 
@@ -29,20 +29,24 @@ function input(change: Partial<Omit<PlanInput, "state">> & { state?: Partial<Dis
     job: null, cancellation: null, policy, chainId: 46_630, safeTime: START + DAY + 10n, maxPool: 5_000n,
     ...rest,
     state: {
-      address: address("d1"), asset: ZERO_ADDRESS, publisher: address("b1"), attester: address("a1"), staleAfter: 1_800n,
+      address: address("d1"), asset: ZERO_ADDRESS, publisher: address("b1"), attester: address("a1"), reviewPeriod: 43_200n, staleAfter: 1_800n,
       available: 1_000n, nextPeriodStart: START, policyHash: hashPolicy(policy), pendingPolicy: null, last: null, ...state,
     },
   };
 }
 
 const job = (change: Partial<Job>): Job => ({ state: "building", epochId: null, periodEnd: null, lastErrorCode: null, ...change });
+const holders: Policy = {
+  version: "azara-policy-1", chainId: "46630", asset: ZERO_ADDRESS, mode: "holders-twab", token: address("70"), exclude: [],
+  periodSeconds: String(DAY), minPool: "100", minAmount: "0",
+};
 
 describe("plan", () => {
   it("builds the first epoch once the period has ended for good", () => {
     expect(plan(input({ safeTime: START + DAY - 1n }))).toEqual({ action: "wait" });
     expect(plan(input({ safeTime: START - 5n }))).toEqual({ action: "wait" });
     expect(plan(input({ safeTime: START + DAY }))).toEqual({
-      action: "build", over: 1n,
+      action: "build", over: 1n, onlyIfTooMany: false,
       order: {
         distributor: address("d1"), epochId: 1n, policy, policyHash: hashPolicy(policy), periodStart: START, periodEnd: START + DAY, pool: 1_000n,
       },
@@ -76,6 +80,18 @@ describe("plan", () => {
     });
   });
 
+  it("does not wait for the minimum when holders are paid and the periods may not fit into one epoch", () => {
+    const poor = { available: 99n };
+    const after = (days: bigint, change = {}) => plan(input({ state: poor, policy: holders, safeTime: START + days * DAY, ...change }));
+    expect(after(1n)).toEqual({ action: "roll over", periodEnd: START + DAY });
+    expect(after(2n)).toMatchObject({ action: "build", over: 2n, onlyIfTooMany: true, order: { pool: 99n, periodEnd: START + 2n * DAY } });
+    expect(after(2n, { state: { available: 100n } })).toMatchObject({ action: "build", over: 2n, onlyIfTooMany: false });
+    expect(after(2n, { state: { available: 0n } })).toMatchObject({ action: "roll over" });
+    expect(after(2n, { policy })).toMatchObject({ action: "roll over" }); // a fixed split always fits
+    // It is asked once per period.
+    expect(after(2n, { job: job({ state: "rolled_over", periodEnd: START + 2n * DAY }) })).toEqual({ action: "wait" });
+  });
+
   it("never pays an asset without a limit or an empty pool", () => {
     expect(plan(input({ maxPool: 0n }))).toMatchObject({ action: "roll over" });
     expect(plan(input({ state: { available: 0n }, policy: { ...policy, minPool: "0" } }))).toMatchObject({ action: "roll over" });
@@ -101,43 +117,54 @@ describe("plan", () => {
 
   describe("after a cancelled epoch", () => {
     const cancelled = { last: epoch("Cancelled") };
+    const cancelledBy = (by: Cancellation["by"], change: Partial<Cancellation> = {}): Cancellation => ({ by, about: "other", forMoney: 0, rejections: 0, ...change });
 
     it("waits until the indexer knows who did it", () => {
       expect(plan(input({ state: cancelled, job: job({ state: "proposed", epochId: 7 }) }))).toEqual({ action: "wait" });
     });
 
     it.each(["publisher", "anyone"] as const)("proposes again when it was stale and cancelled by %s", (by) => {
-      expect(plan(input({ state: cancelled, cancellation: { by, rejections: 0 } }))).toMatchObject({
+      expect(plan(input({ state: cancelled, cancellation: cancelledBy(by) }))).toMatchObject({
         action: "build", order: { epochId: 8n, periodStart: START },
       });
     });
 
     it("holds when the issuer did it, until they sign another try", () => {
-      const byIssuer = { state: cancelled, cancellation: { by: "issuer", rejections: 0 } } as const;
+      const byIssuer = { state: cancelled, cancellation: cancelledBy("issuer") };
       expect(plan(input({ ...byIssuer, job: job({ state: "proposed", epochId: 7 }) }))).toMatchObject({ code: "CANCELLED_BY_ISSUER" });
       expect(plan(input({ ...byIssuer, job: job({ state: "held", epochId: 7, lastErrorCode: "CANCELLED_BY_ISSUER" }) }))).toMatchObject({ code: "CANCELLED_BY_ISSUER" });
       expect(plan(input({ ...byIssuer, job: job({ epochId: 7 }) }))).toMatchObject({ action: "build", order: { epochId: 8n } });
     });
 
     it("does not take an earlier permission for this one", () => {
-      const again = { state: { last: epoch("Cancelled", 8n) }, cancellation: { by: "issuer", rejections: 0 } } as const;
+      const again = { state: { last: epoch("Cancelled", 8n) }, cancellation: cancelledBy("issuer") };
       expect(plan(input({ ...again, job: job({ epochId: 7 }) }))).toMatchObject({ code: "CANCELLED_BY_ISSUER" });
     });
 
     it("keeps the permission when something else gets in the way", () => {
-      const byIssuer = { state: cancelled, cancellation: { by: "issuer", rejections: 0 } } as const;
+      const byIssuer = { state: cancelled, cancellation: cancelledBy("issuer") };
       for (const waiting of [job({ state: "held", epochId: 7, lastErrorCode: "POLICY_UNKNOWN" }), job({ state: "rolled_over", epochId: 7, periodEnd: START })]) {
         expect(plan(input({ ...byIssuer, job: waiting }))).toMatchObject({ action: "build" });
       }
     });
 
-    it("reads everything again after one rejection, and holds after the second", () => {
-      const rejected = (rejections: number) => ({ state: cancelled, cancellation: { by: "attester", rejections } }) as const;
-      expect(plan(input({ ...rejected(1), job: job({ state: "proposed", epochId: 7 }) }))).toEqual({ action: "read again" });
+    it("tries again after one rejection, and holds after the second", () => {
+      const rejected = (rejections: number, about: Cancellation["about"] = "other") =>
+        ({ state: cancelled, cancellation: cancelledBy("attester", { rejections, about }) });
+      const proposed = job({ state: "proposed", epochId: 7 });
+      expect(plan(input({ ...rejected(1), job: proposed }))).toEqual({ action: "try again", readAgain: false, pauses: 0 });
+      expect(plan(input({ ...rejected(1, "transfers"), job: proposed }))).toEqual({ action: "try again", readAgain: true, pauses: 0 });
       expect(plan(input({ ...rejected(1), job: job({ epochId: 7 }) }))).toMatchObject({ action: "build", order: { epochId: 8n } });
       expect(plan(input({ ...rejected(2), job: job({ state: "proposed", epochId: 7 }) }))).toMatchObject({ code: "ATTESTER_REJECTED" });
       expect(plan(input({ ...rejected(2), job: job({ state: "held", epochId: 7, lastErrorCode: "ATTESTER_REJECTED" }) }))).toMatchObject({ code: "ATTESTER_REJECTED" });
       expect(plan(input({ ...rejected(2), job: job({ epochId: 7 }) }))).toMatchObject({ action: "build" });
+    });
+
+    it("tries again as often as somebody forces ether into the distributor, a little later each time", () => {
+      const forced = (forMoney: number, rejections = 0) =>
+        plan(input({ state: cancelled, cancellation: cancelledBy("attester", { about: "money", forMoney, rejections }), job: job({ state: "proposed", epochId: 7 }) }));
+      expect(forced(1)).toEqual({ action: "try again", readAgain: false, pauses: 0 });
+      expect(forced(9, 1)).toEqual({ action: "try again", readAgain: false, pauses: 8 });
     });
   });
 });

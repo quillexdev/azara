@@ -1,6 +1,7 @@
 // The order in which the publisher does its work. Everything it sends goes through one
 // outbox, one transaction after the other.
 import { blockTime } from "@azara/chain/blocks";
+import { Rounds } from "@azara/chain/turns";
 import { checkLag } from "@azara/shared";
 import { publishRound } from "./submit.ts";
 import type { Publisher } from "./submit.ts";
@@ -17,6 +18,7 @@ export function createRound(
 ): (signal: AbortSignal) => Promise<{ served: number } | null> {
   const { client, outbox, space, alert } = context;
   const strangers: Strangers = { later: new Map(), readAgain: new Set() };
+  const rounds = new Rounds();
   let lastSlot: bigint | null = null;
   return async (signal) => {
     const latest = await blockTime(client, "latest");
@@ -32,6 +34,6 @@ export function createRound(
     }
     // Money from a splitter has to arrive before the next epoch counts what there is.
     if (!(await outbox.pump(signal))) return null;
-    return { served: await publishRound(context, signal) };
+    return { served: await publishRound(context, rounds, signal) };
   };
 }
