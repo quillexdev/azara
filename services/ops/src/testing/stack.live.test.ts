@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { openDatabase } from "@azara/db";
+import { openDatabase, writeSetting } from "@azara/db";
 import type { Database } from "@azara/db";
 import { contractArtifacts, opsRuns, outboxTxs } from "@azara/db/schema";
 import type { Address } from "@azara/protocol";
@@ -135,6 +135,16 @@ it("starts from nothing after a reset, even when the one before was killed", asy
   expect((await run("distribute-gas")).code).toBe(0);
   const rows = await database.db.select().from(outboxTxs).where(eq(outboxTxs.status, "confirmed")).orderBy(outboxTxs.id);
   expect(rows.map(({ nonce }) => nonce)).toEqual([0, 1, 2, 3, 4, 5]);
+}, LONG);
+
+it("pays exactly what /launch asks for, however the price of gas has moved since then", async () => {
+  const [treasury] = (await run("status")).summary?.wallets as { address: Address; balance: string }[];
+  if (treasury === undefined) throw new Error("the Treasury has no address");
+  const { address, balance: before } = treasury;
+  // No estimate ever ends in such a number.
+  const asked = 1_234_567_890_123_456_789n;
+  await writeSetting(database.db, "funding", { address, requiredWei: String(asked), balanceWei: before, checkedAt: 0 });
+  expect((await run("rehearsal-fund")).summary).toEqual({ address, before, after: String(BigInt(before) + asked) });
 }, LONG);
 
 it("leaves nothing behind", async () => {
