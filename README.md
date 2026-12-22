@@ -2,43 +2,113 @@
 
 **Revenue payouts anyone can recompute.**
 
-Azara splits a project's revenue among its recipients on Robinhood Chain. Every
-payout is computed from public inputs, published as a Merkle root, and can be
-recomputed by anyone from the same ledger file.
+Azara splits a project's revenue among the holders of a token, or among a fixed
+list of addresses, on Robinhood Chain. Two separate engines compute every
+payout, and recipients can claim only after both have reached the same result.
+The inputs of each payout round are public, so anyone can repeat the
+calculation and compare it with the chain.
 
 ## Status
 
-This repository is being built in the open. [`PROGRESS.md`](PROGRESS.md) lists
-what is finished, with evidence, and what comes next.
+This repository is still being finished. [`PROGRESS.md`](PROGRESS.md) lists what
+works, with evidence, and what comes next.
 
-## Design
+## How it works
 
-1. An issuer creates a distributor contract, funds it, and commits to a public
-   policy by its hash.
-2. When a period ends, the **publisher** computes every share from time-weighted
-   balances and proposes a Merkle root.
-3. A separate **attester** rebuilds the inputs from its own RPC, recomputes them
-   with a second engine, and confirms only an identical result.
-4. The issuer has a review period to cancel. Then recipients claim.
-5. Anyone can download the ledger and recompute the root.
+1. **Revenue arrives.** An issuer creates a distributor contract with public
+   rules. Any wallet or contract can fund it.
+2. **The period closes.** Each holder's share is based on their average balance
+   across the whole period, so buying just before the count doesn't help.
+3. **Two engines compute it.** The publisher proposes a Merkle root. The attester
+   rebuilds the inputs from its own data source, computes them with a second
+   engine, and confirms only the same result.
+4. **The issuer reviews.** It has a fixed time to stop a wrong payout. It can't
+   change who gets paid in that round.
+5. **Recipients claim.** They can claim several payouts in one transaction, or
+   let someone else pay the gas.
 
-No Azara key can withdraw the payout asset, pause claims or upgrade a contract.
+No key can withdraw the payout asset, pause claims or upgrade a contract. A wrong
+payout opens only if both operators sign it and the issuer misses it during
+review. That takes two stolen keys, or the same mistake in both engines. Azara
+runs both operators for new distributors, and an issuer can replace them after a
+delay. [`docs/13-SECURITY.md`](docs/13-SECURITY.md) lists the threats that were
+considered and the risk that remains for each one.
+
+## Verify a payout
+
+You need Git and Node.js 22.18 or newer.
+
+```sh
+git clone https://github.com/quillexdev/azara
+cd azara
+npx --yes pnpm@12.30.1 install --filter "@azara/cli..."
+```
+
+`verify` reads the root of a payout round from the chain, through an RPC endpoint
+of your choice. Then it downloads the ledger, which is the file with all inputs,
+computes everything again and compares:
+
+```sh
+node packages/cli/src/main.ts verify --distributor <address> --epoch <number> --rpc <url>
+```
+
+The last line says `Match.` or `No match.`, and the exit code is 0 or 1. If the
+check couldn't be made, the exit code is 2.
+
+Two more commands work without the chain. `result` prints every payout of a
+ledger, and `proof` prints what a recipient needs to claim without the website.
+This runs them on a test case of this repository:
+
+```sh
+node packages/cli/src/main.ts result --ledger engine/vectors/V2.ledger
+node packages/cli/src/main.ts proof --ledger engine/vectors/V2.ledger \
+  --account 0x1111111111111111111111111111111111111111
+```
+
+The guides explain the details:
+[recompute from the command line](apps/web/content/docs/recompute-from-the-command-line.mdx),
+[how shares are calculated](apps/web/content/docs/how-shares-are-calculated.mdx) and
+[claim without the website](apps/web/content/docs/claim-without-this-website.mdx).
 
 ## Repository
 
 | Path | Contents |
 |---|---|
-| `contracts/` | Solidity contracts and their tests |
-| `packages/` | Protocol, chain access, database and command line |
+| `contracts/` | The factory, the distributor and the splitter in Solidity, with their tests |
+| `packages/protocol/` | The distribution protocol and the first engine, in TypeScript |
+| `packages/chain/` | Reading the chain and sending transactions |
+| `packages/db/` | Database schema and queries |
+| `packages/cli/` | The command line tool |
+| `engine/` | The second engine, in Rust, and the test cases that both engines have to solve |
 | `services/` | API, indexer, publisher, attester and operations |
-| `engine/` | The second engine and the canonical test vectors |
-| `apps/web/` | The web app |
+| `apps/web/` | The website, with its guides in `content/` |
 | `docs/` | The specification, in Indonesian. Start with [`docs/00-OVERVIEW.md`](docs/00-OVERVIEW.md) |
+| `reports/` | What was measured at each step of the build |
+
+## Run the checks
+
+You need Node.js 22.18 or newer, pnpm 12.30.1, [Foundry](https://getfoundry.sh)
+and [Rust](https://rustup.rs).
+
+```sh
+pnpm install
+pnpm run typecheck
+pnpm run lint
+pnpm exec vitest run --project unit
+(cd contracts && forge test)
+(cd engine/rust && cargo test --release --locked)
+```
+
+The live tests start a Postgres server and a private chain of their own. They run
+on Debian or Ubuntu with the `postgresql` package installed:
+
+```sh
+pnpm exec vitest run --project live
+```
 
 ## Security
 
-See [`SECURITY.md`](SECURITY.md) to report a vulnerability, and
-[`docs/13-SECURITY.md`](docs/13-SECURITY.md) for the threat model.
+Please report vulnerabilities privately. [`SECURITY.md`](SECURITY.md) says how.
 
 ## License
 
