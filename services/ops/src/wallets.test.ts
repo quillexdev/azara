@@ -9,6 +9,9 @@ import { decrypt, encrypt } from "./backup.ts";
 import { addressesOf, createWallets } from "./wallets.ts";
 import type { Wallets } from "./wallets.ts";
 
+/** Turning a password into a key is slow on purpose, and even slower on a busy machine. */
+const timeout = 30_000;
+
 let folder: string;
 beforeAll(() => {
   folder = mkdtempSync(path.join(tmpdir(), "azara-wallets-"));
@@ -68,7 +71,7 @@ describe("the addresses", () => {
   });
 });
 
-describe("the backup", () => {
+describe("the backup", { timeout }, () => {
   it("opens with its password, and with nothing else", () => {
     const backup = encrypt("the keys", "right", "staging wallets");
     expect(backup).not.toContain("the keys");
@@ -93,7 +96,7 @@ describe("the backup", () => {
   });
 });
 
-describe("create-wallets.mjs", () => {
+describe("create-wallets.mjs", { timeout }, () => {
   it("writes a folder and a backup that opens again, and prints addresses only", () => {
     const target = path.join(folder, "files");
     const backups = path.join(folder, "backups");
@@ -136,7 +139,7 @@ describe("create-wallets.mjs", () => {
     expect(kept).toHaveLength(2);
     const old = kept.find((name) => name.endsWith(".enc")) ?? "";
     expect(decrypt(readFileSync(path.join(backups, old), "utf8"), password)).toContain(ops.DEPLOYER_PRIVATE_KEY);
-  }, 30_000);
+  });
 
   /** Stands in for Railway's tool, notes how it was called and answers from files. */
   function fakeRailway(name: string, existing: Record<string, Record<string, string | null>>, failOn = "") {
