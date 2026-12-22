@@ -6,8 +6,7 @@ import { createTestClient, createWalletClient, http, publicActions } from "viem"
 import type { Abi, PublicClient } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import type { HDAccount } from "viem/accounts";
-import { robinhoodTestnet } from "viem/chains";
-import { createReader } from "../clients.ts";
+import { chainById, createReader } from "../clients.ts";
 import { freePort } from "./ports.ts";
 
 const OUT = new URL("../../../../contracts/out/", import.meta.url);
@@ -28,11 +27,11 @@ export function artifact(contract: string, file = contract): Artifact {
 export type TestChain = Awaited<ReturnType<typeof startChain>>;
 
 /** Starts anvil. Every transaction gets its own block, and time moves only through `wait`. */
-export async function startChain(startTime = 1_767_225_600) {
+export async function startChain(startTime = 1_767_225_600, chainId = 46_630) {
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   const child = spawn("anvil", [
-    "--port", String(port), "--chain-id", "46630", "--timestamp", String(startTime), "--mnemonic", PHRASE,
+    "--port", String(port), "--chain-id", String(chainId), "--timestamp", String(startTime), "--mnemonic", PHRASE,
     "--accounts", "12", "--hardfork", "cancun", "--silent",
   ], { stdio: "ignore" });
   const failed = new Promise<never>((_, reject) => {
@@ -43,7 +42,8 @@ export async function startChain(startTime = 1_767_225_600) {
   });
   failed.catch(() => undefined); // it also "fails" when the test stops it
 
-  const client = createTestClient({ cacheTime: 0, chain: robinhoodTestnet, mode: "anvil", transport: http(url, { retryCount: 0 }) }).extend(publicActions);
+  const chain = chainById(chainId);
+  const client = createTestClient({ cacheTime: 0, chain, mode: "anvil", transport: http(url, { retryCount: 0 }) }).extend(publicActions);
   const ready = async () => {
     for (let i = 0; i < 100; i++) {
       if (await client.getChainId().then(() => true, () => false)) return;
@@ -60,8 +60,8 @@ export async function startChain(startTime = 1_767_225_600) {
     if (account === undefined) throw new Error(`there is no test account ${index}`);
     return account;
   };
-  const wallet = createWalletClient({ chain: robinhoodTestnet, transport: http(url, { retryCount: 0 }) });
-  const reader: PublicClient = createReader({ chainId: 46630, urls: [url], requestsPerSecond: 1_000 });
+  const wallet = createWalletClient({ chain, transport: http(url, { retryCount: 0 }) });
+  const reader: PublicClient = createReader({ chainId, urls: [url], requestsPerSecond: 1_000 });
 
   /** Sends a transaction, waits for it and fails when it reverted. */
   const send = async (from: number, to: Address | null, data: Hex, value = 0n) => {
