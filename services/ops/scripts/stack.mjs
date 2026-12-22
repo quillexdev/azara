@@ -28,7 +28,7 @@ try {
   if (typeof stack === "number") {
     code = stack;
   } else {
-    console.log(`running: ${stack.services.join(", ")}\nvariables for ops: ${stack.envFile}`);
+    console.log(`Azara is running. The variables for ops are in ${stack.envFile}`);
     for (const [name, value] of Object.entries(stack.env)) console.log(`${name}=${SECRET.test(name) ? "(only in the file)" : value}`);
     const [file, ...args] = positionals;
     if (file === undefined) {

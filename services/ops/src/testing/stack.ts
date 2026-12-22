@@ -4,7 +4,7 @@
 import { execFile, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -39,8 +39,6 @@ export type Stack = {
   env: Env;
   /** The same variables, for a shell. Only the owner can read the file. */
   envFile: string;
-  /** The services that exist, so the ones to name for `rehearsal-reset`. */
-  services: string[];
   /** Runs a command of `ops` and returns its exit code with everything it wrote. */
   ops: (...command: string[]) => Promise<{ code: number; output: string }>;
   stop: () => Promise<void>;
@@ -128,13 +126,12 @@ export async function startStack({ isEmpty = false, logs }: StackOptions = {}): 
   const somePort = async () => String(await freePort());
 
   try {
-    const services = SERVICES.filter((name) => existsSync(path.join(ROOT, `services/${name}/src/main.ts`)));
     const postgres = await startPostgres();
     undo.push(postgres.stop);
     const { output: commit } = await run("git", ["rev-parse", "HEAD"]);
     buildContracts();
     await Promise.all([
-      succeed("building the services", run("pnpm", [...services.map((name) => `--filter=@azara/${name}`), "run", "build"])),
+      succeed("building the services", run("pnpm", [...SERVICES.map((name) => `--filter=@azara/${name}`), "run", "build"])),
       succeed("fetching the engine", run(process.execPath, ["services/attester/fetch-engine.mjs"])),
     ]);
 
@@ -198,11 +195,11 @@ export async function startStack({ isEmpty = false, logs }: StackOptions = {}): 
       await start(program, ["--enable-source-maps", `services/${name}/dist/main.js`], variables[name], port, "/readyz");
     };
     // The rehearsal has two publishers, of which only one works at a time. See D-48.
-    await Promise.all([...services.map((name) => startService(name)), startService("publisher", "publisher-2")]);
+    await Promise.all([...SERVICES.map((name) => startService(name)), startService("publisher", "publisher-2")]);
 
     const envFile = path.join(folder, "ops.env");
     writeFileSync(envFile, Object.entries(env).map(([name, value]) => `${name}='${value}'\n`).join(""), { mode: 0o600 });
-    return { env, envFile, services, ops, stop };
+    return { env, envFile, ops, stop };
   } catch (error) {
     await stop();
     throw error;

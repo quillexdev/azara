@@ -41,7 +41,7 @@ async function run(...command: string[]) {
 
 /** Starts a reset, and sends it these signals while no service has a database. */
 async function interruptReset(...signals: NodeJS.Signals[]): Promise<number | null> {
-  const child = spawn(process.execPath, ["services/ops/src/main.ts", "rehearsal-reset", ...stack.services], {
+  const child = spawn(process.execPath, ["services/ops/src/main.ts", "rehearsal-reset"], {
     cwd: path.resolve(import.meta.dirname, "../../../.."), env: { ...process.env, ...stack.env }, stdio: ["ignore", "pipe", "inherit"],
   });
   const ended = new Promise<number | null>((resolve) => child.once("exit", resolve));
@@ -72,7 +72,7 @@ it("runs with contracts, money and every service", async () => {
   ]);
   expect(JSON.stringify(summary?.wallets)).not.toContain('"balance":"0"');
   const services = summary?.services as { service: string; state: string }[];
-  expect(services.map(({ service }) => service).sort()).toEqual([...stack.services].sort());
+  expect(services.map(({ service }) => service).sort()).toEqual(["api", "attester", "indexer", "publisher"]);
   expect(services.map(({ state }) => state)).toEqual(services.map(() => "working"));
   expect((summary?.runs as { command: string; passed: boolean }[]).map(({ command, passed }) => [command, passed])).toEqual([
     ["distribute-gas", true], ["contracts-deploy", true], ["database-setup", true],
@@ -96,6 +96,8 @@ it("knows what a launch would cost, and which commands there are", async () => {
   const unknown = await run("make-money");
   expect(unknown.code).toBe(2);
   expect(unknown.output).toContain('there is no command \\"make-money\\"');
+  expect(await run("rehearsal-reset", "indexer", "mailer")).toMatchObject({ code: 1, summary: { error: "there is no service mailer" } });
+  expect(await factory()).toBeDefined();
 }, LONG);
 
 it("gives the database back when a reset is stopped in the middle, even twice", async () => {
@@ -106,11 +108,11 @@ it("gives the database back when a reset is stopped in the middle, even twice", 
 
 it("starts from nothing after a reset, even when the one before was killed", async () => {
   expect(await interruptReset("SIGKILL")).toBeNull();
-  const reset = await run("rehearsal-reset", ...stack.services);
+  const reset = await run("rehearsal-reset");
   expect(reset.code, reset.output).toBe(0);
-  expect(reset.summary).toMatchObject({ services: stack.services });
+  expect(reset.summary).toMatchObject({ services: ["api", "indexer", "publisher", "attester"] });
   expect(await database.db.select().from(outboxTxs)).toEqual([]);
-  expect((await database.db.select().from(opsRuns)).map(({ command }) => command)).toEqual([`rehearsal-reset ${stack.services.join(" ")}`]);
+  expect((await database.db.select().from(opsRuns)).map(({ command }) => command)).toEqual(["rehearsal-reset"]);
   expect(await factory()).toBeUndefined();
   const status = await run("status");
   expect(status.summary?.wallets).toMatchObject(Array.from({ length: 3 }, () => ({ balance: "0", transactions: 0 })));
