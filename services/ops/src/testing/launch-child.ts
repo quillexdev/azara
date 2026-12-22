@@ -13,5 +13,7 @@ await startAutopilot({
   run: async (words) => (await ask("run", words.join(" "))) === true,
   readEvidence: () => ask("evidence", null),
   claimOnSite: async (_site, { account }, distributor) => (await ask("claim", { account: account.address, distributor })) as Hex,
-  recomputeOnSite: async (_site, distributor, epoch) => void (await ask("recompute", { distributor, epoch: String(epoch) })),
+  recomputeOnSite: async (_site, distributor, epoch) => {
+    await ask("recompute", { distributor, epoch: String(epoch) });
+  },
 }, { balanceMs: 200, retryMs: 200, pollMs: 200, gateMs: 1_000, driftMs: 1_000 });
