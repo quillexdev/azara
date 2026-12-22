@@ -8,6 +8,7 @@ import {
 import { SIGNATURE_HEADER, signRequest } from "@azara/shared";
 import { getAddress } from "viem";
 import { z } from "zod";
+import type { Question } from "../api.ts";
 import { must, mustEqual, present } from "../check.ts";
 import { readPayouts } from "../distributors.ts";
 import { EVERYWHERE } from "../runner.ts";
@@ -177,14 +178,13 @@ async function answerOtherSites({ api, webUrl }: ApiWorld, { evidence }: Notes):
   }
   mustEqual("the answer to HEAD /v1/config", await cors("/v1/config", "HEAD", { origin: stranger }), { status: 200, origin: "*", exposed, allowed: [] });
 
-  // A browser sends a POST with JSON only when this answer names its own website.
+  // A browser sends a POST with JSON only when this answer names the website that it is on.
   const question = { "access-control-request-method": "POST", "access-control-request-headers": "content-type" };
-  for (const origin of [webUrl, stranger]) {
-    const answer = await cors("/v1/policies", "OPTIONS", { ...question, origin });
-    mustEqual(`who may send rules, asked by ${origin}`, { status: answer.status, origin: answer.origin, allowed: answer.allowed }, {
-      status: 204, origin: webUrl, allowed: ["content-type"],
-    });
-  }
+  const ours = await cors("/v1/policies", "OPTIONS", { ...question, origin: webUrl });
+  mustEqual("what our website may send", { status: ours.status, origin: ours.origin, allowed: ours.allowed }, {
+    status: 204, origin: webUrl, allowed: ["content-type"],
+  });
+  mustEqual("who else may send something", (await cors("/v1/policies", "OPTIONS", { ...question, origin: stranger })).origin, null);
   evidence({ mayWrite: webUrl });
 }
 
@@ -238,7 +238,7 @@ async function tellTheLaunch(world: ApiWorld, { evidence }: Notes): Promise<void
 
   const sign = (secret: string, path: string, now?: number) => ({ headers: { [SIGNATURE_HEADER]: signRequest(secret, { ...LAUNCH, path }, now) } });
   const tenMinutesAgo = Math.floor(Date.now() / 1_000) - 600;
-  const refused: [string, RequestInit][] = [
+  const refused: [string, Question][] = [
     ["nobody", {}], ["somebody with another secret", sign("0".repeat(64), LAUNCH.path)], ["a signature for another path", sign(peerSecret, "/v1/launch")],
     ["an old signature", sign(peerSecret, LAUNCH.path, tenMinutesAgo)],
   ];

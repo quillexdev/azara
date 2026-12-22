@@ -5,6 +5,7 @@ import { acceptedResponse, distributorResponse, distributorsResponse, errorRespo
 import { pause } from "@azara/shared";
 import { hideDistributors } from "../../hidden.ts";
 import { postOf } from "../api.ts";
+import type { Question } from "../api.ts";
 import { must, mustEqual, present } from "../check.ts";
 import { fixedRules, holderRules } from "../distributors.ts";
 import { EVERYWHERE, TEST_NETWORKS } from "../runner.ts";
@@ -25,7 +26,7 @@ async function refuseRules(world: ApiWorld, { evidence }: Notes): Promise<void> 
   const { world: chain } = await world.own();
   const rules = fixedRules(chain, [{ account: chain.stranger.address, share: 1n }]);
   const json = { "content-type": "application/json" };
-  const refused: [what: string, init: RequestInit, status: number, code: string, reason?: string][] = [
+  const refused: [what: string, init: Question, status: number, code: string, reason?: string][] = [
     ["text that is not JSON", { method: "POST", headers: json, body: "{" }, 400, "BAD_REQUEST"],
     ["JSON that doesn't say so", { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify(rules) }, 415, "BAD_REQUEST"],
     ["more than 64 KB", { method: "POST", headers: json, body: JSON.stringify({ ...rules, note: "a".repeat(66_000) }) }, 413, "BAD_REQUEST"],
@@ -46,7 +47,7 @@ type Texts = { name: string; description: string; website: string };
 /** API9 */
 async function acceptOwners(world: ApiWorld, { evidence }: Notes): Promise<void> {
   const { api, config } = world;
-  const { world: { stranger, period }, owner, resting } = await world.own();
+  const { world: { stranger }, owner, resting } = await world.own();
   const before = await api.until(page(resting), distributorResponse, "the distributor exists", (answer) => answer);
   const now = Math.floor(Date.now() / 1_000);
   const texts: Texts = { name: "Acceptance run", description: "Shows that only the owner can name a distributor.", website: "https://example.org/" };
@@ -80,7 +81,7 @@ async function acceptOwners(world: ApiWorld, { evidence }: Notes): Promise<void>
   });
   const body = { periodStart: before.startAt, nonce: "1", deadline: now + 300, signature };
   mustEqual("the answer to an owner without a stopped epoch", await api.refusal(`${page(resting)}/retry`, postOf(body)), "RETRY_NOT_ALLOWED");
-  evidence({ distributor: resting, owner: owner.address, period });
+  evidence({ distributor: resting, owner: owner.address });
 }
 
 /** API10 */
@@ -103,10 +104,10 @@ async function hideFromDirectory(world: ApiWorld, { evidence }: Notes): Promise<
 }
 
 /** API11 */
-async function countRequests({ api: { url }, config: { appEnv }, signal }: ApiWorld, { evidence }: Notes): Promise<void> {
+async function countRequests({ api: { url }, config: { appEnv }, webUrl, signal }: ApiWorld, { evidence }: Notes): Promise<void> {
   // These don't go through the client of the suite, which would wait before it is refused.
-  const ask = async (path: string, init: RequestInit = {}) => {
-    const response = await fetch(`${url}${path}`, { ...init, signal });
+  const ask = async (path: string, question: Question = {}) => {
+    const response = await fetch(`${url}${path}`, { ...question, headers: { ...question.headers, origin: webUrl }, signal });
     const text = await response.text();
     if (response.status !== 429) return null;
     mustEqual("the code of the refusal", errorResponse.parse(JSON.parse(text)).error.code, "RATE_LIMITED");

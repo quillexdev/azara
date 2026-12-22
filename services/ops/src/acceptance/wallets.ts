@@ -41,7 +41,7 @@ export async function patiently<T>(signal: AbortSignal, read: () => Promise<T>):
 }
 
 /** The newest block. Throws when the server that answers is behind what is known already. */
-export async function newestBlock(link: Link): Promise<Block> {
+export async function newestBlock(link: Link): Promise<Block<bigint, false, "latest">> {
   const block = await link.client.getBlock();
   if (block.number < link.height) throw new Error(`the RPC is at block ${block.number}, and block ${link.height} exists`);
   link.height = block.number;

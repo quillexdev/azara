@@ -15,6 +15,7 @@ const ATTEMPTS = 4;
 const PATIENCE_SECONDS = 120;
 
 export type Api = ReturnType<typeof createApi>;
+export type Question = { method?: string; headers?: Record<string, string>; body?: string };
 
 /** An answer that is not the wanted one. */
 export class Refused extends Error {
@@ -57,7 +58,7 @@ export function createApi({ url, pollMs, signal }: { url: string; pollMs: number
   const mayWrite = createBudget(WRITES, WINDOW_MS, signal);
 
   /** Returns any answer of the API, whatever its status. A read goes out again while the API is away, and anything after a full minute. */
-  const request = async (path: string, init: RequestInit = {}): Promise<Response> => {
+  const request = async (path: string, init: Question = {}): Promise<Response> => {
     const isWrite = init.method === "POST";
     for (let attempt = 1; ; attempt++) {
       await (isWrite ? mayWrite : mayRead)();
@@ -98,7 +99,7 @@ export function createApi({ url, pollMs, signal }: { url: string; pollMs: number
     readAnswer,
     get,
     /** Asks for something that must not work, and returns the code of the error. */
-    refusal: async (path: string, init: RequestInit = {}): Promise<string> => {
+    refusal: async (path: string, init: Question = {}): Promise<string> => {
       const { status, ok, body } = await request(path, init).then(async (response) => ({
         status: response.status, ok: response.ok, body: parseJson(await response.text()),
       }));
@@ -135,7 +136,7 @@ export function createApi({ url, pollMs, signal }: { url: string; pollMs: number
   };
 }
 
-export const postOf = (body: unknown): RequestInit => ({
+export const postOf = (body: unknown): Question => ({
   body: JSON.stringify(body), headers: { "content-type": "application/json" }, method: "POST",
 });
 

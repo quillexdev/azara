@@ -1,7 +1,6 @@
 // What the scenarios of the API look at. On the test networks the suite makes it, and in
 // production it takes what is there, because nothing may change there.
 import type { Address, Hex } from "@azara/protocol";
-import { ZERO_ADDRESS } from "@azara/protocol";
 import { distributorsResponse, epochResponse, payoutsResponse } from "@azara/protocol/api";
 import type { z } from "zod";
 import { must, mustEqual, present } from "../check.ts";

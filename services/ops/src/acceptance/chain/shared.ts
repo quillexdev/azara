@@ -6,7 +6,7 @@ import { present } from "../check.ts";
 import { createDistributor, fixedRules, HOUR, publishRules } from "../distributors.ts";
 import type { NewContracts } from "../distributors.ts";
 import { NOWHERE, once } from "../runner.ts";
-import type { Notes, Scenario } from "../runner.ts";
+import type { Scenario } from "../runner.ts";
 import type { Wallet } from "../wallets.ts";
 import type { World } from "../world.ts";
 import { observeHolders } from "./holders.ts";
