@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Logo } from "@/components/ui/logo.tsx";
+import { cx } from "@/lib/classes.ts";
 import { PAGES } from "@/lib/pages.ts";
 import { NavLink } from "./nav-link.tsx";
 import { WalletButton } from "./wallet-button.tsx";
@@ -25,7 +26,7 @@ export function Header({ isClosed }: { isClosed: boolean }) {
           <Logo />
         </Link>
         <nav aria-label="Main" className="max-sm:order-last max-sm:w-full sm:flex-1">
-          <ul className="flex gap-8 max-sm:justify-between max-sm:gap-4">
+          <ul className={cx("flex gap-8", !isClosed && "max-sm:justify-between max-sm:gap-4")}>
             {(isClosed ? CLOSED : OPEN).map(({ href, label }) => (
               <li key={label}>
                 <NavLink href={href}>{label}</NavLink>

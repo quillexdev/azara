@@ -60,6 +60,13 @@ function findOverflow() {
     .map((element) => `${element.tagName.toLowerCase()}.${String(element.getAttribute("class")).slice(0, 80)}`);
 }
 
+/** Without the origin and the key that Next adds when it loads a page in advance. */
+function shortUrl(address) {
+  const url = new URL(address);
+  url.searchParams.delete("_rsc");
+  return url.href.replace(new URL(baseUrl).origin, "");
+}
+
 async function settle(page) {
   await page.waitForLoadState("networkidle", { timeout: SETTLE_MS }).catch(() => null);
   await page.waitForTimeout(DRAWING_MS);
@@ -106,12 +113,12 @@ async function shoot(browser, { path, width, theme }) {
     });
     page.on("pageerror", (error) => consoleErrors.push(String(error)));
     page.on("response", (response) => {
-      if (response.status() >= 400) failedRequests.push(`${response.status()} ${response.url()}`);
+      if (response.status() >= 400) failedRequests.push(`${response.status()} ${shortUrl(response.url())}`);
     });
     page.on("requestfailed", (request) => {
       const reason = request.failure()?.errorText ?? "failed";
       // The browser drops what it no longer needs, for example after a redirect.
-      if (reason !== "net::ERR_ABORTED") failedRequests.push(`${reason} ${request.url()}`);
+      if (reason !== "net::ERR_ABORTED") failedRequests.push(`${reason} ${shortUrl(request.url())}`);
     });
 
     const response = await page.goto(path, { waitUntil: "load" });
@@ -161,10 +168,18 @@ try {
 report.sort((a, b) => (a.view < b.view ? -1 : 1));
 await writeFile(join(values.out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
 
+/** Names a page once if all of its views have the finding, and otherwise the views. */
+function placesOf(entries) {
+  return paths.flatMap((path) => {
+    const views = entries.filter((entry) => entry.path === path).map(({ view }) => view);
+    return views.length === report.filter((entry) => entry.path === path).length ? [nameOf(path)] : views;
+  });
+}
+
 const found = new Map();
 for (const entry of report) {
-  for (const finding of new Set(findingsOf(entry))) found.set(finding, [...(found.get(finding) ?? []), entry.view]);
+  for (const finding of new Set(findingsOf(entry))) found.set(finding, [...(found.get(finding) ?? []), entry]);
 }
-for (const [finding, views] of found) console.log(`${finding}\n    ${views.length} views: ${views.join(" ")}`);
+for (const [finding, entries] of found) console.log(`${finding}\n    ${placesOf(entries).join(" ")}`);
 console.log(`${report.length} views, ${found.size} findings, pictures and report.json in ${values.out}`);
 if (found.size > 0) process.exitCode = 1;

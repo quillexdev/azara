@@ -92,7 +92,7 @@ export function BranchView({ branch, visitor = null, recompute = null }: Props) 
             {shortHex(branch.root)}
           </Label>
           {branch.bud !== null && (
-            <Label at={branch.bud} shift={-20}>
+            <Label at={tipOf(branch.bud)} shift={-6}>
               {`+${countText(branch.recipients - leaves.length)} more`}
             </Label>
           )}
@@ -156,6 +156,15 @@ function Leaf({ leaf, look, isPointed, onPoint }: { leaf: BranchLeaf; look: Look
   );
 }
 
+/** The bud stands for the payouts that have no leaf of their own. */
+const BUD_PATH = "M0 3C6 3 12-1 17 0 13 5 6 8 0 3ZM0-3C6-3 12 1 17 0 13-5 6-8 0-3Z";
+const BUD_LENGTH = 17;
+
+function tipOf({ x, y, angle }: { x: number; y: number; angle: number }): { x: number; y: number } {
+  const turn = (angle * Math.PI) / 180;
+  return { x: x + BUD_LENGTH * Math.cos(turn), y: y + BUD_LENGTH * Math.sin(turn) };
+}
+
 /** Where the line of a recompute stops when the root doesn't match: just above the base. */
 const SHORT_OF_BASE = 0.93;
 
@@ -176,7 +185,7 @@ function Wood({ branch, progress, isMatch }: { branch: Branch; progress: number 
       {bud !== null && (
         <path
           className={cx("transition-colors", fill)}
-          d="M0 3C6 3 12-1 17 0 13 5 6 8 0 3ZM0-3C6-3 12 1 17 0 13-5 6-8 0-3Z"
+          d={BUD_PATH}
           transform={`translate(${bud.x} ${bud.y}) rotate(${bud.angle})`}
         />
       )}
