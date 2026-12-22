@@ -204,6 +204,7 @@ const variables = {
     RPC_URLS_A: environment.rpcA,
     MIGRATOR_DATABASE_URL: databaseUrl("azara_migrator", "MIGRATOR_DB_PASSWORD"),
     ...kept("api", "INTERNAL_HMAC_SECRET", peerSecret),
+    ...kept("api", "SITE_SERVER_KEY"),
   },
   indexer: { ...app, RPC_URLS_A: environment.rpcA },
   publisher: { ...app, ...site, ...signer, RPC_URLS_A: environment.rpcA },
@@ -254,7 +255,9 @@ const web = {
   NEXT_PUBLIC_REPO_URL: REPOSITORY,
 };
 const entries = Object.entries(web).filter(([, value]) => value !== "").map(([key, value]) => ({ key, value, type: "plain", target: ["production"] }));
-entries.push({ key: "SITE_PREVIEW_SECRET", value: readSecret("ops", "SITE_PREVIEW_SECRET", name), type: "sensitive", target: ["production"] });
+for (const [service, key] of [["ops", "SITE_PREVIEW_SECRET"], ["api", "SITE_SERVER_KEY"]]) {
+  entries.push({ key, value: readSecret(service, key, name), type: "sensitive", target: ["production"] });
+}
 const endpoint = `/v10/projects/${environment.web.project}/env?upsert=true`;
 for (const entry of entries) {
   // The tool sends a list in a form that Vercel doesn't understand, so they go one by one.

@@ -18,7 +18,7 @@ function start(change: Partial<ApiContext> = {}) {
       explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 5, maxTransfers: 500_000, maxRecipients: 100_000,
       assets: [{ address: ZERO_ADDRESS, symbol: "ETH", name: "Ether", decimals: 18, maxPool: 10n ** 18n }],
     },
-    db, client, strangers: client, explorer: null, log: log as unknown as Logger, commit: COMMIT, webOrigin: WEB_ORIGIN, hidden: [], peerSecret: null,
+    db, client, strangers: client, explorer: null, log: log as unknown as Logger, commit: COMMIT, webOrigin: WEB_ORIGIN, hidden: [], peerSecret: null, siteKey: null,
     ...change,
   });
   return { app, log };
@@ -177,6 +177,19 @@ describe("the rate limit", () => {
     expect(Number(refused.headers.get("Retry-After"))).toBeLessThanOrEqual(60);
     expect(await readError(refused)).toMatchObject({ status: 429, code: "RATE_LIMITED" });
     expect((await app.request("/v1/nothing", from("203.0.113.8"))).status).toBe(404);
+  });
+
+  it("lets the server of the website read more often, and nobody who guesses its key", async () => {
+    const key = "k".repeat(64);
+    const { app } = start({ siteKey: key });
+    const site = (value: string, method = "GET") => ({ method, headers: { "X-Real-IP": "203.0.113.7", "X-Azara-Site": value } });
+    expect(new Set(await many(3_000, () => app.request("/v1/nothing", site(key))))).toEqual(new Set([404]));
+    expect((await app.request("/v1/nothing", site(key))).status).toBe(429);
+    // What it has used up is not taken from a visitor who shares its address.
+    expect(await many(121, (i) => app.request("/v1/nothing", site(["", "k", `${key}k`, "x".repeat(64)][i % 4] ?? "")))).toEqual([...Array<number>(120).fill(404), 429]);
+    expect(await many(11, () => app.request("/v1/nothing", site(key, "POST")))).toEqual([...Array<number>(10).fill(404), 429]);
+    const { app: withoutKey } = start();
+    expect((await many(121, () => withoutKey.request("/v1/nothing", site("")))).at(-1)).toBe(429);
   });
 
   it("does not believe an address that the client made up", async () => {

@@ -111,10 +111,10 @@ Karena itu `FACTORY_ADDRESS` dan `NEXT_PUBLIC_FACTORY_ADDRESS` sudah benar sejak
 | `api`, `indexer`, `publisher`, `ops` | `RPC_URLS_A` |
 | `publisher` | `PUBLISHER_PRIVATE_KEY`, `MAX_TX_FEE_WEI`, `DATABASE_MAX_GB` (bawaan 3,5) |
 | `attester` | `ATTESTER_PRIVATE_KEY`, `RPC_URLS_B`, `ATTESTER_RPC_INDEPENDENT`, `ENGINE_URL`, `ENGINE_SHA256`, `MAX_TX_FEE_WEI` |
-| `api` | `HIDDEN_DISTRIBUTORS` |
+| `api` | `HIDDEN_DISTRIBUTORS`, `SITE_SERVER_KEY` |
 | `ops` | `DEPLOYER_PRIVATE_KEY`, `TEST_MNEMONIC` (bukan production), `CANARY_MNEMONIC` (production), `OPS_COMMAND`, `WEB_URL`, `PEER_API_URL` (staging ↔ production), `SITE_PREVIEW_SECRET`, `DATABASE_ADMIN_URL`, `APP_DB_PASSWORD`, `ATTESTER_DB_PASSWORD`, `MIGRATOR_DB_PASSWORD`, `PUBLISHER_ADDRESS`, `ATTESTER_ADDRESS`, `CHAIN_ADMIN_SECRET` (rehearsal), `MAX_TX_FEE_WEI` (bawaan 0,05 ETH) |
 
-**Vercel:** `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_RPC_URL`, `NEXT_PUBLIC_EXPLORER_URL`, `NEXT_PUBLIC_FACTORY_ADDRESS`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_REPO_URL`, `NEXT_PUBLIC_WC_PROJECT_ID` (opsional). Khusus server: `SITE_PREVIEW_SECRET`, untuk memeriksa cookie yang membuka situs tertutup bagi suite canary.
+**Vercel:** `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_RPC_URL`, `NEXT_PUBLIC_EXPLORER_URL`, `NEXT_PUBLIC_FACTORY_ADDRESS`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_REPO_URL`, `NEXT_PUBLIC_WC_PROJECT_ID` (opsional). Khusus server: `SITE_PREVIEW_SECRET`, untuk memeriksa cookie yang membuka situs tertutup bagi suite canary, dan `SITE_SERVER_KEY`, sama dengan milik `api`, supaya halaman yang dirender di server tidak dihitung sebagai permintaan satu pengunjung.
 
 Web memakai alamat factory dari variabel build, lalu membandingkannya dengan `/v1/config`. Bila berbeda, semua transaksi dimatikan dan tampil: `This site's settings don't match its server. Don't send any funds.`
 

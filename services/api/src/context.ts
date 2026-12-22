@@ -27,6 +27,8 @@ export type ApiContext = {
   hidden: readonly Address[];
   /** Proves a request of the other environment. Null when this environment has none. */
   peerSecret: string | null;
+  /** Marks a request of the website's server, which asks for many visitors. Null when there is no such server. */
+  siteKey: string | null;
 };
 
 /** `visitor` is the same for all requests of one client, see middleware/rate-limit.ts. */

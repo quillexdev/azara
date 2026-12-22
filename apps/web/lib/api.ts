@@ -44,12 +44,16 @@ export function createApi(baseUrl: string) {
   async function call<T>(schema: z.ZodType<T>, path: string, options: Call = {}): Promise<T> {
     const { signal, revalidate, body, timeoutMs = TIMEOUT_MS } = options;
     const timeout = AbortSignal.timeout(timeoutMs);
+    const isServer = typeof window === "undefined";
     const init: RequestInit = {
       signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
-      ...(revalidate === undefined || typeof window !== "undefined" ? {} : reuseFor(revalidate)),
-      ...(body === undefined
-        ? {}
-        : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      headers: {
+        ...(isServer ? asSite() : {}),
+        ...(isServer && revalidate !== undefined ? timeWindow(revalidate) : {}),
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(isServer && revalidate !== undefined ? { next: { revalidate } } : {}),
+      ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
     };
     const [response, text] = await fetch(`${root}${path}`, init)
       .then(async (answer) => [answer, await answer.text()] as const)
@@ -156,9 +160,15 @@ function withQuery(path: string, query: Record<string, string | number | undefin
  * quiet site it could be days old by then. So the time window becomes part of the key under which
  * Next keeps the answer, and nobody finds one from an earlier window.
  */
-function reuseFor(seconds: number): RequestInit {
-  const slot = Math.floor(Date.now() / 1_000 / seconds);
-  return { next: { revalidate: seconds }, headers: { "x-time-window": String(slot) } };
+const timeWindow = (seconds: number) => ({ "x-time-window": String(Math.floor(Date.now() / 1_000 / seconds)) });
+
+/**
+ * The API allows each address a number of requests, and this server asks for all visitors from the
+ * same few. The key gives it an allowance of its own. It never reaches the browser.
+ */
+function asSite(): Record<string, string> {
+  const key = process.env.SITE_SERVER_KEY ?? "";
+  return key === "" ? {} : { "x-azara-site": key };
 }
 
 function readJson(text: string): unknown {

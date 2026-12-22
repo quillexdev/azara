@@ -74,7 +74,7 @@ export async function createWorld(chain: TestChain, change: Partial<Omit<ApiCont
     ...change.config,
   };
   const context: ApiContext = {
-    db, client: chain.reader, strangers: chain.reader, explorer: null, log, commit: COMMIT, webOrigin: WEB_ORIGIN, hidden: [], peerSecret: null,
+    db, client: chain.reader, strangers: chain.reader, explorer: null, log, commit: COMMIT, webOrigin: WEB_ORIGIN, hidden: [], peerSecret: null, siteKey: null,
     ...change, config,
   };
   const index = createTestIndexer({ db, client: chain.reader, config, log });

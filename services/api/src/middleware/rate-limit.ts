@@ -1,4 +1,5 @@
 // Counts the requests of every client in memory. With two replicas each one counts for itself.
+import { createHash, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import type { Context, MiddlewareHandler } from "hono";
 import type { AppEnv } from "../context.ts";
@@ -7,19 +8,29 @@ import { RateLimited } from "../errors.ts";
 const WINDOW_MS = 60_000;
 const READS = 120;
 const WRITES = 10;
+/** The pages that the website renders come from the few addresses of its hosting, whoever reads them. */
+const READS_OF_SITE = 3_000;
 /** Keeps the memory small when requests come from everywhere at once. The oldest are forgotten first. */
 const MOST_CLIENTS = 100_000;
 
-export function limitRate(): MiddlewareHandler<AppEnv> {
+export function limitRate(siteKey: string | null): MiddlewareHandler<AppEnv> {
   const read = createLimiter(READS);
   const write = createLimiter(WRITES);
+  const readOfSite = createLimiter(READS_OF_SITE);
   return async (c, next) => {
     const client = clientOf(c);
     c.set("visitor", client);
-    const wait = (c.req.method === "POST" ? write : read)(client);
+    const isSite = siteKey !== null && isSame(c.req.header("X-Azara-Site") ?? "", siteKey);
+    const wait = (c.req.method === "POST" ? write : isSite ? readOfSite : read)(client);
     if (wait > 0) throw new RateLimited(wait);
     await next();
   };
+}
+
+/** Takes the same time wherever the two differ. The hashes have the same length, as the comparison needs. */
+function isSame(given: string, expected: string): boolean {
+  const hash = (text: string) => createHash("sha256").update(text).digest();
+  return timingSafeEqual(hash(given), hash(expected));
 }
 
 /** Lets a client pass `limit` times a minute. Returns 0, or how many seconds it has to wait. */

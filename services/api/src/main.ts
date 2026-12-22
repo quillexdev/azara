@@ -33,6 +33,8 @@ await startService({
       .pipe(z.array(lowercaseAddress)),
     /** Staging and production share it. Rehearsal has none. */
     INTERNAL_HMAC_SECRET: z.string().default(""),
+    /** The server of the website has it too. Without it, everybody who reads the website counts as one client. */
+    SITE_SERVER_KEY: z.string().default(""),
   },
   singleton: false,
   prepare: async (env, tools) => {
@@ -51,6 +53,7 @@ await startService({
       webOrigin: env.WEB_ORIGIN,
       hidden: env.HIDDEN_DISTRIBUTORS,
       peerSecret: env.INTERNAL_HMAC_SECRET || null,
+      siteKey: env.SITE_SERVER_KEY || null,
     }));
     if (!signal.aborted) await once(signal, "abort");
     await server.close();

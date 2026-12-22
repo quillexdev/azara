@@ -27,7 +27,7 @@ import { addStatus } from "./routes/status.ts";
 import { addTokens } from "./routes/tokens.ts";
 
 export function createApp(context: ApiContext): App {
-  const { log, webOrigin } = context;
+  const { log, webOrigin, siteKey } = context;
   const app: App = new OpenAPIHono<AppEnv>({
     defaultHook: (result) => {
       if (!result.success) throw new AzaraError("BAD_REQUEST", listProblems(result.error));
@@ -41,7 +41,7 @@ export function createApp(context: ApiContext): App {
   app.use(logRequests(log));
   app.use(securityHeaders);
   app.use(crossOrigin(webOrigin));
-  app.use(limitRate());
+  app.use(limitRate(siteKey));
   app.use(bodyLimit({
     maxSize: MAX_BODY_KB * 1_024,
     onError: () => {

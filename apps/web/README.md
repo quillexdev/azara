@@ -192,7 +192,8 @@ calls `drawOgImage()` of `lib/og.tsx`, which explains how.
 ## Settings
 
 `lib/config.ts` checks the `NEXT_PUBLIC_…` variables of `docs/11` section 7 during the build, and names each one that is
-wrong. `SITE_PREVIEW_SECRET` is the only secret, and only the server reads it.
+wrong. There are two secrets, and only the server reads them: `SITE_PREVIEW_SECRET`, see below, and `SITE_SERVER_KEY`,
+which the API has as well. With it, the pages rendered here don't count as the requests of one visitor.
 
 `proxy.ts` runs before every page. It sets the security headers, asks search engines to stay away from rehearsal and
 staging, and keeps the production site closed until `GET /v1/config` says `siteOpen`. Until then only the opening page,

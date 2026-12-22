@@ -27,6 +27,7 @@ async function errorOf(call: Promise<unknown>): Promise<ApiError> {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -61,6 +62,18 @@ describe("a call", () => {
     const [first, second, third] = fetch.mock.calls.map(([, init]) => init.headers);
     expect(second).toEqual(first);
     expect(third).not.toEqual(first);
+  });
+
+  test("shows the key of the site only from the server", async () => {
+    const fetch = answer(() => json(page));
+    await api.epochs(ACCOUNT);
+    vi.stubEnv("SITE_SERVER_KEY", "a key");
+    await api.epochs(ACCOUNT);
+    await api.epochs(ACCOUNT, {}, { revalidate: 10 });
+    vi.stubGlobal("window", {});
+    await api.epochs(ACCOUNT, {}, { revalidate: 10 });
+    const headers = fetch.mock.calls.map(([, init]) => new Headers(init.headers).get("x-azara-site"));
+    expect(headers).toEqual([null, "a key", "a key", null]);
   });
 
   test("sends requests that change something as JSON", async () => {
