@@ -75,7 +75,7 @@ async function load() {
 
 export default async function Gallery() {
   const { items, rose, fern, sage, epochs, branches, claimable, claimed } = await load();
-  const [roseEpoch] = epochs;
+  const [roseEpoch, , fernEpoch] = epochs;
   const [full, review, medium, small, single] = branches;
   if (full === undefined || review === undefined || medium === undefined || small === undefined || single === undefined) return null;
   const { H2, H3, P, Ul, A, Table, Thead, Tr, Th, Td, Code } = {
@@ -138,7 +138,7 @@ export default async function Gallery() {
           <BranchView branch={medium} visitor={VISITOR} />
           <BranchView branch={small} />
           <BranchView branch={single} />
-          <RecomputeDemo branch={medium} />
+          <RecomputeDemo branch={medium} dataHash={fernEpoch.dataHash} />
         </div>
       </Show>
 

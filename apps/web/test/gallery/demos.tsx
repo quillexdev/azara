@@ -1,16 +1,20 @@
 // Only for checks on the workbench, see page.tsx: the components that need a state of their own.
 "use client";
 
+import type { Hex } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
 import type { AccountPayoutsResponse } from "@azara/protocol/api";
 import { useState } from "react";
 import { BranchView } from "@/components/branch/branch-view.tsx";
+import { recomputeOf } from "@/components/branch/branch.ts";
 import type { Branch, Recompute } from "@/components/branch/branch.ts";
 import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Dialog } from "@/components/ui/dialog.tsx";
 import { Checkbox, Field, Input, RadioGroup, Select, Textarea } from "@/components/ui/field.tsx";
 import { StepWizard } from "@/components/ui/step-wizard.tsx";
+import { api } from "@/lib/api.ts";
+import { recompute } from "@/lib/recompute.ts";
 import { showToast } from "@/lib/toasts.ts";
 import { useSite } from "@/lib/use-site.ts";
 import { useTransaction } from "@/lib/use-transaction.ts";
@@ -138,25 +142,25 @@ export function ClaimDemo({ account, payout, label }: { account: `0x${string}`; 
   );
 }
 
-const STEP_MS = 120;
-
 /** Plays the steps that a computation in the browser reports. */
-export function RecomputeDemo({ branch }: { branch: Branch }) {
-  const [recompute, setRecompute] = useState<Recompute | null>(null);
-  const play = (isMatch: boolean) => {
-    const steps: Recompute[] = [
-      ...Array.from({ length: 11 }, (_, index) => ({ leaves: index / 10, tree: 0, isMatch: null })),
-      { leaves: 1, tree: 0.5, isMatch: null },
-      { leaves: 1, tree: 1, isMatch },
-    ];
-    for (const [index, step] of steps.entries()) setTimeout(setRecompute, index * STEP_MS, step);
+/** The real thing: the ledger of the epoch, computed again in a worker. */
+export function RecomputeDemo({ branch, dataHash }: { branch: Branch; dataHash: Hex }) {
+  const [shown, setShown] = useState<Recompute | null>(null);
+  const run = async (root: Hex) => {
+    setShown(null);
+    const result = await recompute(await api.ledger(dataHash), {
+      onProgress: (progress) => {
+        setShown(recomputeOf(progress));
+      },
+    });
+    setShown({ leaves: 1, tree: 1, isMatch: result.root === root });
   };
   return (
     <div className="grid gap-4">
-      <BranchView branch={branch} recompute={recompute} />
+      <BranchView branch={branch} recompute={shown} />
       <div className="flex gap-3">
-        <Button onClick={() => { play(true); }} variant="secondary">Recompute</Button>
-        <Button onClick={() => { play(false); }} variant="secondary">Recompute with a wrong root</Button>
+        <Button onClick={() => void run(branch.root)} variant="secondary">Recompute</Button>
+        <Button onClick={() => void run(dataHash)} variant="secondary">Recompute with a wrong root</Button>
       </div>
     </div>
   );

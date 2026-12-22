@@ -150,11 +150,15 @@ const live = {
     expect(await colour()).toBe("rgb(242, 246, 243)");
     return page;
   },
-  async "follows a recompute to its result"() {
+  async "recomputes an epoch in a worker, and draws the result"() {
     const page = await open();
     const figure = page.locator("figure", { has: page.getByRole("slider") }).last();
+    const worker = page.waitForEvent("worker");
     await page.getByRole("button", { name: "Recompute", exact: true }).click();
+    await worker;
     await expect(figure.getByText("Computed in this browser")).toBeVisible();
+    // The fill of a leaf changes once the root has matched, and the outline of the stem with it.
+    await expect(figure.locator("path[pathlength]")).toHaveAttribute("stroke-width", "9");
     await page.getByRole("button", { name: "Recompute with a wrong root" }).click();
     await expect(figure.getByText("No match")).toBeVisible();
     return page;

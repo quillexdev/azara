@@ -1,0 +1,25 @@
+// Runs the engine away from the page, which keeps responding meanwhile. Pages use it through
+// lib/recompute.ts.
+import { AzaraError, computeEpoch } from "@azara/protocol";
+import type { EpochResult, Progress } from "@azara/protocol";
+import type { ErrorCode } from "@azara/protocol/errors";
+
+export type WorkerMessage = { progress: Progress } | { result: EpochResult } | { refused: ErrorCode };
+
+const post = (message: WorkerMessage) => {
+  self.postMessage(message);
+};
+
+self.onmessage = ({ data }: MessageEvent<Uint8Array>) => {
+  try {
+    const result = computeEpoch(data, (progress) => {
+      post({ progress });
+    });
+    post({ result });
+  } catch (error) {
+    // The class of an error doesn't survive the way to the page, so its code travels alone.
+    // Anything else ends up in the `onerror` of the page.
+    if (!(error instanceof AzaraError)) throw error;
+    post({ refused: error.code });
+  }
+};
