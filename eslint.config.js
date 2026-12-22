@@ -104,7 +104,7 @@ export default defineConfig(
   },
   {
     // These hand functions to a browser and run them there.
-    files: ["services/ops/scripts/shots.mjs", "apps/web/test/fixture-wallet.js", "apps/web/test/gallery/check.mjs"],
+    files: ["services/ops/scripts/shots.mjs", "apps/web/test/fixture-wallet.js", "apps/web/test/gallery/check.mjs", "apps/web/test/flows/*.mjs"],
     languageOptions: {
       globals: {
         CustomEvent: "readonly",
@@ -112,6 +112,7 @@ export default defineConfig(
         getComputedStyle: "readonly",
         localStorage: "readonly",
         performance: "readonly",
+        sessionStorage: "readonly",
         window: "readonly",
       },
     },
