@@ -1,8 +1,7 @@
 // What happens when something that Azara relies on isn't true: a root, a stored ledger, or what a
 // token says about its own balances. Nobody may be paid because of it.
 import { gunzipSync, gzipSync } from "node:zlib";
-import { safeBlock } from "@azara/chain/blocks";
-import { findWindow } from "@azara/chain/snapshot";
+import { firstBlockAtOrAfter, safeBlock } from "@azara/chain/blocks";
 import { ledgers, tokens } from "@azara/db/schema";
 import { computeEpoch, hashLedger, nextPeriod, writeLedger, writeResult } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
@@ -65,7 +64,7 @@ async function proposeWrongRoot(world: FaultWorld, notes: Notes): Promise<void> 
   const { ledger, forged, proposal } = await patiently(signal, async () => {
     const safe = await safeBlock(client, config.safeMode);
     const { start: periodStart, end: periodEnd } = present(nextPeriod({ nextStart: startAt, safeTime: safe.timestamp, period }), "no period is over");
-    const window = await findWindow(client, { start: periodStart, end: periodEnd }, safe);
+    const window = { startBlock: await firstBlockAtOrAfter(client, periodStart), endBlock: await firstBlockAtOrAfter(client, periodEnd) };
     const rules = {
       mode: "fixed-split", chainId: BigInt(config.chainId), distributor: address, epochId: 1n, policyHash: hash, periodStart, periodEnd, ...window, pool: POOL,
       minAmount: BigInt(policy.minAmount),
