@@ -290,9 +290,14 @@ export function createWorld(now) {
     epoch(thistle, { ...few, id: 3, delay: 2 * HOUR, verdict: "rechecking" }),
   ], units("1", ETH));
 
+  // Its token is still being read, its new rules pay a fixed list, and the visitor can take it over.
+  const { policy, policyHash, recipients } = makeDistributor(now, { label: "new rules", ...fixed([[VISITOR, "3"], [address("juniper a"), "2"]]) });
   add(makeDistributor(now, {
     name: "Juniper", ...holdersOf(FERN, [], { minPool: String(units("1", ETH)) }),
-    changes: { indexing: { token: FERN.address, percent: 42 }, pendingOwner: VISITOR },
+    changes: {
+      indexing: { token: FERN.address, percent: 42 }, pendingOwner: VISITOR,
+      pendingPolicy: { policyHash, effectiveAt: now + 6 * DAY, policy, recipients },
+    },
   }), [], units("0.4", ETH));
 
   // Issuers with operators of their own. The second one never published its rules, and an address of a file can be anything.
@@ -305,8 +310,11 @@ export function createWorld(now) {
     ...foxglove, ...unknown, pendingPolicy: { policyHash: hash("another unknown policy"), effectiveAt: now + 2 * DAY, ...unknown },
   }, [madeByOthers(epoch(foxglove, { ...few, id: 1, index: 8 }), { policy: null, dataUri: "javascript:alert(document.domain)" })]);
 
-  // Enough others for a second page of the directory.
-  for (let index = 1; index <= 18; index++) add(makeDistributor(now, { name: `Meadow ${index}`, periods: 9 + index, ...holdersOf(ROSE) }));
+  // Enough others for a second page of the directory. Two of them stopped paying a while ago.
+  for (let index = 1; index <= 18; index++) {
+    const meadow = makeDistributor(now, { name: `Meadow ${index}`, periods: 9 + index, ...holdersOf(ROSE) });
+    add(meadow, index > 2 ? [] : [epoch(meadow, { ...few, id: 1, index: 0, claimed: 0.9, isClosed: index === 2 })]);
+  }
 
   return { now, entries, roses };
 }

@@ -6,7 +6,8 @@
 //   node apps/web/test/fixture-api.mjs --port 4010 --scenario live
 //
 //   live      distributors, epochs and payouts in every state there is
-//   empty     the contracts exist, but nobody has created a distributor. The launch waits for mainnet funds
+//   empty     the contracts exist, but nobody has created a distributor. A service is late, and the launch
+//             waits for mainnet funds
 //   waiting   the contracts don't exist yet
 //   closed    production before its opening
 //   mismatch  like live, but the API belongs to another factory than the site, and services have trouble
@@ -145,12 +146,14 @@ function statusOfSystem(scenario, now) {
   const hasTrouble = scenario === "mismatch";
   const service = (name) => ({ name, state: isWaiting && name !== "api" ? "waiting" : "ok", lastSeen: now - 12, version: COMMIT });
   const services = ["api", "indexer", "publisher", "attester"].map(service);
-  const [api, indexer, publisher] = services;
-  // The attester has never reported.
-  const inTrouble = [api, { ...indexer, state: "delayed" }, publisher, { name: "attester", state: "down", lastSeen: 0, version: "" }];
+  if (scenario === "empty") Object.assign(services[2], { state: "delayed", lastSeen: now - 240 });
+  if (hasTrouble) {
+    Object.assign(services[1], { state: "delayed" });
+    Object.assign(services[3], { state: "down", lastSeen: 0, version: "" }); // it has never reported
+  }
   return {
-    overall: hasTrouble ? "down" : "operational", contractsReady: !isWaiting, chainId: CHAIN_ID, latestBlock: String(blockAt(now)),
-    safeBlock: String(blockAt(now - 900)), services: hasTrouble ? inTrouble : services,
+    overall: hasTrouble ? "down" : scenario === "empty" ? "delayed" : "operational", contractsReady: !isWaiting, chainId: CHAIN_ID,
+    latestBlock: String(blockAt(now)), safeBlock: String(blockAt(now - 900)), services,
     indexerLagSeconds: hasTrouble ? 640 : 4, heldEpochs: scenario === "live" ? 6 : 0, attesterRpcIndependent: !hasTrouble,
     engine: scenario === "empty" ? PROVED_ENGINE : engine,
     metrics: scenario === "live"
@@ -173,6 +176,7 @@ function stepsUntil(all, now, current, stateThere, detailThere = null) {
 
 function launchOf(scenario, now) {
   const hasPassed = scenario === "empty";
+  const isOpen = scenario === "mismatch"; // the site has been open for a while, and a newer version stumbles on the testnet
   const testnet = {
     waiting: { state: "waiting_for_funds", balanceWei: "0", soakEndsAt: null, steps: stepsUntil(TESTNET_STEPS, now, 0, "waiting") },
     mismatch: {
@@ -191,9 +195,10 @@ function launchOf(scenario, now) {
     testnet: { chainId: CHAIN_ID, address: address("treasury"), requiredWei: "50000000000000000", ...testnet },
     gate: scenario === "live" || hasPassed ? { passed: hasPassed, checkedAt: now - HOUR, items } : { passed: false, checkedAt: null, items: [] },
     mainnet: {
-      state: hasPassed ? "waiting_for_funds" : "locked", address: hasPassed ? address("mainnet treasury") : null,
-      requiredWei: hasPassed ? "12000000000000000" : null, balanceWei: hasPassed ? "5000000000000000" : null, siteUrl: null,
-      steps: hasPassed ? stepsUntil(MAINNET_STEPS, now, 1, "waiting") : stepsUntil(MAINNET_STEPS, now, 0, "pending"),
+      state: isOpen ? "done" : hasPassed ? "waiting_for_funds" : "locked", address: hasPassed ? address("mainnet treasury") : null,
+      requiredWei: hasPassed ? "12000000000000000" : null, balanceWei: hasPassed ? "5000000000000000" : null,
+      siteUrl: isOpen ? "https://azara.example" : null,
+      steps: isOpen ? stepsUntil(MAINNET_STEPS, now, MAINNET_STEPS.length) : stepsUntil(MAINNET_STEPS, now, hasPassed ? 1 : 0, hasPassed ? "waiting" : "pending"),
     },
   };
 }
