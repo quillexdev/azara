@@ -291,10 +291,10 @@ describe("an honest epoch", () => {
     expect(await statusOf(distributor)).toBe("Review");
     expect(asked).not.toContain(closed);
 
-    await chain.send(7, distributor, "0x", ETHER);
+    await chain.send(7, distributor, "0x", ETHER / 2n); // still below the limit, with what the first epoch gives back
     await chain.wait(PERIOD);
     await services.publish();
-    await chain.send(7, distributor, "0x", ETHER / 50n); // two percent more than the pool
+    await chain.send(7, distributor, "0x", ETHER / 50n);
     await services.attest();
     expect(await statusOf(distributor, 2n)).toBe("Review");
     expect(asked).toContain(closed);
