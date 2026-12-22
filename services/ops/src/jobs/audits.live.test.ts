@@ -73,7 +73,7 @@ beforeEach(async () => {
   };
   answer = () => ({ body: epoch.ledger });
   const { db } = ops;
-  for (const table of [chainHead, distributors, epochs]) await db.delete(table);
+  for (const table of [chainHead, epochs, distributors]) await db.delete(table);
   const { number: block, timestamp } = await chain.client.getBlock();
   await db.insert(chainHead).values({ latestBlock: block, latestTime: timestamp, safeBlock: block, safeTime: timestamp });
   const [publisher, attester] = [chain.address(PUBLISHER), chain.address(ATTESTER)];

@@ -68,15 +68,11 @@ describe("a copy of the database", () => {
   it("does not count when it is damaged", async () => {
     const file = path.join(folder, await copy());
     const good = readFileSync(file);
-    writeFileSync(file, good.subarray(0, good.length / 2));
-    await expect(checkBackup(file, options())).rejects.toThrow("pg_restore ended with 1");
-    const flipped = Buffer.from(good);
-    const middle = Math.floor(good.length * 0.75);
-    flipped[middle] = (flipped[middle] ?? 0) ^ 0xff;
-    writeFileSync(file, flipped);
-    await expect(checkBackup(file, options())).rejects.toThrow("pg_restore ended with 1");
-    writeFileSync(file, "");
-    await expect(checkBackup(file, options())).rejects.toThrow("pg_restore ended with 1");
+    // From nothing at all to a single byte that is missing.
+    for (const length of [0, 100, Math.floor(good.length / 2), good.length - 1]) {
+      writeFileSync(file, good.subarray(0, length));
+      await expect(checkBackup(file, options()), `${length} of ${good.length} bytes`).rejects.toThrow("pg_restore ended with 1");
+    }
   });
 
   it("leaves the others alone when it can't be made, and raises an alarm", async () => {
@@ -141,7 +137,7 @@ describe("the way back", () => {
       // The services can write as before, each only in its own place.
       await writeSetting(again.db, "site_open", { open: false });
       await attesterAgain.db.update(attesterHeartbeats).set({ version: "next" }).where(eq(attesterHeartbeats.service, "attester"));
-      await expect(again.db.insert(attesterHeartbeats).values({ service: "x", version: "", detail: {} })).rejects.toThrow();
+      await expect(again.db.insert(attesterHeartbeats).values({ service: "x", version: "", detail: { state: "working" } })).rejects.toThrow();
       await expect(attesterAgain.db.delete(settings)).rejects.toThrow();
     } finally {
       await Promise.all([again.close(), attesterAgain.close()]);

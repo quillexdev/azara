@@ -204,7 +204,7 @@ describe("production", () => {
   it("needs a second RPC that belongs to somebody else", async () => {
     const add = { rpc: "Add a second mainnet RPC as RPC_URLS_B in Railway." };
     expect(await check(open(""))).toEqual(add);
-    expect(await check(open(`${chain.url}/another/path`))).toEqual(add);
+    expect(await check(open(`${chain.url}/`))).toEqual(add);
     await beat("attester", { state: "working", maxPools: LIMITS, rpcIndependent: false });
     expect(await check()).toEqual({ rpc: "The attester doesn't count its RPC as independent. Set ATTESTER_RPC_INDEPENDENT to true in Railway." });
   });

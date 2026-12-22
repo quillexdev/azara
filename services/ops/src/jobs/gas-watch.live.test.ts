@@ -1,0 +1,92 @@
+// Who gets gas from the Treasury, and when nobody does.
+import { startChain } from "@azara/chain/testing/anvil";
+import type { TestChain } from "@azara/chain/testing/anvil";
+import { launchSteps } from "@azara/db/schema";
+import { createTestDatabase } from "@azara/db/testing";
+import type { TestDatabase } from "@azara/db/testing";
+import type { Address } from "@azara/protocol";
+import type { LaunchStepId } from "@azara/protocol/launch";
+import { afterAll, beforeAll, beforeEach, expect, inject, it } from "vitest";
+import { buildContracts } from "../contracts/build.ts";
+import type { ContractBuilds } from "../contracts/build.ts";
+import { deployFactory, deployTestAssets } from "../contracts/deploy.ts";
+import { operatorNeeds, readGasPrices } from "../gas.ts";
+import { openTestOps } from "../testing/environment.ts";
+import type { TestOps } from "../testing/environment.ts";
+import { ETHER } from "../testing/setup.ts";
+import { watchGas } from "./gas-watch.ts";
+
+const { signal } = new AbortController();
+
+let chain: TestChain;
+let database: TestDatabase;
+let builds: ContractBuilds;
+let ops: TestOps;
+
+beforeAll(async () => {
+  builds = buildContracts();
+  [chain, database] = await Promise.all([startChain(), createTestDatabase(inject("postgresPort"))]);
+  await chain.client.mine({ blocks: 60 }); // the fee of a new chain falls for a while, and the needs with it
+});
+afterAll(async () => {
+  chain.stop();
+  await database.drop();
+});
+beforeEach(async () => {
+  await database.app.db.delete(launchSteps);
+  ops = openTestOps({ appEnv: "rehearsal", client: chain.reader, database: database.app, builds });
+  await chain.client.setBalance({ address: ops.treasury, value: 100n * ETHER });
+  await ops.withTreasury(signal, async (context) => {
+    await deployFactory(context);
+    await deployTestAssets(context);
+  });
+});
+
+const balanceOf = (address: Address) => chain.client.getBalance({ address });
+const setStep = (id: LaunchStepId, state: "running" | "done" | "needs_agent") =>
+  ops.db.insert(launchSteps).values({ id, state }).onConflictDoUpdate({ target: launchSteps.id, set: { state } });
+
+it("fills up an operator that runs low, and leaves the other one alone", async () => {
+  const { publisher, attester } = ops.operators;
+  await setStep("T4", "done");
+  const needs = operatorNeeds(await readGasPrices(chain.reader));
+  await chain.client.setBalance({ address: publisher, value: 6n * needs.publisher });
+  await chain.client.setBalance({ address: attester, value: 8n * needs.attester });
+  const before = await balanceOf(attester);
+  await watchGas(ops, signal);
+  expect(await balanceOf(publisher)).toBeGreaterThan(20n * needs.publisher);
+  expect(await balanceOf(attester)).toBe(before);
+  const filled = await balanceOf(publisher);
+  await watchGas(ops, signal);
+  expect(await balanceOf(publisher)).toBe(filled);
+  expect(ops.alarms).toEqual([]);
+});
+
+it("waits until the launch has given out the first gas", async () => {
+  await watchGas(ops, signal);
+  await setStep("T4", "running");
+  await watchGas(ops, signal);
+  expect(await balanceOf(ops.operators.publisher)).toBe(0n);
+  expect(ops.alarms).toEqual([]);
+});
+
+it("sends nothing while a step needs attention, but says who is running low", async () => {
+  await setStep("T4", "done");
+  await setStep("T6", "needs_agent");
+  const before = await balanceOf(ops.treasury);
+  await watchGas(ops, signal);
+  expect(await balanceOf(ops.treasury)).toBe(before);
+  expect(ops.alarms).toEqual([{
+    code: "LOW_GAS", message: "the publisher and the attester will run out of gas, and nothing is sent while a step of the launch needs attention",
+  }]);
+});
+
+it("asks for more when the Treasury is empty, always for the same amount", async () => {
+  await setStep("T4", "done");
+  await chain.client.setBalance({ address: ops.treasury, value: 0n });
+  await watchGas(ops, signal);
+  await watchGas(ops, signal);
+  const [first, second] = ops.alarms;
+  expect(first?.message).toMatch(new RegExp(`^the publisher and the attester will run out of gas\\. Send [\\d.]+ ETH to ${ops.treasury}$`));
+  expect(second).toEqual(first);
+});
