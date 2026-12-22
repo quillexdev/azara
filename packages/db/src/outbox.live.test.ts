@@ -132,7 +132,7 @@ describe("Outbox", () => {
       ...chain.reader,
       getTransactionReceipt: ({ hash }: { hash: Hex }) =>
         isHidden ? Promise.reject(new TransactionReceiptNotFoundError({ hash })) : chain.reader.getTransactionReceipt({ hash }),
-    } as unknown as PublicClient;
+    };
     const { outbox } = open({ client: slow, receiptWaitMs: 50 });
     await outbox.enqueue({ purpose: "mint:11", to: token, data: mint(to, 6n) });
     expect(await outbox.pump()).toBe(false);
@@ -145,7 +145,7 @@ describe("Outbox", () => {
         isHidden = false;
         return count;
       },
-    } as unknown as PublicClient;
+    };
     expect(await open({ client: late, receiptWaitMs: 50 }).outbox.pump()).toBe(true);
     expect(await outbox.find("mint:11")).toMatchObject({ status: "confirmed" });
     expect(await balance(to)).toBe(6n);
