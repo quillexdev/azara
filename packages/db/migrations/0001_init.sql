@@ -201,6 +201,8 @@ create table payouts (
   primary key (distributor, epoch_id, account)
 );
 create index on payouts (account);
+-- The table of an epoch, largest payout first.
+create index on payouts (distributor, epoch_id, amount, account);
 
 create table epoch_jobs (
   distributor text not null,
