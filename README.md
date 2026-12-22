@@ -100,8 +100,9 @@ pnpm exec vitest run --project unit
 (cd engine/rust && cargo test --release --locked)
 ```
 
-The live tests start a Postgres server and a private chain of their own. They run
-on Debian or Ubuntu with the `postgresql` package installed:
+The live tests start a Postgres server and a private chain of their own, and
+download the released second engine. They run on Debian or Ubuntu for 64-bit x86
+processors, with the `postgresql` package installed:
 
 ```sh
 pnpm exec vitest run --project live
