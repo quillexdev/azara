@@ -8,9 +8,9 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { BlockFinder, safeBlock } from "@azara/chain/blocks";
 import { chainVariables, listMaxPools, optionalUrl, privateKey, readChainConfig, urlList, weiAmount } from "@azara/chain/config";
-import type { DistributorState } from "@azara/chain/distributor";
 import { Explorer } from "@azara/chain/explorer";
 import { createKeeper } from "@azara/chain/transfers";
+import { Rounds } from "@azara/chain/turns";
 import { Outbox } from "@azara/chain/tx";
 import { createOutboxStore, createTransferStore } from "@azara/db";
 import type { Address, Hex, Policy } from "@azara/protocol";
@@ -23,7 +23,7 @@ import { noteStart, syncDistributors, syncTokens, tidyUp } from "./follow.ts";
 import type { FollowContext } from "./follow.ts";
 import { NotYet, readPolicy } from "./review.ts";
 import { attestRound, readStates } from "./submit.ts";
-import type { Attester } from "./submit.ts";
+import type { Attester, OwnDistributor } from "./submit.ts";
 
 const MINUTE = 60_000;
 
@@ -72,7 +72,9 @@ await startService({
     });
     const finder = new BlockFinder(client);
     const doubted = new Set<Address>();
-    const context: Attester = { db, client, finder, store, config, engine, outbox, log, alert, later: new Map(), doubted, lastServed: "" };
+    const context: Attester = {
+      db, client, finder, store, config, engine, outbox, log, alert, strange: new Map(), doubted, rounds: new Rounds(),
+    };
     const policies = new Map<Hex, Policy>();
     const policyOf = async (hash: Hex): Promise<Policy | null> => {
       const policy = policies.get(hash) ?? (await readPolicy(db, hash).catch((error: unknown) => {
@@ -83,12 +85,12 @@ await startService({
       return policy;
     };
     const follow: FollowContext = {
-      db, client, config, store, explorer, policyOf, doubted, log, keepFrom: createKeeper(finder), watch: createWatch(alert, "TASK_FAILING"),
-      givenUp: new Map(), waiting: new Map(), round: 0,
+      db, client, config, store, finder, explorer, policyOf, doubted, log, keepFrom: createKeeper(finder), watch: createWatch(alert, "TASK_FAILING"),
+      givenUp: new Map(), waiting: new Map(), readAgain: new Map(), rounds: { round: 0, apart: new Set() },
     };
 
     /** Null until they were read for the first time. */
-    let states: DistributorState[] | null = null;
+    let states: OwnDistributor[] | null = null;
     const everyMs = config.appEnv === "rehearsal" ? 2_000 : 15_000;
     const task = { signal, log, alert };
     await Promise.all([

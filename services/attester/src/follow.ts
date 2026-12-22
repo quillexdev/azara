@@ -2,17 +2,16 @@
 // transfers of the tokens that their policies name. Nothing here comes from the indexer.
 import type { TransferStore } from "@azara/chain/balances";
 import { blockTime } from "@azara/chain/blocks";
-import type { BlockTime } from "@azara/chain/blocks";
+import type { BlockFinder, BlockTime } from "@azara/chain/blocks";
 import { weighAmount } from "@azara/chain/config";
 import type { ChainConfig } from "@azara/chain/config";
 import type { DistributorState } from "@azara/chain/distributor";
 import { creationBlock } from "@azara/chain/explorer";
 import type { Explorer } from "@azara/chain/explorer";
 import { readLogs } from "@azara/chain/logs";
-import { makeRoom, shareRoom, storeLimits, syncTransfers, TokenTooLarge } from "@azara/chain/transfers";
-import type { createKeeper } from "@azara/chain/transfers";
-import { takeTurns } from "@azara/chain/turns";
-import type { Candidate } from "@azara/chain/turns";
+import { isRecent, makeRoom, readLostAgain, shareRoom, storeLimits, syncInTurns, TokenTooLarge } from "@azara/chain/transfers";
+import type { createKeeper, Payer } from "@azara/chain/transfers";
+import type { TokenRounds } from "@azara/chain/turns";
 import { tokenStream } from "@azara/db";
 import type { Db } from "@azara/db";
 import { chainCursors, knownDistributors } from "@azara/db/schema";
@@ -25,8 +24,6 @@ import type { PublicClient } from "viem";
 
 /** The newest blocks are read several times, in case an RPC was a little behind. */
 const READ_AGAIN = 1_000n;
-/** How long one token may keep the others waiting. The next round goes on from where it stopped. */
-const TURN_MS = 30_000;
 const GIVE_UP_FOR_MS = 24 * 3_600_000;
 /** The indexer finds the first transfer of a token within minutes, because its RPC answers long ranges. */
 const HINT_WITHIN_MS = 10 * 60_000;
@@ -83,6 +80,7 @@ export type FollowContext = {
   client: PublicClient;
   config: ChainConfig;
   store: TransferStore;
+  finder: BlockFinder;
   explorer: Explorer | null;
   keepFrom: ReturnType<typeof createKeeper>;
   /** Reads a policy and checks it against its hash. */
@@ -93,38 +91,41 @@ export type FollowContext = {
   doubted: Set<Address>;
   /** Since when a token waits for Azara's indexer to find its first transfer. */
   waiting: Map<Address, number>;
-  /** Counts the rounds, so that tokens can take turns. */
-  round: number;
+  /** When a token was read again because a distributor with money had lost its start. See `readLostAgain`. */
+  readAgain: Map<Address, number>;
+  rounds: TokenRounds;
   watch: Watch;
   log: Logger;
 };
 
-type Need = {
-  /** When the oldest period begins that somebody may still ask about. */
-  since: bigint;
-  /** The money that waits for its holders, as parts of the limits per epoch. */
-  money: bigint;
-};
+/** `waiting` is the part of the money that has not been confirmed for anybody yet. */
+type Need = Payer & { waiting: bigint };
 
-/** The tokens that the policies of these distributors name. */
-async function neededTokens({ config, policyOf }: FollowContext, states: readonly DistributorState[]): Promise<Map<Address, Need>> {
-  const needed = new Map<Address, Need>();
+/** The tokens that the policies of these distributors name, with what each of them needs. */
+async function neededTokens(
+  { config, policyOf }: FollowContext, states: readonly DistributorState[], now: bigint,
+): Promise<Map<Address, Need[]>> {
+  const needed = new Map<Address, Need[]>();
   for (const state of states) {
     const { asset, available, last, policyHash, pendingPolicy } = state;
-    const since = oldestPeriod(state);
-    const money = weighAmount(config, asset, available + (last?.status === "Proposed" ? last.total : 0n));
-    for (const hash of new Set([policyHash, pendingPolicy?.policyHash])) {
+    const paid = last !== null && last.status !== "Cancelled" && isRecent(last.proposedAt, now) ? last.total : 0n;
+    const need: Need = {
+      since: oldestPeriod(state),
+      money: weighAmount(config, asset, available + paid),
+      waiting: weighAmount(config, asset, available + (last?.status === "Proposed" ? last.total : 0n)),
+    };
+    const named = new Set<Address>();
+    for (const hash of [policyHash, pendingPolicy?.policyHash]) {
       const policy = hash === undefined ? null : await policyOf(hash);
-      if (policy?.mode !== "holders-twab") continue;
-      const known = needed.get(policy.token) ?? { since, money: 0n };
-      needed.set(policy.token, { since: since < known.since ? since : known.since, money: known.money + money });
+      if (policy?.mode === "holders-twab") named.add(policy.token);
     }
+    for (const token of named) needed.set(token, [...(needed.get(token) ?? []), need]);
   }
   return needed;
 }
 
-const moneyOf = (needed: ReadonlyMap<Address, Need>) => () =>
-  Promise.resolve(new Map([...needed].map(([token, { money }]) => [token, money] as const)));
+const oldestOf = (needs: readonly Need[], safe: BlockTime): bigint =>
+  needs.reduce((oldest, { since }) => (since < oldest ? since : oldest), safe.timestamp);
 
 /** Reads the transfers of every token that the policies of these distributors name. */
 export async function syncTokens(
@@ -133,33 +134,30 @@ export async function syncTokens(
   safe: BlockTime,
   signal: AbortSignal,
 ): Promise<void> {
-  const { client, config, store, keepFrom, givenUp, watch, log } = context;
-  const needed = await neededTokens(context, states);
-  const candidates: Candidate[] = [];
-  for (const [token, { money }] of needed) {
-    if ((givenUp.get(token) ?? 0) <= Date.now()) candidates.push({ token, next: await store.nextBlock(token), weight: money });
-  }
-  for (const token of takeTurns(candidates, safe.number, context.round++)) {
-    signal.throwIfAborted();
-    const turn = AbortSignal.timeout(TURN_MS);
-    try {
-      await syncTransfers(client, store, token, {
-        toBlock: safe.number,
-        creationBlock: () => findStart(context, token, safe),
-        neededFrom: () => keepFrom(needed.get(token)?.since ?? 0n, safe),
-        moneyBehind: moneyOf(needed),
-        limits: storeLimits(config),
-        signal: AbortSignal.any([signal, turn]),
-      });
-      watch.worked(token);
-    } catch (error) {
-      if (signal.aborted) throw error;
-      if (turn.aborted) continue;
+  const { client, config, store, keepFrom, givenUp, rounds, watch, log } = context;
+  const needed = await neededTokens(context, states, safe.timestamp);
+  const followed = [...needed.keys()].filter((token) => (givenUp.get(token) ?? 0) <= Date.now());
+  const next = await store.nextBlocks(followed);
+  const candidates = followed.map((token) => ({
+    token, next: next.get(token) ?? null, money: (needed.get(token) ?? []).reduce((sum, { waiting }) => sum + waiting, 0n),
+  }));
+  await syncInTurns(client, store, candidates, rounds, {
+    toBlock: safe.number,
+    creationBlock: (token) => findStart(context, token, safe),
+    neededFrom: (token) => keepFrom(oldestOf(needed.get(token) ?? [], safe), safe),
+    payers: () => Promise.resolve(needed),
+    limits: storeLimits(config),
+    signal,
+    report: async (token, error) => {
+      if (error === null) {
+        watch.worked(token);
+        return;
+      }
       log.warn({ err: error, token }, "could not read the transfers of a token");
       watch.failed(token, `the transfers of ${token} could not be read for minutes`, { reason: String(error) });
       await giveUpOn(context, error);
-    }
-  }
+    },
+  });
 }
 
 /** Leaves the token alone for a day that took too much space. */
@@ -199,8 +197,8 @@ async function firstTransfer({ db }: FollowContext, token: Address, safe: BlockT
 
 /** Deletes the transfers of tokens that no policy has named for a week, and shares the space among the others. */
 export async function tidyUp(context: FollowContext, states: readonly DistributorState[], safe: BlockTime): Promise<void> {
-  const { db, config, store, keepFrom, log } = context;
-  const [needed, limits] = [await neededTokens(context, states), storeLimits(config)];
+  const { db, config, store, finder, keepFrom, readAgain, log } = context;
+  const [needed, limits] = [await neededTokens(context, states, safe.timestamp), storeLimits(config)];
   const unused = await db
     .select({ stream: chainCursors.stream })
     .from(chainCursors)
@@ -217,6 +215,8 @@ export async function tidyUp(context: FollowContext, states: readonly Distributo
       await giveUpOn(context, error);
     }
   };
-  for (const [token, { since }] of needed) await attempt(makeRoom(store, token, () => keepFrom(since, safe), limits));
-  await attempt(shareRoom(store, limits, moneyOf(needed)));
+  for (const [token, needs] of needed) await attempt(makeRoom(store, token, () => keepFrom(oldestOf(needs, safe), safe), limits));
+  await attempt(shareRoom(store, limits, () => Promise.resolve(needed)));
+  const lost = await readLostAgain(store, finder, needed, safe, readAgain);
+  if (lost !== null) log.warn({ token: lost }, "reading a token again, because a period needs transfers that were summed up");
 }

@@ -57,7 +57,7 @@ export class NotYet extends Error {}
 
 type Proposal = { block: bigint; pool: bigint; startBlock: bigint; endBlock: bigint; recipients: bigint };
 
-const topicOf = (eventName: "EpochProposed" | "EpochContext" | "EpochAttested" | "EpochClosed" | "Funded") =>
+const topicOf = (eventName: "EpochProposed" | "EpochContext" | "EpochClosed" | "Funded") =>
   (encodeEventTopics({ abi: distributorAbi, eventName }) as Hex[])[0] ?? "0x";
 const idTopic = (epochId: bigint) => numberToHex(epochId, { size: 32 });
 
@@ -185,17 +185,23 @@ export async function review(
     ["pool", header.pool, pool],
   ]);
   check("A3", unlikeState ?? unlikeEvents, "The header of the ledger says the same as the contract.");
-  const tooSmall = pool < BigInt(policy.minPool) ? `The pool is ${pool}, and the policy wants at least ${policy.minPool}.` : null;
-  check("A4", unlikePolicy ?? tooSmall, "The ledger follows the policy that the contract applied to this period.");
-  if (checks.some(({ passed }) => !passed)) return conclude("wrong input");
-
-  // From here on a difference may be our own fault, so every check gets its turn.
-  const window = await findWindow(finder, { start: epoch.periodStart, end: epoch.periodEnd }, safe);
   const step = BigInt(policy.periodSeconds);
   const covered = (epoch.periodEnd - epoch.periodStart) / step;
   // How many periods were over when it was proposed, and how many at least when it was computed.
   const over = (epoch.proposedAt - epoch.periodStart) / step;
   const overBefore = (epoch.proposedAt - LONGEST_DELAY - epoch.periodStart) / step;
+  // Less than the minimum is only right when the epoch could not cover every period. A5 finds out whether that is so.
+  const isBelowMinimum = pool < BigInt(policy.minPool);
+  const isTooSmall = isBelowMinimum && covered >= over;
+  check(
+    "A4",
+    unlikePolicy ?? (isTooSmall ? `The pool is ${pool}, and the policy wants at least ${policy.minPool}.` : null),
+    "The ledger follows the policy that the contract applied to this period.",
+  );
+  if (checks.some(({ passed }) => !passed)) return conclude("wrong input");
+
+  // From here on a difference may be our own fault, so every check gets its turn.
+  const window = await findWindow(finder, { start: epoch.periodStart, end: epoch.periodEnd }, safe);
   const lookIfCut = async (): Promise<boolean> => {
     if (policy.mode === "fixed-split" || covered >= over) return false;
     const longer = await findWindow(finder, { start: epoch.periodStart, end: epoch.periodEnd + step }, safe);
@@ -204,12 +210,13 @@ export async function review(
   let cut: Promise<boolean> | undefined;
   /** Whether it could not cover more, because one more period would not fit into its ledger. */
   const isCut = () => (cut ??= lookIfCut());
+  const due = isBelowMinimum ? over : overBefore;
   const wrongWindow = difference([
     ["first block", startBlock, window.startBlock],
     ["block after the last", endBlock, window.endBlock],
     ["remainder of the period's length", (epoch.periodEnd - epoch.periodStart) % step, 0n],
     // An epoch covers every period that is over. Leaving some out would favor certain holders.
-    ["number of periods left out", covered < overBefore && !(await isCut()) ? overBefore - covered : 0n, 0n],
+    ["number of periods left out", covered < due && !(await isCut()) ? due - covered : 0n, 0n],
   ]);
   check("A5", wrongWindow, "The blocks of the period are the same through this service's own RPC, and final.");
 
@@ -221,15 +228,14 @@ export async function review(
 
   if (withMoney) {
     const limit = maxPoolOf(config, state.asset);
-    const minPool = BigInt(policy.minPool);
     // Only payouts ever leave a distributor, so before the proposal there can't have been more than this.
     const held = state.available + epoch.total < limit ? state.available + epoch.total : limit;
-    const most = partOf(held, { covered, over: overBefore }, minPool);
+    const most = partOf(held, { covered, over: overBefore });
     check("A7", pool <= most ? null : `The pool is ${pool}, and may be at most ${most}.`, "The pool is within the limit and what the distributor holds.");
     /** What the pool should have been if this much was there. Null when it is enough. */
     const missedPool = async (free: bigint): Promise<bigint | null> => {
       if (isFullPool(pool, free, limit)) return null;
-      const least = (await isCut()) ? partOf(free, { covered, over }, minPool) : free;
+      const least = (await isCut()) ? partOf(free, { covered, over }) : free;
       return isFullPool(pool, least, limit) ? null : least;
     };
     // To find out what has arrived since takes many requests. Most of the time it makes no difference.
@@ -306,29 +312,17 @@ type LogRange = { address: Address; asset: Address; fromBlock: bigint; toBlock: 
 
 /** What was sent to a distributor, and what closed epochs gave back to it. */
 async function arrivedIn(client: PublicClient, { address, asset, ...range }: LogRange): Promise<bigint> {
+  let sum = 0n;
+  // Each of these events carries the amount alone, so it can be read without decoding the rest. Anybody
+  // can cause very many of them, so they are added up instead of being kept.
+  const add = async (query: Pick<LogQuery, "address" | "topics">) => {
+    await readLogs(client, { ...query, ...range }, (logs) => {
+      for (const { data } of logs) sum += BigInt(data);
+      return Promise.resolve();
+    });
+  };
   const isEther = asset === ZERO_ADDRESS;
-  const logs = await collectLogs(client, { address, topics: [[topicOf("EpochClosed"), ...(isEther ? [topicOf("Funded")] : [])]], ...range });
-  if (!isEther) logs.push(...(await collectLogs(client, { address: asset, topics: transferTopics([address]), ...range })));
-  // Each of these events carries the amount alone, so it can be read without decoding the rest.
-  return logs.reduce((sum, { data }) => sum + BigInt(data), 0n);
-}
-
-/** Who confirmed an epoch. Null when the RPC no longer finds the event. */
-export async function attestedBy({ client, finder }: Reviewer, distributor: Address, epochId: bigint): Promise<Address | null> {
-  const read = { abi: distributorAbi, address: distributor } as const;
-  const [{ claimableAt }, reviewPeriod] = await Promise.all([
-    client.readContract({ ...read, functionName: "epoch", args: [epochId] }),
-    client.readContract({ ...read, functionName: "reviewPeriod" }),
-  ]);
-  const first = await finder.firstAtOrAfter(claimableAt - reviewPeriod);
-  const latest = await client.getBlockNumber();
-  const [found] = await collectLogs(client, {
-    address: distributor,
-    topics: [topicOf("EpochAttested"), idTopic(epochId)],
-    fromBlock: first,
-    toBlock: first + BLOCKS_PER_SECOND < latest ? first + BLOCKS_PER_SECOND : latest,
-  });
-  if (found === undefined) return null;
-  const { from } = await client.getTransaction({ hash: found.transactionHash });
-  return from.toLowerCase() as Address;
+  await add({ address, topics: [[topicOf("EpochClosed"), ...(isEther ? [topicOf("Funded")] : [])]] });
+  if (!isEther) await add({ address: asset, topics: transferTopics([address]) });
+  return sum;
 }
