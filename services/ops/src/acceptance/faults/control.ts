@@ -44,13 +44,11 @@ export async function holdWorkers(env: DatabaseAdmin, name: Worker, signal: Abor
   await client.connect();
   try {
     const { rows: [own] } = await client.query<{ pid: number }>("select pg_backend_pid() as pid");
-    let isOurs = false;
     // Whoever asks later waits behind this. Those who were there before have to go.
-    const turn = client.query("select pg_advisory_lock(hashtextextended($1, 0))", [name]).then(() => { isOurs = true; });
-    while (!isOurs) {
+    const turn = client.query("select pg_advisory_lock(hashtextextended($1, 0))", [name]).then(() => true);
+    while (!(await Promise.race([turn, pause(LOOK_EVERY_MS, signal).then(() => false)]))) {
       signal.throwIfAborted();
       await asAdmin(env, (admin) => admin.query(`select pg_terminate_backend(pid) from pg_locks where ${LOCK_OF_SERVICE} and pid <> $2`, [name, own?.pid]));
-      await Promise.race([turn, pause(LOOK_EVERY_MS, signal)]);
     }
     return () => client.end();
   } catch (error) {

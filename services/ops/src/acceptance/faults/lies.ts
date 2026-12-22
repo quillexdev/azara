@@ -131,7 +131,7 @@ async function damageLedger(world: FaultWorld, notes: Notes): Promise<void> {
     const { dataHash } = await untilProposed(world, address);
     const [row] = await db.select({ body: ledgers.bodyGzip }).from(ledgers).where(eq(ledgers.dataHash, dataHash));
     const { body } = present(row, "the ledger is not stored");
-    putBack = async () => void (await store(dataHash, body));
+    putBack = async () => { await store(dataHash, body); };
     const whole = new Uint8Array(gunzipSync(body));
     mustEqual("the hash of the whole ledger", hashLedger(whole), dataHash);
     await store(dataHash, gzipSync(changeOneByte(whole)));
