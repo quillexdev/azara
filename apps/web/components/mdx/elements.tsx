@@ -53,7 +53,7 @@ async function TextLink({ href = "", children }: ComponentPropsWithoutRef<"a">) 
   );
 }
 
-const LIST = "my-4 pl-6 [&_li]:my-2 [&_li]:pl-1";
+const LIST = "my-4 max-w-measure pl-6 [&_li]:my-2 [&_li]:pl-1";
 const CELL = "pr-6 last:pr-0";
 
 export const elements = {
@@ -67,9 +67,9 @@ export const elements = {
       <SelfLink id={id}>{children}</SelfLink>
     </h3>
   ),
-  p: (props: ComponentPropsWithoutRef<"p">) => <p {...props} className="my-4" />,
+  p: (props: ComponentPropsWithoutRef<"p">) => <p {...props} className="my-4 max-w-measure" />,
   ul: (props: ComponentPropsWithoutRef<"ul">) => <ul {...props} className={cx(LIST, "list-disc marker:text-line-strong")} />,
-  ol: (props: ComponentPropsWithoutRef<"ol">) => <ol {...props} className={cx(LIST, "list-decimal marker:text-muted")} />,
+  ol: (props: ComponentPropsWithoutRef<"ol">) => <ol {...props} className={cx(LIST, "list-decimal marker:text-muted marker:[font-variant-numeric:normal]")} />,
   a: TextLink,
   table: (props: ComponentPropsWithoutRef<"table">) => (
     // Whatever is hidden inside of a link would otherwise make the page wider than the screen.

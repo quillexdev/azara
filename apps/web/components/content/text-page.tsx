@@ -33,7 +33,8 @@ export async function TextPage({ title, content, guide }: Props) {
           {guide === undefined ? <Headings headings={headings} /> : <Guides current={guide} headings={headings} />}
         </div>
       </div>
-      <article>
+      {/* Without this, the longest line of code would decide how wide the text is. */}
+      <article className="min-w-0">
         {guide !== undefined && (
           <div className="mb-3 lg:hidden">
             {/* The key closes it again once somebody has chosen a guide. */}
@@ -61,9 +62,9 @@ export async function TextPage({ title, content, guide }: Props) {
   );
 }
 
-/** Hangs on a thin line, which has the colour of a leaf where the reader is. */
+/** Hangs on a thin line, which has the colour of a leaf where the reader is. A finger needs more room than a mouse. */
 const ENTRY =
-  "-ml-px flex min-h-11 items-center border-l-2 border-transparent py-1 pl-4 text-muted transition-colors hover:text-ink aria-[current=page]:border-leaf aria-[current=page]:font-medium aria-[current=page]:text-ink";
+  "-ml-px block border-l-2 border-transparent py-1.5 pl-4 text-muted transition-colors pointer-coarse:py-2.75 hover:text-ink aria-[current=page]:border-leaf aria-[current=page]:font-medium aria-[current=page]:text-ink";
 
 function Guides({ current, headings = [] }: { current: DocPage; headings?: readonly Heading[] }) {
   return (

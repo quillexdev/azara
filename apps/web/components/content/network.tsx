@@ -9,9 +9,9 @@ import { settings } from "@/lib/config.ts";
 import { getSite } from "@/lib/site.ts";
 import { factoryOf, fillIn, placeholdersOf } from "./values.ts";
 
-/** Lets a phone break an address after a dot or a slash, instead of anywhere. */
+/** Lets a phone break an address after a dot or a slash, instead of anywhere. The host stays behind its https://. */
 export function Breakable({ text }: { text: string }) {
-  return text.split(/(?<=[./])(?=[^./])/).map((part, index) => (
+  return text.split(/(?<=\.|[^/]\/)(?=[^./])/).map((part, index) => (
     <Fragment key={index}>
       {index > 0 && <wbr />}
       {part}

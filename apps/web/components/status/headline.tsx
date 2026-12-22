@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import type { ReactNode } from "react";
 import { LeafGlyph } from "@/components/ui/leaf-glyph.tsx";
 import type { GlyphKind } from "@/components/ui/leaf-glyph.tsx";
@@ -33,13 +34,23 @@ export function Headline({ title, look, children }: Props) {
         <LeafGlyph className={cx("size-10 sm:mt-1 sm:size-14", COLOURS[look?.tone ?? "neutral"])} kind={look?.glyph ?? "dashed"} />
         <div className="grid gap-4">
           <div aria-live="polite" className="text-38 leading-[1.1] font-bold text-balance wrap-anywhere sm:text-56">
-            {look?.text ?? <Skeleton className="h-21 max-w-dialog sm:h-16" />}
+            {look === null ? <Skeleton className="h-21 max-w-dialog sm:h-16" /> : <Sentences text={look.text} />}
           </div>
           {children}
         </div>
       </div>
     </header>
   );
+}
+
+/** Each sentence begins on a line of its own where it doesn't fit behind the one before. */
+function Sentences({ text }: { text: string }) {
+  return text.split(/(?<=\.) /).map((sentence, index) => (
+    <Fragment key={sentence}>
+      {index > 0 && " "}
+      <span className="inline-block">{sentence}</span>
+    </Fragment>
+  ));
 }
 
 /** Says how old the page is as soon as answers stay away. `answeredAt` is in Unix seconds. */

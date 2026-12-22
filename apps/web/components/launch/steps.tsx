@@ -85,7 +85,7 @@ function Time({ at, prefix = "" }: { at: number; prefix?: string }) {
 
 function Transactions({ hashes, explorerUrl }: { hashes: readonly string[]; explorerUrl: string | null }) {
   return (
-    <p className="flex flex-wrap items-center gap-x-4 text-15 text-muted">
+    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-15 text-muted pointer-coarse:gap-y-5">
       {countOf(hashes.length, "transaction")}
       {hashes.map((hash) =>
         explorerUrl === null ? (
@@ -93,7 +93,7 @@ function Transactions({ hashes, explorerUrl }: { hashes: readonly string[]; expl
             {shortHex(hash)}
           </span>
         ) : (
-          <ExternalLink className="py-2.5 font-mono" href={`${explorerUrl}/tx/${hash}`} key={hash}>
+          <ExternalLink className="py-0.5 font-mono" href={`${explorerUrl}/tx/${hash}`} key={hash}>
             {shortHex(hash)}
           </ExternalLink>
         ),

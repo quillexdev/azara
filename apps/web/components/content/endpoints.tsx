@@ -22,12 +22,12 @@ export async function Endpoints() {
           {
             header: "Request", isTitle: true,
             cell: ({ method, path }) => (
-              <code className="font-mono">
+              <code className="block font-mono sm:py-1.5">
                 <span className="text-muted">{method}</span> <Breakable text={path} />
               </code>
             ),
           },
-          { header: "Answer", cell: ({ summary }) => summary },
+          { header: "Answer", cell: ({ summary }) => <span className="block sm:py-1.5">{summary}</span> },
         ]}
         rowKey={({ method, path }) => `${method} ${path}`}
         rows={endpoints}

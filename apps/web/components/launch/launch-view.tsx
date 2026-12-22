@@ -106,7 +106,7 @@ function Meaning({ next: { warning, notes, step, failed, siteUrl } }: { next: Ne
 
 function Current({ step: { id, label, state, detail } }: { step: LaunchStep }) {
   return (
-    <div className="grid max-w-measure gap-1 border-l-2 border-line-strong pl-4 wrap-anywhere">
+    <div className="grid max-w-measure gap-1 wrap-anywhere">
       <p>
         <span className="text-muted">{state === "needs_agent" ? "Stopped at" : "Now"} {id}: </span>
         <span className="font-medium">{label}</span>

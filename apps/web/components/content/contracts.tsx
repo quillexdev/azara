@@ -67,7 +67,7 @@ export async function Contracts() {
           {
             header: "Source code",
             cell: ({ file, where }) => (
-              <span className="flex flex-wrap gap-x-6 max-sm:justify-end">
+              <span className="flex flex-wrap gap-x-6 gap-y-2 max-sm:justify-end">
                 <RepoLink path={`/blob/main/contracts/src/${file}`}>{file}</RepoLink>
                 {where === null && url !== null && <ExternalLink href={`${url}?tab=contract`}>Explorer</ExternalLink>}
               </span>

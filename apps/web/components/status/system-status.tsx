@@ -67,10 +67,10 @@ function Services({ status, contact }: Status & { contact: Contact }) {
           {
             header: "Service", isTitle: true,
             cell: ({ label, purpose }) => (
-              <>
+              <div className="pb-1 sm:py-1.5">
                 <span className="block font-medium">{label}</span>
                 <span className="block text-muted">{purpose}</span>
-              </>
+              </div>
             ),
           },
           {
@@ -125,7 +125,7 @@ function Epochs({ status }: Status) {
     <Section title="Epochs">
       <Facts>
         <Fact label="Opened on time">{valueOf(status, ({ metrics }) => shareText(metrics.onTimeEpochs, metrics.totalEpochs))}</Fact>
-        <Fact label="Computed again with the same result">
+        <Fact label="Same result when computed again">
           {valueOf(status, ({ metrics }) => shareText(metrics.recomputeMatches, metrics.recomputeChecks))}
         </Fact>
         <Fact label="On hold now">{valueOf(status, ({ heldEpochs }) => countText(heldEpochs))}</Fact>
