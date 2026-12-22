@@ -163,9 +163,10 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
    * away. Then the accounts that move the token have to do, and an active pool is one of them.
    */
   async function findContracts(token: Address, { totalSupply, transfers24h, dayStart, mostActive }: Measured): Promise<Contracts | null> {
+    const asked = askExplorer(token); // it can take its time while the history is being read
     const history = await replayHistory(token, dayStart, LONGEST_HISTORY - (transfers24h ?? 0));
     if (history === "contradictory") return null;
-    const named = await askExplorer(token);
+    const named = await asked;
     const holders = history === "too long" && named !== null
       ? named
       : await lookAtLargest(token, history === "too long" ? await balancesOf(token, mostActive) : history, named ?? []);
