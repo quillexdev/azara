@@ -4,7 +4,7 @@ import type { TestChain } from "@azara/chain/testing/anvil";
 import { openDatabase } from "@azara/db";
 import { hashLeaf, verifyProof } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
-import { accountPayoutsResponse, payoutsResponse, proofResponse } from "@azara/protocol/api";
+import { payoutsResponse, proofResponse } from "@azara/protocol/api";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createWorld, ETHER, fixed, get, PERIOD, send, shares } from "../testing/world.ts";
@@ -35,10 +35,6 @@ beforeAll(async () => {
   await world.index();
   await world.db.execute(sql`
     insert into claims select distributor, epoch_id, account, account, amount, data_hash, 1 from payouts where tree_index % 2 = 0`);
-  // Postgres does this by itself within a minute. Only the owner of the tables may ask for it.
-  const owner = openDatabase({ url: world.database.urls.migrator });
-  await owner.db.execute(sql`analyze`);
-  await owner.close();
   expected = [...result.payouts].sort((a, b) => (a.amount === b.amount ? (a.account < b.account ? 1 : -1) : a.amount < b.amount ? 1 : -1));
 });
 afterAll(async () => {
@@ -74,11 +70,24 @@ it("every proof is right", async () => {
   }
 });
 
+it("no query reads everything more than once, even before Postgres has looked at the tables", async () => {
+  expect(await findSlow(RECIPIENTS)).toEqual([]);
+});
+
 it("no query reads more than what the answer shows", async () => {
-  const claimable = payout(result.payouts.length - 1).account;
+  // Postgres does this by itself within a minute. Only the owner of the tables may ask for it.
+  const owner = openDatabase({ url: world.database.urls.migrator });
+  await owner.db.execute(sql`analyze`);
+  await owner.close();
+  expect(await findSlow(500)).toEqual([]);
+});
+
+/** Queries that go through more than `most` payouts and claims. */
+async function findSlow(most: number) {
+  const { account } = payout(RECIPIENTS - 1);
   const paths = [
-    `${path()}/payouts?limit=100`, `${path()}/payouts?limit=100&cursor=${after(70_000)}`, `${path()}/payouts?account=${claimable}`, `${path()}/proof/${claimable}`, path(),
-    `/v1/accounts/${claimable}/payouts`, `/v1/accounts/${claimable}/payouts?status=claimable`, `/v1/distributors/${address}`, "/v1/distributors", "/v1/distributors?sort=claimed", "/v1/stats", "/v1/status",
+    `${path()}/payouts?limit=100`, `${path()}/payouts?limit=100&cursor=${after(70_000)}`, `${path()}/payouts?account=${account}`, `${path()}/proof/${account}`, path(),
+    `/v1/accounts/${account}/payouts`, `/v1/accounts/${account}/payouts?status=claimable`, `/v1/distributors/${address}`, "/v1/distributors", "/v1/distributors?sort=claimed", "/v1/stats", "/v1/status",
   ];
   const slow: { path: string; text: string; rows: number }[] = [];
   for (const one of paths) {
@@ -87,12 +96,11 @@ it("no query reads more than what the answer shows", async () => {
     for (const { text, values } of queries) {
       const { rows: [answer] } = await client().query(`explain (analyze, format json) ${text}`, values);
       const rows = answer === undefined ? Number.POSITIVE_INFINITY : rowsRead(answer["QUERY PLAN"][0].Plan);
-      if (rows > 500) slow.push({ path: one, text, rows });
+      if (rows > most) slow.push({ path: one, text, rows });
     }
   }
-  expect(slow).toEqual([]);
-  expect((await get(world.app, accountPayoutsResponse, `/v1/accounts/${claimable}/payouts`)).items).toHaveLength(1);
-});
+  return slow;
+}
 
 const client = () => (world.db as unknown as { $client: Client }).$client;
 

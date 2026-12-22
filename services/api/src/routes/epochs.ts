@@ -5,7 +5,7 @@ import type { Address } from "@azara/protocol";
 import { epochResponse, epochsResponse, payoutsResponse, proofResponse } from "@azara/protocol/api";
 import type { EpochResponse, EpochsResponse, PayoutsResponse, ProofResponse } from "@azara/protocol/api";
 import { createRoute } from "@hono/zod-openapi";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { readAssets } from "../assets.ts";
 import { CACHE } from "../caching.ts";
@@ -118,7 +118,6 @@ export function addEpochs(app: App, context: ApiContext): void {
     const { limit, cursor, account } = c.req.valid("query");
     const head = await readHead(db);
     const { epoch } = await readEpoch(address, id);
-    // The claims are looked up for one page only, whatever Postgres believes about the size of the epoch.
     const shown = db
       .select({ account: payouts.account, weight: payouts.weight, amount: payouts.amount, treeIndex: payouts.treeIndex })
       .from(payouts)
@@ -131,18 +130,29 @@ export function addEpochs(app: App, context: ApiContext): void {
       .orderBy(desc(payouts.amount), desc(payouts.account))
       .limit(limit + 1)
       .as("shown");
+    // Looked up one by one. Soon after an epoch was stored, Postgres doesn't know yet how large it
+    // is, and would read all claims for every row.
+    const claim = db
+      .select({ txHash: claims.txHash, sentTo: claims.sentTo, blockTime: claims.blockTime })
+      .from(claims)
+      .where(and(eq(claims.distributor, address), eq(claims.epochId, id), eq(claims.account, shown.account)))
+      .limit(1)
+      .as("claim");
     const rows = await db
-      .select({ account: shown.account, weight: shown.weight, amount: shown.amount, treeIndex: shown.treeIndex, claim: claims })
+      .select({
+        account: shown.account, weight: shown.weight, amount: shown.amount, treeIndex: shown.treeIndex,
+        claim: { txHash: claim.txHash, sentTo: claim.sentTo, blockTime: claim.blockTime },
+      })
       .from(shown)
-      .leftJoin(claims, and(eq(claims.distributor, address), eq(claims.epochId, id), eq(claims.account, shown.account)))
+      .leftJoinLateral(claim, sql`true`)
       .orderBy(desc(shown.amount), desc(shown.account));
     const page = largestFirst.cut(rows, limit, ({ amount, account: last }) => [amount, last]);
     const body: PayoutsResponse = {
-      items: page.rows.map(({ claim, ...payout }) => ({
+      items: page.rows.map(({ claim: paid, ...payout }) => ({
         ...payout,
         weight: String(payout.weight),
         amount: String(payout.amount),
-        claim: claim === null ? null : { txHash: claim.txHash, sentTo: claim.sentTo, at: Number(claim.blockTime) },
+        claim: paid === null ? null : { txHash: paid.txHash, sentTo: paid.sentTo, at: Number(paid.blockTime) },
       })),
       nextCursor: page.nextCursor,
       ...asOf(head),
