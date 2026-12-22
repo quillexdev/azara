@@ -127,14 +127,19 @@ describe("Alerts", () => {
     expect(alerts.recent.map(({ code }) => code)).toEqual(["LOW_GAS", "EPOCH_HELD"]);
   });
 
-  it("does not let many small alarms push out one that somebody has to act on", () => {
+  it("does not let many alarms of one kind push out another one, whichever that is", () => {
     const alerts = new Alerts({ log, webhook: null, origin: "test attester" });
     alerts.raise("ATTESTER_REJECTED", "epoch 7 failed A6");
     for (let i = 0; i < 50; i++) alerts.raise("EPOCH_HELD", `the next epoch of distributor ${i} waits`);
     expect(alerts.recent).toHaveLength(20);
     expect(alerts.recent.at(0)?.message).toBe("the next epoch of distributor 49 waits");
     expect(alerts.recent.at(-1)?.code).toBe("ATTESTER_REJECTED");
-    for (let i = 0; i < 50; i++) alerts.raise("DRIFT", `distributor ${i} differs`);
-    expect(alerts.recent.map(({ message }) => message)).toEqual(Array.from({ length: 20 }, (_, i) => `distributor ${49 - i} differs`));
+    // A stranger can cause these as often as they like, although each one matters.
+    for (let i = 0; i < 50; i++) alerts.raise("ATTESTER_REJECTED", `epoch 1 of distributor ${i} failed A3`);
+    const counts = Map.groupBy(alerts.recent, ({ code }) => code);
+    expect([...counts].map(([code, { length }]) => [code, length])).toEqual([["ATTESTER_REJECTED", 10], ["EPOCH_HELD", 10]]);
+    alerts.raise("UNEXPECTED_PROPOSAL", "epoch 7 was proposed with our key");
+    for (let i = 50; i < 100; i++) alerts.raise("ATTESTER_REJECTED", `epoch 1 of distributor ${i} failed A3`);
+    expect(alerts.recent.map(({ code }) => code)).toContain("UNEXPECTED_PROPOSAL");
   });
 });

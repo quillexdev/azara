@@ -80,10 +80,12 @@ async function verify(options: { distributor: string; epoch: string; rpc: string
   const onChain = await client.readContract({ abi: distributorAbi, address, functionName: "epoch", args: [epochId] });
   if (onChain.stored === 0) throw new Error(`epoch ${epochId} does not exist on ${address}`);
 
-  const ledger =
-    options.ledger === undefined
-      ? await download(await findDataUri(client, address, epochId, onChain.proposedAt))
-      : await readLedgerFile(options.ledger);
+  const uri = options.ledger === undefined ? await findDataUri(client, address, epochId, onChain.proposedAt) : "";
+  const ledger = options.ledger === undefined ? await download(uri) : await readLedgerFile(options.ledger);
+  // The publisher writes the address freely, but the hash is what the attester has confirmed.
+  if (options.ledger === undefined && hashLedger(ledger) !== onChain.dataHash) {
+    throw new Error(`the file at ${uri} is not the ledger of this epoch, so find it elsewhere and pass --ledger`);
+  }
   const header = readLedgerHeader(ledger);
   const result = computeEpoch(ledger);
 

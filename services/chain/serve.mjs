@@ -19,7 +19,8 @@ const STATE = process.env.CHAIN_STATE_FILE ?? "/data/state.json";
 const PORT = Number(process.env.PORT ?? 8545);
 const SECRET = process.env.CHAIN_ADMIN_SECRET ?? "";
 const INNER = Number(process.env.CHAIN_INNER_PORT ?? 18545);
-const ORDINARY = /^(eth|net|web3)_/;
+/** Anvil also knows `eth_sendUnsignedTransaction`, with which anybody could act as anybody. */
+const ORDINARY = /^(eth_(?!send)|eth_sendRawTransaction$|net_|web3_)/;
 /** 0.01 gwei. Anvil on its own makes gas cheaper with every empty block, until it is free. */
 const GAS_PRICE = 10_000_000;
 /** Several times in every block of one second, because it only counts for the next one. */

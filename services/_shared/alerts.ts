@@ -48,9 +48,11 @@ export class Alerts {
     this.#lastSent.set(key, now);
     this.recent.unshift({ code, message, at: new Date(now).toISOString() });
     if (this.recent.length > KEPT) {
-      // Many small alarms must not push out one that somebody has to act on.
-      const lesser = this.recent.findLastIndex((alert) => SEVERITY[alert.code] !== "critical");
-      this.recent.splice(lesser === -1 ? KEPT : lesser, 1);
+      // Strangers can cause some of them as often as they like. That must not push out any other kind.
+      const counts = new Map<AlertCode, number>();
+      for (const alert of this.recent) counts.set(alert.code, (counts.get(alert.code) ?? 0) + 1);
+      const most = Math.max(...counts.values());
+      this.recent.splice(this.recent.findLastIndex((alert) => counts.get(alert.code) === most), 1);
     }
     this.#log.error({ alert: code, severity: SEVERITY[code], ...context }, message);
     if (this.#webhook !== null) void this.#send(this.#webhook, code, message);
