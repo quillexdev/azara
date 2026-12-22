@@ -1,0 +1,42 @@
+# Secrets and local state. Never commit any of these.
+.env*
+owner.env
+.secrets/
+.run/
+*.key
+keystore/
+
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+.next/
+out/
+build/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Foundry
+contracts/cache/
+contracts/broadcast/
+contracts/lcov.info
+
+# Rust and Rattle
+engine/rust/target/
+engine/rattle/bazel-*
+
+# Playwright
+playwright-report/
+test-results/
+
+# Tooling
+.vercel/
+.railway/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
