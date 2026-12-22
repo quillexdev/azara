@@ -56,8 +56,9 @@ const through = (change: (method: string, params: unknown, answer: () => Promise
   rpc((method, params) => change(method, params, () => chain.client.request({ method, params } as never)));
 
 const [TRANSFER] = encodeEventTopics({ abi: erc20Abi, eventName: "Transfer" });
+type Added = { from: Address; to: Address; amount: Hex };
 /** An RPC that adds logs of the token to a block, whether or not anything was transferred. Without one, to the newest. */
-const adding = (logs: { from: Address; to: Address; amount: Hex }[], block?: bigint) => through(async (method, params, answer) => {
+const adding = (logs: Added[], block?: bigint) => through(async (method, params, answer) => {
   if (method !== "eth_getLogs") return answer();
   const [{ fromBlock, toBlock }] = params as [{ fromBlock: Hex; toBlock: Hex }];
   const at = block ?? (await chain.client.getBlockNumber());
@@ -70,7 +71,7 @@ const adding = (logs: { from: Address; to: Address; amount: Hex }[], block?: big
 });
 /** Transfers that change nothing, because every second one brings the tokens back. */
 const backAndForth = (pairs: number, from: Address, to: Address) =>
-  Array.from({ length: pairs }, () => [{ from, to, amount: "0x1" }, { from: to, to: from, amount: "0x1" }]).flat();
+  Array.from({ length: pairs }, (): Added[] => [{ from, to, amount: "0x1" }, { from: to, to: from, amount: "0x1" }]).flat();
 
 const explorer = (topHolders: () => Promise<Holder[]>) => ({ topHolders, creationBlock: () => Promise.resolve(null) }) as unknown as Explorer;
 
