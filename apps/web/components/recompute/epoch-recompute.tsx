@@ -8,6 +8,7 @@ import { BranchView } from "@/components/branch/branch-view.tsx";
 import { Plate } from "@/components/branch/plate.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
+import { cx } from "@/lib/classes.ts";
 import { settings } from "@/lib/config.ts";
 import { countOf } from "@/lib/format.ts";
 import { to } from "@/lib/pages.ts";
@@ -56,7 +57,7 @@ export function EpochRecompute({ epoch, facts, recipients, branch, startsNow, ch
   const { ledgerBytes } = facts;
   const isRunning = state.phase === "running";
   return (
-    <section aria-labelledby="recompute" className="grid grid-cols-1 items-start gap-12 lg:grid-cols-2">
+    <section aria-labelledby="recompute" className={cx("grid grid-cols-1 items-start gap-12", branch !== null && "lg:grid-cols-2")}>
       {branch !== null && (
         <Plate label={<p className="text-15 text-muted">{drawnText(recipients, branch.leaves.length)}</p>}>
           <BranchView branch={branch} recompute={drawnOf(state)} visitor={visitor} />

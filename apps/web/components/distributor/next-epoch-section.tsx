@@ -7,7 +7,7 @@ import { Countdown } from "@/components/ui/countdown.tsx";
 import { Progress } from "@/components/ui/progress.tsx";
 import { StatusTag } from "@/components/ui/status-tag.tsx";
 import { HOLD_TEXT } from "@/lib/errors.ts";
-import { countOf, dateText, periodText } from "@/lib/format.ts";
+import { countOf, dateText } from "@/lib/format.ts";
 import { epochPage, PAGES, to } from "@/lib/pages.ts";
 import { nextPeriod } from "./next-epoch.ts";
 import type { NextPeriod, Served } from "./next-epoch.ts";

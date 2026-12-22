@@ -15,10 +15,15 @@ const result = new TextDecoder().decode(
 
 /** Sends the text in pieces of a given size, as a network would. */
 async function convert(text: string, size: number, decimals = 18): Promise<string> {
-  const pieces = Array.from({ length: Math.ceil(text.length / size) }, (_, index) => text.slice(index * size, (index + 1) * size));
-  const chunks: string[] = [];
-  for await (const chunk of ReadableStream.from(pieces).pipeThrough(toCsv(decimals))) chunks.push(chunk);
-  return chunks.join("");
+  let from = 0;
+  const pieces = new ReadableStream<string>({
+    pull: (controller) => {
+      if (from < text.length) controller.enqueue(text.slice(from, from + size));
+      else controller.close();
+      from += size;
+    },
+  });
+  return await new Response(pieces.pipeThrough(toCsv(decimals)).pipeThrough(new TextEncoderStream())).text();
 }
 
 const TABLE = [

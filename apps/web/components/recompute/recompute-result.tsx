@@ -121,7 +121,7 @@ function Hashes({ outcome: { computed, comparisons, isMatch } }: { outcome: Comp
     );
   }
   // After a match one pair is enough. Otherwise both show where the difference begins.
-  const pairs = comparisons.filter(({ value }) => value === "root" || (value === "hash" && isMatch === false));
+  const pairs = comparisons.filter(({ value }) => value === "root" || (value === "hash" && !isMatch));
   return pairs.map(({ value, onChain, computed: own }) => {
     const name = value === "root" ? "Root" : "Ledger hash";
     return (
