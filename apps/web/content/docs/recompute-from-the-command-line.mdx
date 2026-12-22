@@ -4,7 +4,7 @@ The tool reads the root and the hash of the ledger from the chain. It asks an RP
 
 ## Install it
 
-You need Git and Node.js 22.18 or newer.
+You need Git and Node.js 22.18 or newer. On Windows, run the commands in Git Bash, which comes with Git.
 
 <CodeBlock language="sh" title="Install">{`git clone {{REPO_URL}}
 cd azara
@@ -57,7 +57,7 @@ You can also check a ledger that you got from somebody else. Add `--ledger epoch
 
 ## Use the second engine
 
-The browser and the command line tool run the publisher's engine. The repository also contains a second engine, written separately in Rust. With [Rust](https://rustup.rs) installed, you can run both on the same ledger and compare. In a Unix shell or Git Bash:
+The browser and the command line tool run the publisher's engine. The repository also contains a second engine, written separately in Rust. With [Rust](https://rustup.rs) installed, you can run both on the same ledger and compare:
 
 ```sh
 node packages/cli/src/main.ts result --ledger epoch.ledger > first.result
