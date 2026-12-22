@@ -25,6 +25,7 @@ import { EmptyState } from "@/components/ui/empty-state.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { HashCompare } from "@/components/ui/hash-compare.tsx";
+import { QrCode } from "@/components/ui/qr-code.tsx";
 import { Skeleton, SkeletonLines } from "@/components/ui/skeleton.tsx";
 import { Timeline } from "@/components/ui/timeline.tsx";
 import { api } from "@/lib/api.ts";
@@ -121,6 +122,7 @@ export default async function Gallery({ searchParams }: { searchParams: Promise<
           The epoch closes in <Countdown className="font-medium" doneText="now" to={at + 40 * 86_400} />. See{" "}
           <ExternalLink href="https://example.com">the transaction</ExternalLink>.
         </p>
+        <QrCode className="size-44" label="Funding address as a QR code" text={`ethereum:${rose.address}@46630`} />
         <div className="flex flex-wrap gap-x-6 gap-y-3">
           {(["proposed", "stale", "review", "open", "ended", "cancelled", "closed"] as const).map((status) => (
             <EpochStatus key={status} status={status} />
