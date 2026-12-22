@@ -1,11 +1,11 @@
 // How the plain Markdown of content/ looks: headings, lists, tables, links and code.
-import type { Route } from "next";
 import Link from "next/link";
 import { isValidElement } from "react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { CodeBlock } from "@/components/ui/code-block.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { cx } from "@/lib/classes.ts";
+import { to } from "@/lib/pages.ts";
 
 /** GFM aligns columns with a style attribute, which the CSP blocks. The class does the same. */
 function alignmentOf(style: ComponentPropsWithoutRef<"td">["style"]): string {
@@ -16,7 +16,7 @@ function alignmentOf(style: ComponentPropsWithoutRef<"td">["style"]): string {
 const LABELS: Record<string, string> = { json: "JSON", sh: "Command", solidity: "Solidity", ts: "TypeScript" };
 
 function Fence({ children }: { children?: ReactNode }) {
-  if (!isValidElement<{ className?: string; children?: ReactNode }>(children)) return <pre>{children}</pre>;
+  if (!isValidElement<{ className?: string; children?: ReactNode }>(children)) return null;
   const { className = "", children: code } = children.props;
   const language = className.replace("language-", "");
   return (
@@ -30,7 +30,7 @@ function TextLink({ href = "", children }: ComponentPropsWithoutRef<"a">) {
   if (href.startsWith("https://")) return <ExternalLink href={href}>{children}</ExternalLink>;
   // A test of the texts checks that each of these leads somewhere.
   return (
-    <Link className="text-link" href={href as Route}>
+    <Link className="text-link" href={to(href)}>
       {children}
     </Link>
   );

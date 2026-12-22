@@ -73,7 +73,7 @@ export default async function Gallery() {
   const { items, rose, fern, sage, epochs, branches } = await load();
   const [roseEpoch] = epochs;
   const [full, review, medium, small, single] = branches;
-  if (roseEpoch === undefined || full === undefined || review === undefined || medium === undefined || small === undefined || single === undefined) return null;
+  if (full === undefined || review === undefined || medium === undefined || small === undefined || single === undefined) return null;
   const { H2, H3, P, Ul, A, Table, Thead, Tr, Th, Td, Code } = {
     H2: elements.h2, H3: elements.h3, P: elements.p, Ul: elements.ul, A: elements.a, Table: elements.table,
     Thead: elements.thead, Tr: elements.tr, Th: elements.th, Td: elements.td, Code: elements.code,

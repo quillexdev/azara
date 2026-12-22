@@ -2,8 +2,8 @@
 import type { Address } from "@azara/protocol";
 import type { Route } from "next";
 
-/** The type checker only knows addresses that are written out in a link. Here we vouch for them. */
-const to = (path: string) => path as Route;
+/** The type checker only knows addresses that are written out in a link. Whoever calls this vouches for them. */
+export const to = (path: string) => path as Route;
 
 export const PAGES = {
   home: to("/"),
