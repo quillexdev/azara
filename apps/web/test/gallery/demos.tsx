@@ -1,12 +1,19 @@
 // Only for checks on the workbench, see page.tsx: the components that need a state of their own.
 "use client";
 
+import { distributorAbi } from "@azara/protocol/abi";
+import type { AccountPayoutsResponse } from "@azara/protocol/api";
 import { useState } from "react";
+import { BranchView } from "@/components/branch/branch-view.tsx";
+import type { Branch, Recompute } from "@/components/branch/branch.ts";
+import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Dialog } from "@/components/ui/dialog.tsx";
 import { Checkbox, Field, Input, RadioGroup, Select, Textarea } from "@/components/ui/field.tsx";
 import { StepWizard } from "@/components/ui/step-wizard.tsx";
 import { showToast } from "@/lib/toasts.ts";
+import { useSite } from "@/lib/use-site.ts";
+import { useTransaction } from "@/lib/use-transaction.ts";
 
 type Who = "holders" | "fixed";
 
@@ -105,6 +112,52 @@ export function OverlayDemo() {
       >
         <p>This cancels epoch 7. Its 6.4 ETH returns to the pool. You can propose it again later.</p>
       </Dialog>
+    </div>
+  );
+}
+
+type Payout = AccountPayoutsResponse["items"][number];
+
+/** The way of a transaction from the click to the receipt. */
+export function ClaimDemo({ account, payout, label }: { account: `0x${string}`; payout: Payout; label: string }) {
+  const { transactionsOff } = useSite();
+  const { state, isBusy, send } = useTransaction();
+  const claim = () =>
+    send(
+      {
+        to: payout.distributor, abi: distributorAbi, functionName: "claim",
+        args: [BigInt(payout.epochId), account, BigInt(payout.amount), payout.proof ?? []],
+      },
+      { done: "Claimed 1 payout" },
+    );
+  return (
+    <div className="grid justify-items-start gap-4">
+      <Button disabledReason={transactionsOff} isLoading={isBusy} onClick={() => void claim()}>{label}</Button>
+      <TransactionStatus state={state} />
+    </div>
+  );
+}
+
+const STEP_MS = 120;
+
+/** Plays the steps that a computation in the browser reports. */
+export function RecomputeDemo({ branch }: { branch: Branch }) {
+  const [recompute, setRecompute] = useState<Recompute | null>(null);
+  const play = (isMatch: boolean) => {
+    const steps: Recompute[] = [
+      ...Array.from({ length: 11 }, (_, index) => ({ leaves: index / 10, tree: 0, isMatch: null })),
+      { leaves: 1, tree: 0.5, isMatch: null },
+      { leaves: 1, tree: 1, isMatch },
+    ];
+    for (const [index, step] of steps.entries()) setTimeout(setRecompute, index * STEP_MS, step);
+  };
+  return (
+    <div className="grid gap-4">
+      <BranchView branch={branch} recompute={recompute} />
+      <div className="flex gap-3">
+        <Button onClick={() => { play(true); }} variant="secondary">Recompute</Button>
+        <Button onClick={() => { play(false); }} variant="secondary">Recompute with a wrong root</Button>
+      </div>
     </div>
   );
 }

@@ -7,8 +7,8 @@
 //
 // `--wallet` puts a test wallet into the browser. `--gallery` adds a page with every component in
 // all of its states. `--then` runs a command in services/ops, where Playwright is, instead of taking
-// pictures. It gets SITE_URL, FIXTURE_PORT and WALLET_SCRIPT, the file that puts the wallet into a
-// page. `--skip-build` takes the last build of this commit. Every other option goes to shots.mjs.
+// pictures. It gets SITE_URL, SCENARIO and WALLET_SCRIPT, the file that puts the wallet into a page.
+// `--skip-build` takes the last build of this commit. Every other option goes to shots.mjs.
 // The build writes to .next, so never run this twice at the same time on the same commit.
 import { spawn } from "node:child_process";
 import { cp, mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
@@ -98,7 +98,7 @@ for (const scenario of scenarios) {
     const code = then === undefined
       ? await run("node", ["scripts/shots.mjs", site, "--out", folder, ...(hasWallet ? ["--init", wallet] : []), ...args], { cwd: OPS })
       : await run(then, [], {
-          cwd: OPS, shell: true, env: { ...process.env, SITE_URL: site, FIXTURE_PORT: String(apiPort), WALLET_SCRIPT: wallet },
+          cwd: OPS, shell: true, env: { ...process.env, SITE_URL: site, SCENARIO: scenario, WALLET_SCRIPT: wallet },
         });
     failed ||= code !== 0;
   } finally {

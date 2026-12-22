@@ -9,6 +9,7 @@
 //   empty     the contracts exist, but nobody has created a distributor
 //   waiting   the contracts don't exist yet
 //   closed    production before its opening
+//   mismatch  like live, but the API belongs to another factory than the site
 //   down      the API doesn't answer, the RPC does
 import { createServer } from "node:http";
 import { parseArgs } from "node:util";
@@ -19,7 +20,7 @@ import { address, blockAt, CHAIN_ID, createWorld, ETH, FACTORY, hash, OPERATORS,
 
 export { UNUSABLE_TOKENS, VISITOR } from "./fixture-world.mjs";
 
-export const SCENARIOS = ["live", "empty", "waiting", "closed", "down"];
+export const SCENARIOS = ["live", "empty", "waiting", "closed", "mismatch", "down"];
 
 const HOUR = 3_600;
 const DAY = 24 * HOUR;
@@ -34,9 +35,10 @@ class Refusal extends Error {
 const missing = (code) => new Refusal(404, code);
 
 function configOf(scenario) {
-  const contractsReady = scenario === "live" || scenario === "empty";
+  const contractsReady = ["live", "empty", "mismatch"].includes(scenario);
   return {
-    env: scenario === "closed" ? "production" : "staging", chainId: CHAIN_ID, factory: FACTORY, contractsReady,
+    env: scenario === "closed" ? "production" : "staging", chainId: CHAIN_ID,
+    factory: scenario === "mismatch" ? address("another factory") : FACTORY, contractsReady,
     siteOpen: scenario !== "closed", explorerUrl: EXPLORER, operators: contractsReady ? OPERATORS : null,
     assets: [{ ...ETH, maxPool: "2000000000000000000" }, { ...WETH, maxPool: "2000000000000000000" }, { ...USDG, maxPool: "5000000000" }],
     periods: [DAY, 7 * DAY, 14 * DAY, 30 * DAY],
@@ -211,7 +213,7 @@ const ADDRESS = "(0x[0-9a-f]{40})";
 const HASH = "(0x[0-9a-f]{64})";
 
 function createRoutes(scenario, world) {
-  const entries = scenario === "live" ? world.entries : [];
+  const entries = scenario === "live" || scenario === "mismatch" ? world.entries : [];
   const now = () => Math.floor(Date.now() / 1_000);
   const asOf = () => ({ asOfBlock: String(blockAt(now() - 900)), asOfTime: now() - 900 });
   const entryOf = (at) => entries.find(({ of }) => of.address === at) ?? raise(missing("DISTRIBUTOR_NOT_FOUND"));

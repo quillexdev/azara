@@ -1,4 +1,4 @@
-import "./settings.ts";
+import { TEST_SETTINGS } from "./settings.ts";
 import { computeEpoch, hashLeaf, verifyProof, writeResult } from "@azara/protocol";
 import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
 import { epochStatusSchema, payoutStatusSchema, preflightReasonSchema } from "@azara/protocol/api";
@@ -64,12 +64,12 @@ describe("the live scenario", () => {
 
   test("sends nothing that the schemas don't know", async () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.now()); // or the two answers could name different seconds
-    const [first] = distributors;
+    const address = distributors[0]?.address ?? VISITOR;
     const raw = async (path: string): Promise<unknown> => (await fetch(`${fixture.url}/v1${path}`)).json();
     expect(await raw("/config")).toEqual(await api.config());
     expect(await raw("/launch")).toEqual(await api.launch());
     expect(await raw("/stats")).toEqual(await api.stats());
-    expect(await raw(`/distributors/${first?.address ?? ""}`)).toEqual(first);
+    expect(await raw(`/distributors/${address}`)).toEqual(await api.distributor(address));
     expect(await raw(`/accounts/${VISITOR}/payouts`)).toEqual(await api.accountPayouts(VISITOR));
   });
 
@@ -146,7 +146,7 @@ describe("the live scenario", () => {
 });
 
 describe("the other scenarios", () => {
-  const load = async (scenario: "empty" | "waiting" | "closed") => {
+  const load = async (scenario: "empty" | "waiting" | "closed" | "mismatch") => {
     const fixture = await startFixture({ scenario });
     try {
       const api = createApi(fixture.url);
@@ -176,6 +176,13 @@ describe("the other scenarios", () => {
     const { config, launch } = await load("closed");
     expect(config).toMatchObject({ env: "production", siteOpen: false });
     expect(launch).toBeNull();
+  });
+
+  test("mismatch names another factory", async () => {
+    const { config, list } = await load("mismatch");
+    expect(config.contractsReady).toBe(true);
+    expect(config.factory).not.toBe(TEST_SETTINGS.NEXT_PUBLIC_FACTORY_ADDRESS);
+    expect(list.items.length).toBeGreaterThan(0);
   });
 
   test("down doesn't answer at all", async () => {

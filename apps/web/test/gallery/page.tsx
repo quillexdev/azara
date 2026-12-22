@@ -31,7 +31,7 @@ import { WALLET_TEXT } from "@/lib/errors.ts";
 import { bpsText, dayText, percentText } from "@/lib/format.ts";
 import { PAGES } from "@/lib/pages.ts";
 import { VISITOR } from "@/test/fixture-api.mjs";
-import { FormDemo, OverlayDemo, WizardDemo } from "./demos.tsx";
+import { ClaimDemo, FormDemo, OverlayDemo, RecomputeDemo, WizardDemo } from "./demos.tsx";
 
 const HASH = `0x${"5a7b".repeat(16)}` as const;
 /** As remark-gfm writes it for a column that is aligned to the right. */
@@ -66,11 +66,15 @@ async function load() {
   const epochs = await Promise.all([
     api.epoch(rose.address, 6), api.epoch(rose.address, 7), api.epoch(fern.address, 1), api.epoch(sage.address, 38), api.epoch(solo.address, 1),
   ]);
-  return { items, rose, fern, sage, epochs, branches: await Promise.all(epochs.map(branchFor)) };
+  const open = (await api.accountPayouts(VISITOR, { limit: 100 })).items.filter(({ expiresAt }) => (expiresAt ?? 0) > Date.now() / 1_000);
+  return {
+    items, rose, fern, sage, epochs, branches: await Promise.all(epochs.map(branchFor)),
+    claimable: open.find(({ status }) => status === "claimable"), claimed: open.find(({ status }) => status === "claimed"),
+  };
 }
 
 export default async function Gallery() {
-  const { items, rose, fern, sage, epochs, branches } = await load();
+  const { items, rose, fern, sage, epochs, branches, claimable, claimed } = await load();
   const [roseEpoch] = epochs;
   const [full, review, medium, small, single] = branches;
   if (full === undefined || review === undefined || medium === undefined || small === undefined || single === undefined) return null;
@@ -134,6 +138,7 @@ export default async function Gallery() {
           <BranchView branch={medium} visitor={VISITOR} />
           <BranchView branch={small} />
           <BranchView branch={single} />
+          <RecomputeDemo branch={medium} />
         </div>
       </Show>
 
@@ -206,6 +211,13 @@ export default async function Gallery() {
           <TransactionStatus state={{ step: "failed", hash: null, explanation: { text: WALLET_TEXT.declined } }} />
           <TransactionStatus state={{ step: "failed", hash: HASH, explanation: { text: WALLET_TEXT.failedOnChain } }} />
           <TransactionStatus state={{ step: "failed", hash: null, explanation: { text: WALLET_TEXT.wrongNetwork, action: "switch-network" } }} />
+        </div>
+      </Show>
+
+      <Show title="useTransaction">
+        <div className="flex flex-wrap gap-12">
+          {claimable !== undefined && <ClaimDemo account={VISITOR} label="Claim 1 payout" payout={claimable} />}
+          {claimed !== undefined && <ClaimDemo account={VISITOR} label="Claim it again" payout={claimed} />}
         </div>
       </Show>
 

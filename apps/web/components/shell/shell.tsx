@@ -15,6 +15,7 @@ import { WalletDialog } from "./wallet-dialog.tsx";
 export async function Shell({ children }: { children: ReactNode }) {
   const [{ config, isMismatched, transactionsOff }, closed, jar] = await Promise.all([getSite(), isClosed(), cookies()]);
   const isReady = config?.contractsReady ?? false;
+  const factory = isReady && !isMismatched && config !== null ? config.factory : null;
   return (
     <SiteProvider config={config} transactionsOff={transactionsOff}>
       <a
@@ -36,7 +37,7 @@ export async function Shell({ children }: { children: ReactNode }) {
         <main className="flex-1 outline-none" id="main" tabIndex={-1}>
           {children}
         </main>
-        <Footer factory={isReady && config !== null ? config.factory : null} isClosed={closed} theme={parseTheme(jar.get(THEME_COOKIE)?.value)} />
+        <Footer factory={factory} isClosed={closed} theme={parseTheme(jar.get(THEME_COOKIE)?.value)} />
       </div>
       {!closed && <WalletDialog />}
       <Toaster />
