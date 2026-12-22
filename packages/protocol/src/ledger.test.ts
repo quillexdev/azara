@@ -68,7 +68,7 @@ describe("writing", () => {
   });
 
   test("rejects a share of zero", () => {
-    const { exclude: _exclude, opening: _opening, transfers: _transfers, token: _token, ...common } = V2;
+    const { exclude, opening, transfers, token, ...common } = V2;
     expect(() =>
       writeLedger({ ...common, mode: "fixed-split", shares: [{ account: account(1), share: 0n }] }),
     ).toThrow(expect.objectContaining({ code: "BAD_LINE" }));
@@ -77,7 +77,7 @@ describe("writing", () => {
 
 describe("reading", () => {
   test("returns the header it was written with", () => {
-    const { exclude: _exclude, opening: _opening, transfers: _transfers, ...header } = V2;
+    const { exclude, opening, transfers, ...header } = V2;
     expect(readLedgerHeader(writeLedger(V2))).toEqual(header);
   });
 

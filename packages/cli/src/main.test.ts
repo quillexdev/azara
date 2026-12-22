@@ -10,7 +10,9 @@ const MAIN = fileURLToPath(new URL("./main.ts", import.meta.url));
 const VECTORS = fileURLToPath(new URL("../../../engine/vectors/", import.meta.url));
 const vector = (file: string) => path.join(VECTORS, file);
 const scratch = mkdtempSync(path.join(tmpdir(), "azara-cli-"));
-afterAll(() => rmSync(scratch, { recursive: true }));
+afterAll(() => {
+  rmSync(scratch, { recursive: true });
+});
 
 function azara(...args: string[]) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [MAIN, ...args], { encoding: "utf8" });

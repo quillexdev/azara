@@ -79,7 +79,11 @@ export function checkProperties(bytes: Uint8Array, input: LedgerInput): void {
     .filter(({ amount }) => amount > 0n && amount >= input.minAmount)
     .sort((a, b) => (a.account < b.account ? -1 : 1));
   must(epoch.weightTotal === whole && expected.length === payouts.length, "P3");
-  must(expected.every(({ account, amount }, i) => payouts[i]?.account === account && payouts[i]?.amount === amount), "P3");
+  const same = expected.every(({ account, amount }, i) => {
+    const payout = payouts[i];
+    return payout?.account === account && payout.amount === amount;
+  });
+  must(same, "P3");
   must(payouts.every(({ account }, i) => i === 0 || (payouts[i - 1]?.account ?? "") < account), "P4");
 
   const { chainId, distributor, epochId } = input;
