@@ -17,7 +17,7 @@ export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 const CACHED = { revalidate: 60 };
 
-/** The texts never wait for data. Whatever comes from the API follows, or stays away. */
+/** Only what needs the API waits for it, and stays away when there is nothing to show. */
 export default function HomePage() {
   return (
     <>

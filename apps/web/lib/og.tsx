@@ -36,20 +36,21 @@ type Props = {
 };
 
 export function drawOgImage({ title, facts = [], branch = null }: Props): ImageResponse {
+  const fontSize = title.length > 60 ? 46 : title.length > 40 ? 56 : 72;
   return new ImageResponse(
     (
       <div style={{ display: "flex", width: "100%", height: "100%", padding: 60, gap: 56, background: COLOUR.bg, color: COLOUR.ink }}>
         <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
           <Drawing height={64} viewBox="0 0 98 32" width={196}>{LOGO}</Drawing>
-          <div style={{ marginTop: "auto", fontSize: title.length > 40 ? 56 : 72, fontWeight: 700, lineHeight: 1.1, letterSpacing: "-0.015em" }}>
+          <div style={{ marginTop: "auto", fontSize, fontWeight: 700, lineHeight: 1.1, letterSpacing: "-0.015em", wordBreak: "break-word" }}>
             {title}
           </div>
           {facts.length > 0 && (
-            <div style={{ display: "flex", gap: 44, marginTop: 36 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", columnGap: 36, rowGap: 12, marginTop: 32 }}>
               {facts.map(({ label, value }) => (
                 <div key={label} style={{ display: "flex", flexDirection: "column" }}>
-                  <div style={{ fontSize: 24, color: COLOUR.muted }}>{label}</div>
-                  <div style={{ fontSize: 32 }}>{value}</div>
+                  <div style={{ fontSize: 22, color: COLOUR.muted }}>{label}</div>
+                  <div style={{ fontSize: 28 }}>{value}</div>
                 </div>
               ))}
             </div>
