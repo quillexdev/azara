@@ -73,7 +73,7 @@ export function buildContracts(): ContractBuilds {
   // A folder of its own, because tests build at the same time as others.
   const folder = mkdtempSync(path.join(tmpdir(), "azara-contracts-"));
   try {
-    const builds = compile(path.join(folder, "out"), path.join(folder, "cache"));
+    const builds = compile(folder);
     mkdirSync(path.dirname(FILE), { recursive: true });
     const part = `${FILE}.${process.pid}`;
     writeFileSync(part, JSON.stringify(builds));
@@ -84,15 +84,19 @@ export function buildContracts(): ContractBuilds {
   }
 }
 
-function compile(out: string, cache: string): ContractBuilds {
+function compile(folder: string): ContractBuilds {
+  // `forge inspect` compiles again without the syntax tree, so the two must not share their output.
+  const outOf = (command: string) => path.join(folder, command, "out");
   const forge = (command: string, ...args: string[]) =>
-    execFileSync("forge", [command, "--out", out, "--cache-path", cache, ...args], { cwd: SOURCES, encoding: "utf8", maxBuffer: 1 << 28 });
+    execFileSync("forge", [command, "--out", outOf(command), "--cache-path", path.join(folder, command, "cache"), ...args], {
+      cwd: SOURCES, encoding: "utf8", maxBuffer: 1 << 28,
+    });
   forge("build", "--ast", "src", TOKENS, WALLETS);
 
   const compilers = new Set<string>();
   const contracts = Object.fromEntries(
     Object.entries(FILES).map(([name, file]) => {
-      const text = readFileSync(path.join(out, path.basename(file), `${name}.json`), "utf8");
+      const text = readFileSync(path.join(outOf("build"), path.basename(file), `${name}.json`), "utf8");
       const { abi, ast, bytecode, deployedBytecode, metadata } = JSON.parse(text) as Artifact;
       compilers.add(`v${metadata.compiler.version}`);
       const names = immutableNames(ast);

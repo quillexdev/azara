@@ -15,18 +15,19 @@ type Usage = {
  * measures again whenever it runs, and fails when a number here is more than 5% off.
  */
 export const MEASURED = {
-  createDistributor: { gas: 2_600_000n, bytes: 260n },
-  createDistributorWithSplitter: { gas: 3_600_000n, bytes: 324n },
+  createDistributor: { gas: 2_235_959n, bytes: 228n },
+  createDistributorWithSplitter: { gas: 2_989_954n, bytes: 292n },
   /** ETH sent to a distributor. */
-  fund: { gas: 30_000n, bytes: 0n },
-  propose: { gas: 250_000n, bytes: 580n },
-  attest: { gas: 60_000n, bytes: 100n },
+  fund: { gas: 22_529n, bytes: 0n },
+  propose: { gas: 215_952n, bytes: 548n },
+  attest: { gas: 44_063n, bytes: 100n },
   /** With 25 recipients, so the proof has five hashes. */
-  claim: { gas: 80_000n, bytes: 324n },
-  close: { gas: 60_000n, bytes: 36n },
-  release: { gas: 60_000n, bytes: 4n },
-  /** A transfer to an account that had none of the token. */
-  transferToken: { gas: 52_000n, bytes: 68n },
+  claim: { gas: 81_161n, bytes: 324n },
+  close: { gas: 33_460n, bytes: 36n },
+  /** The first one for a beneficiary that had nothing yet. */
+  release: { gas: 103_812n, bytes: 4n },
+  /** To an account that had none of the token yet. */
+  transferToken: { gas: 51_411n, bytes: 68n },
 } as const satisfies Record<string, Usage>;
 
 export type Action = keyof typeof MEASURED;

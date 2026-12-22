@@ -7,7 +7,7 @@ import { createOutboxStore, writeSetting } from "@azara/db";
 import { contractArtifacts } from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
 import type { TestDatabase } from "@azara/db/testing";
-import type { Address, Hex } from "@azara/protocol";
+import type { Address } from "@azara/protocol";
 import { asc } from "drizzle-orm";
 import { createWalletClient, erc20Abi, http } from "viem";
 import { robinhoodTestnet } from "viem/chains";
@@ -199,7 +199,7 @@ describe("the factory is not deployed", () => {
 
   it("when the trial run leaves other code", async () => {
     const ops = await setUp();
-    const client = lying(chain.reader, { call: () => Promise.resolve({ data: "0x6001" as Hex }) });
+    const client = lying(chain.reader, { call: () => Promise.resolve({ data: "0x6001" }) });
     await expect(ops.open(deployFactory, { client })).rejects.toThrow("did not leave the code that was built");
     await expectNothingSent(ops);
   });
