@@ -15,5 +15,5 @@ allowBuilds:
 catalog:
   "@types/node": 24.19.5
   typescript: 5.9.3
-  viem: 2.58.15
+  viem: 2.58.14
   zod: 4.6.7
