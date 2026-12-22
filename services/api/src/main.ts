@@ -9,8 +9,12 @@ import { z } from "zod";
 import { createApp } from "./app.ts";
 import { startServer } from "./server.ts";
 
-/** The part of the RPC's pace that is left for contracts of strangers, so that they never slow down the rest. */
-const FOR_STRANGERS = 0.4;
+/**
+ * The part of the RPC's pace that is left for contracts of strangers, so that they never slow down
+ * the rest. It is the larger one, because checking a token takes many requests, and what Azara's
+ * own contracts are asked travels together.
+ */
+const FOR_STRANGERS = 0.6;
 
 await startService({
   name: "api",
