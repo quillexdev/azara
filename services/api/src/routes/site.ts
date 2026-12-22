@@ -1,5 +1,6 @@
 // What a client needs before anything else, and the numbers on the home page.
 import { MAX_RECIPIENTS, MAX_TRANSFERS } from "@azara/chain/snapshot";
+import { START_RANGE } from "@azara/chain/transfers";
 import { readSetting } from "@azara/db";
 import { distributors, epochs, factories, ledgers } from "@azara/db/schema";
 import { MAX_EXCLUDED, MAX_SHARES, ZERO_ADDRESS } from "@azara/protocol";
@@ -18,8 +19,6 @@ import { createCache, fromChain } from "../flow.ts";
 import { answers } from "../openapi.ts";
 import { asOf, readHead } from "../page.ts";
 
-/** START_RANGE in AzaraFactory.sol. */
-const START_RANGE_SECONDS = 31 * 86_400;
 const LOOK_AGAIN_MS = 10_000;
 
 const configRoute = createRoute({
@@ -77,7 +76,7 @@ export function addSite(app: App, context: ApiContext): void {
         maxReviewPeriod: Number(limits.maxReviewPeriod),
         minClaimWindow: Number(limits.minClaimWindow),
         maxClaimWindow: Number(limits.maxClaimWindow),
-        startRange: START_RANGE_SECONDS,
+        startRange: Number(START_RANGE),
         maxShares: MAX_SHARES,
         maxExcluded: MAX_EXCLUDED,
         maxTransfers: MAX_TRANSFERS,

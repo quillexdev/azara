@@ -1,9 +1,10 @@
 // What keeps distributors going besides new epochs: closing old ones, moving the revenue
 // that waits in splitters, and building ledgers again that the database has lost.
+import { HistoryGone } from "@azara/chain/balances";
 import type { BlockTime } from "@azara/chain/blocks";
 import { maxPoolOf } from "@azara/chain/config";
 import { reconcileLedger } from "@azara/chain/reconcile";
-import { createTransferStore, reachesBackTo } from "@azara/db";
+import { createTransferStore } from "@azara/db";
 import { distributors, epochs, payouts, splitters } from "@azara/db/schema";
 import { AzaraError, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
@@ -72,8 +73,12 @@ function inEther({ config }: Publisher, asset: Address, amount: bigint): bigint 
 
 type EpochRow = typeof epochs.$inferSelect;
 
-/** When to look again at epochs that Azara has no payouts for, by name. */
-export type Strangers = Map<string, number>;
+export type Strangers = {
+  /** When to look again at epochs that Azara has no payouts for, by name. */
+  later: Map<string, number>;
+  /** Tokens that were read again from the start for such an epoch. Once has to be enough. */
+  readAgain: Set<Address>;
+};
 
 /**
  * Looks at epochs that our key proposed and that Azara has no payouts for. After a loss of
@@ -94,41 +99,51 @@ export async function checkProposals(context: Publisher, strangers: Strangers, n
   for (const epoch of unknown) {
     signal.throwIfAborted();
     const name = `${epoch.distributor}:${epoch.id}:${epoch.dataHash}`;
-    if ((strangers.get(name) ?? 0) > Date.now()) continue;
+    if ((strangers.later.get(name) ?? 0) > Date.now()) continue;
     try {
-      const again = await recover(context, epoch, now);
-      if (again === null) strangers.delete(name);
-      else strangers.set(name, Date.now() + again);
+      const again = await recover(context, strangers.readAgain, epoch, now);
+      if (again === null) strangers.later.delete(name);
+      else strangers.later.set(name, Date.now() + again);
     } catch (error) {
       if (signal.aborted) throw error;
       log.warn({ err: error, distributor: epoch.distributor, epochId: epoch.id }, "could not build an epoch again");
-      strangers.set(name, Date.now() + HOUR / 6);
+      strangers.later.set(name, Date.now() + HOUR / 6);
     }
   }
 }
 
 /** Returns after how many milliseconds to look again, or null when the ledger is back. */
-async function recover(context: Publisher, epoch: EpochRow, now: BlockTime): Promise<number | null> {
-  const { db, client, config, log } = context;
+async function recover(context: Publisher, readAgain: Set<Address>, epoch: EpochRow, now: BlockTime): Promise<number | null> {
+  const { db, client, config, log, alert } = context;
   const { distributor, policyHash, periodStart, periodEnd, startBlock, endBlock, pool, dataHash } = epoch;
   const policy = await readPolicy(db, policyHash);
   if (policy === null) return HOUR;
   const order: EpochOrder = { distributor, epochId: BigInt(epoch.id), policy, policyHash, periodStart, periodEnd, pool };
   const store = createTransferStore(db);
-  if (policy.mode === "holders-twab" && !(await reachesBackTo(db, policy.token, startBlock))) {
+  /** Has the indexer read the token anew, but only once, because others wait for it meanwhile. */
+  const startOver = async () => {
     if (epoch.status === "cancelled") return Infinity;
+    if (policy.mode !== "holders-twab" || readAgain.has(policy.token)) {
+      const message = `the ledger of epoch ${epoch.id} of ${distributor} is lost, and can't be computed again`;
+      alert("RECOMPUTE_MISMATCH", message, { distributor, epochId: epoch.id, dataHash });
+      return Infinity;
+    }
+    readAgain.add(policy.token);
     await store.forget(policy.token);
     return HOUR / 12;
-  }
-  let built: BuiltEpoch;
+  };
+  let built: BuiltEpoch | null = null;
   try {
-    built = await computeOrder({ store, chainId: config.chainId }, order, { startBlock, endBlock });
+    // Nobody can have computed anything from blocks that don't exist yet.
+    if (endBlock <= now.number) built = await computeOrder({ store, chainId: config.chainId }, order, { startBlock, endBlock });
   } catch (error) {
-    if (error instanceof AzaraError && error.code === "BLOCK_NOT_FOUND") return 0; // the indexer is still reading
-    throw error;
+    if (!(error instanceof AzaraError)) throw error;
+    if (error.code === "BLOCK_NOT_FOUND") return 0; // the indexer is still reading
+    if (error instanceof HistoryGone || error.code === "RECONCILIATION_FAILED") return await startOver();
+    // We would never have proposed an epoch that can't be computed, for example because it is too large.
   }
 
-  if (built.result.dataHash === dataHash) {
+  if (built !== null && built.result.dataHash === dataHash) {
     const packed = await packLedger(built);
     const isDone = epoch.status === "closed" || (epoch.claimableAt !== null && epoch.claimableAt <= now.timestamp);
     await db.transaction(async (tx) => {
@@ -141,14 +156,8 @@ async function recover(context: Publisher, epoch: EpochRow, now: BlockTime): Pro
   }
   if (epoch.status === "cancelled") return Infinity;
   // Before anybody is blamed, make sure that our own copy of the transfers is right.
-  if (policy.mode === "holders-twab" && built.input.mode === "holders-twab") {
-    const { ok } = await reconcileLedger(client, built.input, dataHash);
-    if (!ok) {
-      await store.forget(policy.token);
-      return HOUR / 12;
-    }
-  }
-  context.alert("UNEXPECTED_PROPOSAL", `epoch ${epoch.id} of ${distributor} was proposed with our key, but not by us`, {
+  if (built?.input.mode === "holders-twab" && !(await reconcileLedger(client, built.input, dataHash)).ok) return await startOver();
+  alert("UNEXPECTED_PROPOSAL", `epoch ${epoch.id} of ${distributor} was proposed with our key, but not by us`, {
     distributor, epochId: epoch.id, txHash: epoch.proposeTx,
   });
   if (epoch.status === "proposed" || (epoch.claimableAt ?? 0n) > now.timestamp) await cancelEpoch(context, distributor, order.epochId);

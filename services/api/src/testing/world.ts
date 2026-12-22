@@ -1,12 +1,11 @@
 // Azara for tests: contracts on a private chain, a database that the indexer fills, and the API
 // on top. No service runs by itself, so every test decides what has happened so far.
 import { gzipSync } from "node:zlib";
-import { safeBlock } from "@azara/chain/blocks";
 import type { ChainConfig } from "@azara/chain/config";
 import { deployAzara, ISSUER } from "@azara/chain/testing/azara";
 import type { NewDistributor } from "@azara/chain/testing/azara";
 import type { TestChain } from "@azara/chain/testing/anvil";
-import { chunk, createTransferStore } from "@azara/db";
+import { chunk } from "@azara/db";
 import { ledgers, payouts, policies } from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
 import { canonicalizePolicy, hashPolicy, proofAt, writeResult, ZERO_ADDRESS } from "@azara/protocol";
@@ -20,9 +19,8 @@ import type { PublicClient } from "viem";
 import { robinhoodTestnet } from "viem/chains";
 import { expect, inject } from "vitest";
 import type { z } from "zod";
-import { syncContracts } from "../../../indexer/src/contracts.ts";
 import { registerFactory } from "../../../indexer/src/factory.ts";
-import { syncTokens } from "../../../indexer/src/token.ts";
+import { createTestIndexer } from "../../../indexer/src/testing/index.ts";
 import { createApp } from "../app.ts";
 import type { ApiContext, App } from "../context.ts";
 
@@ -77,8 +75,7 @@ export async function createWorld(chain: TestChain, change: Partial<Omit<ApiCont
     db, client: chain.reader, strangers: chain.reader, explorer: null, log, commit: COMMIT, webOrigin: WEB_ORIGIN, hidden: [], peerSecret: null,
     ...change, config,
   };
-  const store = createTransferStore(db);
-  const { signal } = new AbortController();
+  const index = createTestIndexer({ db, client: chain.reader, config, log });
   let isRegistered = false;
 
   /** The publisher's part, as docs/06 section 5 describes it: stores a ledger with its payouts and proposes it. */
@@ -108,8 +105,7 @@ export async function createWorld(chain: TestChain, change: Partial<Omit<ApiCont
     async index() {
       if (!isRegistered) await registerFactory({ db, client: chain.reader, explorer: null }, config.chainId, config.factory);
       isRegistered = true;
-      await syncContracts({ db, client: chain.reader, config, signal });
-      await syncTokens({ db, client: chain.reader, explorer: null, log, signal }, store, await safeBlock(chain.reader, config.safeMode));
+      await index();
     },
 
     /** A distributor whose first period starts now, with money in it. */

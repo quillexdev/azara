@@ -6,12 +6,14 @@ import {
 } from "drizzle-orm/pg-core";
 
 /** The migration these definitions belong to. Services wait until the database has reached it. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 const address = () => text().$type<Address>();
 const hash = () => text().$type<Hex>();
 const int64 = () => bigint({ mode: "bigint" });
+const uint64 = () => numeric({ precision: 20, scale: 0, mode: "bigint" });
 const uint256 = () => numeric({ precision: 78, scale: 0, mode: "bigint" });
+const anyInteger = () => numeric({ mode: "bigint" });
 const time = () => timestamp({ withTimezone: true });
 const bytes = customType<{ data: Uint8Array; driverData: Buffer }>({
   dataType: () => "bytea",
@@ -64,6 +66,8 @@ export const chainCursors = pgTable("chain_cursors", {
   stream: text().primaryKey(),
   startBlock: int64().notNull(),
   nextBlock: int64().notNull(),
+  /** Transfers before this block were replaced by the balances that they add up to. */
+  summedUpTo: int64(),
   updatedAt: time().notNull().defaultNow(),
 });
 
@@ -77,7 +81,7 @@ export const chainEvents = pgTable("chain_events", {
   address: address().notNull(),
   topics: hash().array().notNull(),
   data: hash().notNull(),
-}, (table) => [primaryKey({ columns: [table.blockNumber, table.logIndex] })]);
+}, (table) => [primaryKey({ columns: [table.blockNumber, table.logIndex, table.blockHash] })]);
 
 export const factories = pgTable("factories", {
   address: address().primaryKey(),
@@ -139,8 +143,8 @@ export const epochs = pgTable("epochs", {
   recipients: int64().notNull(),
   periodStart: int64().notNull(),
   periodEnd: int64().notNull(),
-  startBlock: int64().notNull(),
-  endBlock: int64().notNull(),
+  startBlock: uint64().notNull(),
+  endBlock: uint64().notNull(),
   proposedBlock: int64().notNull(),
   proposedAt: int64().notNull(),
   claimableAt: int64(),
@@ -173,7 +177,7 @@ export const fundings = pgTable("fundings", {
   amount: uint256().notNull(),
   viaSplitter: boolean().notNull(),
   blockTime: int64().notNull(),
-}, (table) => [primaryKey({ columns: [table.blockNumber, table.logIndex] })]);
+}, (table) => [primaryKey({ columns: [table.distributor, table.blockNumber, table.logIndex] })]);
 
 // ------------------------------------------------------------------- tokens
 
@@ -199,7 +203,7 @@ export const balanceCheckpoints = pgTable("balance_checkpoints", {
   token: address().notNull(),
   blockNumber: int64().notNull(),
   account: address().notNull(),
-  balance: uint256().notNull(),
+  balance: anyInteger().notNull(),
 }, (table) => [primaryKey({ columns: [table.token, table.blockNumber, table.account] })]);
 
 // ------------------------------------------------------------- distribution

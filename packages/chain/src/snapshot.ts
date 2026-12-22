@@ -53,18 +53,19 @@ export async function buildLedgerInput(context: SnapshotContext): Promise<Ledger
     return { ...common, mode: "fixed-split", shares };
   }
   const { token, exclude } = policy;
-  // The end first: it throws when the store has not read that far yet.
-  const known = await store.nextBlock(token);
-  if (known === null || known < window.endBlock) {
-    throw new AzaraError("BLOCK_NOT_FOUND", `the transfers of ${token} are not read up to block ${window.endBlock} yet`);
-  }
-  const opening = [...(await balancesAt(store, token, window.startBlock))].map(([account, balance]) => ({ account, balance }));
-  const transfers: Transfer[] = [];
-  for await (const batch of store.transfers(token, window.startBlock, window.endBlock)) {
-    transfers.push(...batch);
-    if (transfers.length > MAX_TRANSFERS) {
-      throw new AzaraError("CAPACITY_EXCEEDED", `more than ${MAX_TRANSFERS} transfers in one epoch`);
+  return await store.read(async (view) => {
+    const stored = await view.stored(token);
+    if (stored === null || stored.next < window.endBlock) {
+      throw new AzaraError("BLOCK_NOT_FOUND", `the transfers of ${token} are not read up to block ${window.endBlock} yet`);
     }
-  }
-  return { ...common, mode: "holders-twab", token, exclude, opening, transfers };
+    const opening = [...(await balancesAt(view, token, window.startBlock))].map(([account, balance]) => ({ account, balance }));
+    const transfers: Transfer[] = [];
+    for await (const batch of view.transfers(token, window.startBlock, window.endBlock)) {
+      for (const transfer of batch) transfers.push(transfer);
+      if (transfers.length > MAX_TRANSFERS) {
+        throw new AzaraError("CAPACITY_EXCEEDED", `more than ${MAX_TRANSFERS} transfers in one epoch`);
+      }
+    }
+    return { ...common, mode: "holders-twab", token, exclude, opening, transfers };
+  });
 }

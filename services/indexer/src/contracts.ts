@@ -6,12 +6,13 @@ import type { BlockTime } from "@azara/chain/blocks";
 import type { ChainConfig } from "@azara/chain/config";
 import { addressToTopic, readLogs, transferTopics } from "@azara/chain/logs";
 import type { Log, LogQuery } from "@azara/chain/logs";
-import type { Db } from "@azara/db";
 import { chunk } from "@azara/db";
+import type { Db, Tx } from "@azara/db";
 import { chainCursors, chainEvents, chainHead, distributors, factories, splitters } from "@azara/db/schema";
 import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { factoryAbi } from "@azara/protocol/abi";
+import type { Logger, Watch } from "@azara/shared";
 import { and, asc, eq, gte, lte, max, sql } from "drizzle-orm";
 import { BlockNotFoundError, decodeEventLog } from "viem";
 import type { Hex, PublicClient } from "viem";
@@ -22,13 +23,18 @@ export const CONTRACTS = "contracts";
 
 /** So much is read before the progress is stored. */
 const BLOCKS_PER_STEP = 500_000n;
+/** Every block with new events costs one request, so a step ends after this many of them. */
+const EVENT_BLOCKS_PER_STEP = 500;
 const ADDRESSES_PER_QUERY = 500;
 
 export type SyncContext = {
   db: Db;
   client: PublicClient;
   config: Pick<ChainConfig, "assets" | "safeMode">;
+  log: Logger;
+  watch: Watch;
   signal: AbortSignal;
+  eventBlocksPerStep?: number;
 };
 
 /** Reads everything up to the newest block. */
@@ -36,14 +42,17 @@ export async function syncContracts(context: SyncContext): Promise<{ latest: Blo
   const { db, client, config, signal } = context;
   const latest = await blockTime(client, "latest");
   const safe = await safeBlock(client, config.safeMode);
-  for (;;) {
+  const [cursor] = await db.select().from(chainCursors).where(eq(chainCursors.stream, CONTRACTS));
+  let next = cursor?.nextBlock ?? latest.number + 1n;
+  // Once something could not be stored, the progress stays there, and the next round reads it again.
+  let isComplete = true;
+  while (next <= latest.number) {
     signal.throwIfAborted();
-    const [cursor] = await db.select().from(chainCursors).where(eq(chainCursors.stream, CONTRACTS));
-    if (cursor === undefined || cursor.nextBlock > latest.number) break;
-    const last = cursor.nextBlock + BLOCKS_PER_STEP - 1n;
-    const toBlock = last < latest.number ? last : latest.number;
-    await syncRange(context, cursor.nextBlock, toBlock, safe);
-    if (toBlock === latest.number) break;
+    const last = next + BLOCKS_PER_STEP - 1n;
+    const range = { fromBlock: next, toBlock: last < latest.number ? last : latest.number };
+    const step = await syncRange(context, range, isComplete ? safe.number : null);
+    isComplete &&= step.isComplete;
+    next = step.upTo + 1n;
   }
   await storeHead(db, latest, safe);
   return { latest, safe };
@@ -57,47 +66,72 @@ export async function storeHead(db: Db, latest: BlockTime, safe: BlockTime): Pro
   await db.insert(chainHead).values(values).onConflictDoUpdate({ target: chainHead.id, set: values });
 }
 
-async function syncRange(context: SyncContext, fromBlock: bigint, toBlock: bigint, safe: BlockTime): Promise<void> {
-  const { db, client } = context;
+const idOf = ({ blockNumber, logIndex, blockHash }: Pick<ChainEvent, "blockNumber" | "logIndex" | "blockHash">) =>
+  `${blockNumber}:${logIndex}:${blockHash}`;
+
+/**
+ * Compares a range of blocks with what is stored, and stores what is different. Returns the
+ * last block that it got to. The progress is only noted up to the safe block, and not at all
+ * when `safe` is null or when a distributor could not be brought up to date.
+ */
+async function syncRange(
+  context: SyncContext,
+  { fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint },
+  safe: bigint | null,
+): Promise<{ upTo: bigint; isComplete: boolean }> {
+  const { db, client, log, watch, eventBlocksPerStep = EVENT_BLOCKS_PER_STEP } = context;
   const found = await readRange(context, fromBlock, toBlock);
   const stored = await db
     .select()
     .from(chainEvents)
     .where(and(gte(chainEvents.blockNumber, fromBlock), lte(chainEvents.blockNumber, toBlock)))
     .orderBy(asc(chainEvents.blockNumber), asc(chainEvents.logIndex));
+  const [foundIds, storedIds] = [new Set(found.map(idOf)), new Set(stored.map(idOf))];
+  const added = found.filter((event) => !storedIds.has(idOf(event)));
+  const blocks = [...new Set(added.map(({ blockNumber }) => blockNumber))];
+  const upTo = blocks.length > eventBlocksPerStep ? (blocks[eventBlocksPerStep - 1] ?? toBlock) : toBlock;
 
-  const idOf = (event: Pick<ChainEvent, "blockNumber" | "logIndex" | "blockHash">) =>
-    `${event.blockNumber}:${event.logIndex}:${event.blockHash}`;
-  const foundIds = new Set(found.map(idOf));
-  const storedIds = new Set(stored.map(idOf));
-  const gone = stored.filter((event) => !foundIds.has(idOf(event)));
+  const gone = stored.filter((event) => event.blockNumber <= upTo && !foundIds.has(idOf(event)));
   await confirmReorg(client, gone);
-  const fresh = await addTimes(client, found.filter((event) => !storedIds.has(idOf(event))));
+  const fresh = await addTimes(client, added.filter(({ blockNumber }) => blockNumber <= upTo));
 
-  const nextBlock = (toBlock < safe.number ? toBlock : safe.number) + 1n;
+  let isComplete = true;
   await db.transaction(async (tx) => {
-    const broken = new Set(gone.map(({ distributor }) => distributor));
-    for (const { blockNumber, logIndex } of gone) {
-      await tx
-        .delete(chainEvents)
-        .where(and(eq(chainEvents.blockNumber, blockNumber), eq(chainEvents.logIndex, logIndex)));
+    for (const distributor of new Set([...gone, ...fresh].map((event) => event.distributor))) {
+      const isOwn = (event: ChainEvent) => event.distributor === distributor;
+      try {
+        // On its own, so that one with impossible values doesn't stop all the others.
+        await tx.transaction((own) => bringUpToDate(own, distributor, gone.filter(isOwn), fresh.filter(isOwn)));
+        watch.worked(distributor);
+      } catch (error) {
+        isComplete = false;
+        log.warn({ err: error, distributor }, "could not apply the events of a distributor");
+        watch.failed(distributor, `the events of ${distributor} could not be applied for minutes`, { reason: String(error) });
+      }
     }
-    // An event that turns up late belongs before some that were already applied.
-    for (const distributor of new Set(fresh.map((event) => event.distributor))) {
-      const [newest] = await tx
-        .select({ block: max(chainEvents.blockNumber) })
-        .from(chainEvents)
-        .where(eq(chainEvents.distributor, distributor));
-      const first = fresh.find((event) => event.distributor === distributor);
-      if (first !== undefined && first.blockNumber <= (newest?.block ?? -1n)) broken.add(distributor);
-    }
-    for (const part of chunk(fresh, 2_000)) await tx.insert(chainEvents).values(part);
-    await applyEvents(tx, fresh.filter(({ distributor }) => !broken.has(distributor)));
-    for (const distributor of broken) await rebuild(tx, distributor);
-    if (nextBlock > fromBlock) {
+    const nextBlock = safe !== null && safe < upTo ? safe + 1n : upTo + 1n;
+    if (safe !== null && isComplete && nextBlock > fromBlock) {
       await tx.update(chainCursors).set({ nextBlock, updatedAt: sql`now()` }).where(eq(chainCursors.stream, CONTRACTS));
     }
   });
+  return { upTo, isComplete };
+}
+
+async function bringUpToDate(tx: Tx, distributor: Address, gone: readonly ChainEvent[], fresh: readonly ChainEvent[]): Promise<void> {
+  for (const { blockNumber, logIndex, blockHash } of gone) {
+    await tx
+      .delete(chainEvents)
+      .where(and(eq(chainEvents.blockNumber, blockNumber), eq(chainEvents.logIndex, logIndex), eq(chainEvents.blockHash, blockHash)));
+  }
+  const [newest] = await tx
+    .select({ block: max(chainEvents.blockNumber) })
+    .from(chainEvents)
+    .where(eq(chainEvents.distributor, distributor));
+  for (const part of chunk(fresh, 2_000)) await tx.insert(chainEvents).values(part);
+  // An event that turns up late belongs before some that were already applied.
+  const isLate = fresh[0] !== undefined && fresh[0].blockNumber <= (newest?.block ?? -1n);
+  if (gone.length > 0 || isLate) await rebuild(tx, distributor);
+  else await applyEvents(tx, fresh);
 }
 
 type FoundEvent = Omit<ChainEvent, "blockTime">;

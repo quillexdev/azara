@@ -1,5 +1,7 @@
-import type { Address } from "@azara/protocol";
+import type { Address, Transfer } from "@azara/protocol";
 import { balancesAt } from "@azara/chain/balances";
+import type { TransferStore } from "@azara/chain/balances";
+import { makeRoom } from "@azara/chain/transfers";
 import { getTableColumns, is, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
@@ -9,7 +11,7 @@ import * as schema from "./schema.ts";
 import { readSetting, writeSetting } from "./settings.ts";
 import { createTestDatabase } from "./testing/index.ts";
 import type { TestDatabase } from "./testing/index.ts";
-import { createTransferStore, reachesBackTo } from "./transfers.ts";
+import { createTransferStore } from "./transfers.ts";
 
 let database: TestDatabase;
 beforeAll(async () => void (database = await createTestDatabase(inject("postgresPort"))));
@@ -38,7 +40,7 @@ describe("migrations", () => {
     await migrator.close();
     const inDatabase = new Map(rows.map(({ name, columns }) => [name, columns]));
     const typeNames: Record<string, string> = {
-      bigint: "int8", "numeric(78, 0)": "numeric", integer: "int4", boolean: "bool", "timestamp with time zone": "timestamptz", "text[]": "_text",
+      bigint: "int8", "numeric(78, 0)": "numeric", "numeric(20, 0)": "numeric", integer: "int4", boolean: "bool", "timestamp with time zone": "timestamptz", "text[]": "_text",
     };
     const exported: unknown[] = Object.values(schema);
     const typed = exported.filter((value) => is(value, PgTable));
@@ -101,9 +103,13 @@ describe("transfer store", () => {
     await own.forget(TOKEN);
   });
 
-  it("rebuilds balances with and without a checkpoint, and after pruning", async () => {
-    const { db } = database.app;
-    const store = createTransferStore(db);
+  const at = (store: TransferStore, block: bigint) => store.read((view) => balancesAt(view, TOKEN, block));
+  /** `count` transfers, seven in each block from block 1 on. Each account gets one unit and passes nothing on. */
+  const mints = (count: number, to = (i: number): Address => `0x${(i + 1).toString(16).padStart(40, "0")}`) =>
+    Array.from({ length: count }, (_, i): Transfer => ({ block: BigInt(1 + Math.floor(i / 7)), logIndex: i % 7, from: ZERO, to: to(i), amount: 1n }));
+
+  it("tells the balances at every block, until older transfers are summed up", async () => {
+    const store = createTransferStore(database.app.db);
     await store.start(TOKEN, 1n);
     const huge = 2n ** 200n;
     await store.append(TOKEN, [
@@ -112,23 +118,37 @@ describe("transfer store", () => {
       { block: 2n, logIndex: 1, from: BOB, to: ALICE, amount: 10n },
       { block: 9n, logIndex: 0, from: ALICE, to: ZERO, amount: huge - 30n },
     ], 20n);
-    const at = (block: bigint) => balancesAt(store, TOKEN, block);
-    expect(await at(1n)).toEqual(new Map());
-    expect(await at(2n)).toEqual(new Map([[ALICE, huge]]));
     const beforeBurn = new Map([[ALICE, huge - 30n], [BOB, 30n]]);
-    expect(await at(9n)).toEqual(beforeBurn);
-    expect(await at(10n)).toEqual(new Map([[BOB, 30n]]));
-    await expect(at(21n)).rejects.toMatchObject({ code: "BLOCK_NOT_FOUND" });
+    const history: [bigint, Map<Address, bigint>][] = [
+      [1n, new Map()], [2n, new Map([[ALICE, huge]])], [3n, beforeBurn], [9n, beforeBurn], [10n, new Map([[BOB, 30n]])], [20n, new Map([[BOB, 30n]])],
+    ];
+    await expect(at(store, 21n)).rejects.toMatchObject({ code: "BLOCK_NOT_FOUND" });
+    for (const summedUpTo of [0n, 2n, 3n, 10n, 20n]) {
+      if (summedUpTo > 0n) await store.sumUp(TOKEN, summedUpTo);
+      for (const [block, balances] of history) {
+        if (block >= summedUpTo) expect(await at(store, block)).toEqual(balances);
+        else await expect(at(store, block)).rejects.toMatchObject({ code: "CAPACITY_EXCEEDED" });
+      }
+    }
+    expect(await store.count(TOKEN)).toBe(0);
+    expect(await store.sumUp(TOKEN, 5n)).toBe(1); // was done before, so nothing changes
+    expect(await store.sumUp(TOKEN, 21n)).toBe(1); // is not read yet
+    expect(await at(store, 20n)).toEqual(new Map([[BOB, 30n]]));
+    await store.forget(TOKEN);
+    expect(await store.nextBlock(TOKEN)).toBeNull();
+    expect(await store.sumUp(TOKEN, 5n)).toBe(0);
+  });
 
-    for (const block of [3n, 9n, 15n]) await store.saveCheckpoint(TOKEN, { block, balances: await at(block) });
-    expect(await at(9n)).toEqual(beforeBurn);
-    // Block 9 is still needed, and it is the second newest checkpoint, so only older data goes.
-    await store.prune(TOKEN, 12n);
-    expect(await store.checkpoint(TOKEN, 8n)).toBeNull();
-    expect(await at(9n)).toEqual(beforeBurn);
-    expect(await at(20n)).toEqual(new Map([[BOB, 30n]]));
-    expect(await reachesBackTo(db, TOKEN, 9n)).toBe(true);
-    expect(await reachesBackTo(db, TOKEN, 8n)).toBe(false);
+  it("sums up what a hostile token reports, and says that it is impossible", async () => {
+    const store = createTransferStore(database.app.db);
+    await store.start(TOKEN, 0n);
+    const most = 2n ** 256n - 1n;
+    const lies = Array.from({ length: 20 }, (_, i): Transfer => ({ block: 1n, logIndex: i, from: ALICE, to: BOB, amount: most }));
+    await store.append(TOKEN, lies, 5n);
+    await expect(at(store, 5n)).rejects.toMatchObject({ code: "RECONCILIATION_FAILED" });
+    expect(await store.sumUp(TOKEN, 2n)).toBe(2);
+    expect(await store.read((view) => view.opening(TOKEN))).toEqual(new Map([[ALICE, -20n * most], [BOB, 20n * most]]));
+    await expect(at(store, 5n)).rejects.toMatchObject({ code: "RECONCILIATION_FAILED" });
     await store.forget(TOKEN);
   });
 
@@ -138,21 +158,91 @@ describe("transfer store", () => {
     const transfer = { block: 1n, logIndex: 0, from: ZERO, to: ALICE, amount: 5n };
     await store.append(TOKEN, [transfer], 2n);
     await store.append(TOKEN, [transfer], 2n);
-    expect(await balancesAt(store, TOKEN, 2n)).toEqual(new Map([[ALICE, 5n]]));
+    expect(await at(store, 2n)).toEqual(new Map([[ALICE, 5n]]));
     await store.forget(TOKEN);
   });
 
   it("reads more rows than fit in one batch, in order", async () => {
     const store = createTransferStore(database.app.db);
     await store.start(TOKEN, 0n);
-    const transfers = Array.from({ length: 45_000 }, (_, i) => ({
-      block: BigInt(1 + Math.floor(i / 7)), logIndex: i % 7, from: ZERO, to: ALICE, amount: BigInt(i + 1),
-    }));
+    const transfers = mints(45_000, () => ALICE).map((transfer, i) => ({ ...transfer, amount: BigInt(i + 1) }));
     await store.append(TOKEN, transfers, 10_000n);
-    const amounts: bigint[] = [];
-    for await (const batch of store.transfers(TOKEN, 0n, 10_000n)) amounts.push(...batch.map(({ amount }) => amount));
+    const amounts = await store.read(async (view) => {
+      const found: bigint[] = [];
+      for await (const batch of view.transfers(TOKEN, 0n, 10_000n)) found.push(...batch.map(({ amount }) => amount));
+      return found;
+    });
     expect(amounts).toEqual(transfers.map(({ amount }) => amount));
     await store.forget(TOKEN);
+  });
+
+  it("shows a reader one moment, whatever happens meanwhile", async () => {
+    const store = createTransferStore(database.app.db);
+    await store.start(TOKEN, 0n);
+    await store.append(TOKEN, mints(70), 11n);
+    const { before, after } = await store.read(async (view) => {
+      const first = await balancesAt(view, TOKEN, 5n);
+      await store.sumUp(TOKEN, 11n);
+      await store.forget(TOKEN);
+      return { before: first, after: await balancesAt(view, TOKEN, 5n) };
+    });
+    expect(before.size).toBe(28);
+    expect(after).toEqual(before);
+    await expect(at(store, 5n)).rejects.toMatchObject({ code: "BLOCK_NOT_FOUND" });
+  });
+
+  it("does not mix up a sum with a token that is forgotten and read again at the same time", async () => {
+    const store = createTransferStore(database.app.db);
+    for (let round = 0; round < 5; round++) {
+      await store.start(TOKEN, 0n);
+      await store.append(TOKEN, mints(20_000), 3_000n);
+      const again = async () => {
+        await store.forget(TOKEN);
+        await store.start(TOKEN, 0n);
+        await store.append(TOKEN, mints(700), 101n);
+      };
+      await Promise.all([store.sumUp(TOKEN, 2_000n), again()]);
+      expect(await store.read((view) => view.stored(TOKEN))).toEqual({ from: 0n, next: 101n });
+      expect((await at(store, 101n)).size).toBe(700);
+      await store.forget(TOKEN);
+    }
+  });
+
+  it("keeps what is needed, and only the newest transfers of a token that takes too much space", async () => {
+    const store = createTransferStore(database.app.db);
+    const OTHER: Address = `0x${"0c".repeat(20)}`;
+    const stored = () => store.read((view) => view.stored(TOKEN));
+    const limits = { worthIt: 100, perToken: 1_000, keptPerToken: 700, inTotal: 1_500, accounts: 5_000 };
+    await store.start(TOKEN, 0n);
+    await store.append(TOKEN, mints(980), 201n); // 140 blocks
+    const makeRoomFrom = (needed: bigint, change = {}) => makeRoom(store, TOKEN, () => Promise.resolve(needed), { ...limits, ...change });
+
+    await makeRoomFrom(14n); // only 91 are older, which isn't worth it
+    expect(await stored()).toEqual({ from: 0n, next: 201n });
+    await makeRoomFrom(21n);
+    expect(await stored()).toEqual({ from: 21n, next: 201n });
+    expect(await store.count(TOKEN)).toBe(840);
+    expect((await at(store, 21n)).size).toBe(140);
+
+    // More than 1,000 are stored, so the newest 700 have to do.
+    await store.append(TOKEN, mints(1_400).slice(980), 201n);
+    await makeRoomFrom(21n);
+    expect(await store.count(TOKEN)).toBe(700);
+    expect(await stored()).toEqual({ from: 101n, next: 201n });
+    expect((await at(store, 201n)).size).toBe(1_400);
+
+    // All tokens together have too many. The largest one gives up half of its own.
+    await store.start(OTHER, 0n);
+    await store.append(OTHER, mints(690), 201n);
+    await makeRoomFrom(21n);
+    expect(await store.count(TOKEN)).toBe(700);
+    await makeRoomFrom(21n, { inTotal: 1_300 });
+    expect(await store.count(TOKEN)).toBe(350);
+    await makeRoomFrom(21n, { inTotal: 1_000 }); // now the other one is the largest
+    expect(await store.count(TOKEN)).toBe(350);
+
+    await expect(makeRoomFrom(190n, { accounts: 1_322 })).rejects.toMatchObject({ code: "CAPACITY_EXCEEDED" }); // 189 blocks with 7
+    await Promise.all([store.forget(TOKEN), store.forget(OTHER)]);
   });
 });
 

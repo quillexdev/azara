@@ -18,6 +18,9 @@ const eventTopics = (abi: Abi) => new Set(abi.filter((item) => item.type === "ev
 const FACTORY_TOPICS = eventTopics(factoryAbi);
 const [TRANSFER] = eventTopics(erc20Abi.filter((item) => item.type === "event" && item.name === "Transfer"));
 
+/** Anybody can be a publisher and write a whole book there. */
+const LONGEST_URI = 2_000;
+
 const lower = (address: string) => address.toLowerCase() as Address;
 const topicsOf = (event: ChainEvent) => event.topics as [Hex, ...Hex[]];
 
@@ -222,7 +225,7 @@ async function applyDistributorEvent(tx: Tx, event: ChainEvent, collected: Colle
         publisher,
         status: "proposed",
         policyHash,
-        dataUri: dataURI,
+        dataUri: dataURI.replaceAll("\0", "").slice(0, LONGEST_URI), // Postgres takes no zero byte
         recipients: BigInt(args.recipients),
         periodStart,
         periodEnd,

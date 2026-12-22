@@ -3,26 +3,55 @@
 import { AzaraError } from "@azara/protocol";
 import type { Address, Transfer } from "@azara/protocol";
 import type { PublicClient } from "viem";
-import { balancesAt } from "./balances.ts";
 import type { TransferStore } from "./balances.ts";
+import { firstBlockAtOrAfter } from "./blocks.ts";
+import type { BlockTime } from "./blocks.ts";
 import { parseTransfer, readLogs, transferTopics } from "./logs.ts";
 
 /** The most transfers that one epoch may contain. See docs/02 section 7. */
 export const MAX_TRANSFERS = 500_000;
+/** With more holders than this, a ledger would be larger than docs/02 section 7 allows. */
+export const MAX_ACCOUNTS = 1_000_000;
 
-/** After this many new transfers, old ones are replaced by their sum. */
+/** How many seconds back a new distributor may start. START_RANGE in AzaraFactory.sol. */
+export const START_RANGE = 31n * 86_400n;
+const HOUR = 3_600n;
+
+/** Summing up fewer transfers than this would not save much space. */
+const WORTH_SUMMING_UP = 20_000;
+/** How many new transfers of a token arrive between two looks at the space it takes. */
 const CHECK_EVERY = 100_000;
-/** A token that needs more space than this is given up. It could fill the disk for everybody. */
-const MAX_STORED_PER_TOKEN = 3 * MAX_TRANSFERS;
-/** When all tokens together need more than this, the largest one is given up. */
-const MAX_STORED = 8 * MAX_TRANSFERS;
+/** A token with more stored transfers than this keeps only the newest ones, and those still hold two full epochs. */
+const MOST_PER_TOKEN = 3 * MAX_TRANSFERS;
+const KEPT_PER_TOKEN = 2 * MAX_TRANSFERS;
+/** When all tokens together have more than this, the largest one keeps only half of its own. */
+const MOST_IN_TOTAL = 8 * MAX_TRANSFERS;
+
+/**
+ * Returns a function that finds a block from which on everything has to be kept, so that
+ * periods from `since` on can be computed. A new distributor can start in the past, so the
+ * range that the factory allows is kept as well.
+ */
+export function createKeeper(client: PublicClient): (since: bigint, safe: BlockTime) => Promise<bigint> {
+  const blocks = new Map<bigint, bigint>();
+  return async (since, safe) => {
+    const oldest = safe.timestamp - START_RANGE;
+    const time = since < oldest ? since : oldest;
+    // A block that is a little earlier will do. That way many tokens share one search.
+    const hour = time - (time % HOUR);
+    const block = blocks.get(hour) ?? (await firstBlockAtOrAfter(client, hour, { within: HOUR }));
+    if (blocks.size > 1_000) blocks.clear();
+    blocks.set(hour, block);
+    return block;
+  };
+}
 
 export type SyncOptions = {
   /** The last block to read. It has to be a safe one, because nothing is read twice. */
   toBlock: bigint;
   /** Where to start with a token that is new. */
   creationBlock: () => Promise<bigint>;
-  /** The first block that an epoch may still ask about. */
+  /** The first block that a period may still ask about. */
   neededFrom: () => Promise<bigint>;
   signal?: AbortSignal;
   checkEvery?: number;
@@ -31,7 +60,7 @@ export type SyncOptions = {
 /** New transfers since the last look at how much is stored. */
 const unchecked = new WeakMap<TransferStore, Map<Address, number>>();
 
-/** Reads on from where the last call stopped. Throws CAPACITY_EXCEEDED for a token that is too busy to follow. */
+/** Reads on from where the last call stopped. Throws CAPACITY_EXCEEDED for a token with too many holders. */
 export async function syncTransfers(
   client: PublicClient,
   store: TransferStore,
@@ -49,34 +78,45 @@ export async function syncTransfers(
   const query = { address: token, topics: transferTopics(), fromBlock: next, toBlock, ...(signal === undefined ? {} : { signal }) };
   await readLogs(client, query, async (logs, upTo) => {
     const transfers = logs.map(parseTransfer).filter((transfer): transfer is Transfer => transfer !== null);
-    const block = upTo + 1n;
-    await store.append(token, transfers, block);
+    await store.append(token, transfers, upTo + 1n);
     const count = (counts.get(token) ?? 0) + transfers.length;
     counts.set(token, count < checkEvery ? count : 0);
-    if (count < checkEvery) return;
-    const needed = await neededFrom();
-    await compactTransfers(store, token, needed < block ? needed : block, checkEvery);
+    if (count >= checkEvery) await makeRoom(store, token, neededFrom);
   });
 }
 
-/** Replaces the transfers before `needed` by their sum, once there are enough of them. */
-export async function compactTransfers(
+type Limits = { worthIt: number; perToken: number; keptPerToken: number; inTotal: number; accounts: number };
+const LIMITS: Limits = {
+  worthIt: WORTH_SUMMING_UP, perToken: MOST_PER_TOKEN, keptPerToken: KEPT_PER_TOKEN, inTotal: MOST_IN_TOTAL, accounts: MAX_ACCOUNTS,
+};
+
+/**
+ * Sums up the transfers that no epoch can ask about any more. A token that takes too much
+ * space loses some that one could: a window that begins there holds too many for an epoch
+ * anyway. Throws CAPACITY_EXCEEDED for a token with too many holders.
+ */
+export async function makeRoom(
   store: TransferStore,
   token: Address,
-  needed: bigint,
-  atLeast = CHECK_EVERY,
+  neededFrom: () => Promise<bigint>,
+  limits: Partial<Limits> = {},
 ): Promise<void> {
-  const summedUp = (await store.checkpointBlock(token, needed)) ?? 0n;
-  if ((await store.count(token, summedUp, needed)) >= atLeast) {
-    await store.saveCheckpoint(token, { block: needed, balances: await balancesAt(store, token, needed) });
+  const { worthIt, perToken, keptPerToken, inTotal, accounts } = { ...LIMITS, ...limits };
+  const [own, next] = [await store.count(token), await store.nextBlock(token)];
+  if (next === null || own < worthIt) return;
+  let kept = Infinity;
+  if (own > perToken) kept = keptPerToken;
+  // Busy tokens that somebody names on purpose must not push out a quiet one.
+  else if (own > perToken / 10 && (await store.count()) > inTotal && (await store.largest()) === token) kept = Math.floor(own / 2);
+
+  let block = await neededFrom();
+  if (block > next) block = next;
+  if (own > kept) {
+    const cut = await store.startOfNewest(token, kept);
+    if (cut > block) block = cut;
+  } else if ((await store.count(token, block)) < worthIt) {
+    return;
   }
-  await store.prune(token, needed);
-  const own = await store.count(token);
-  const isTooMuch =
-    own > MAX_STORED_PER_TOKEN ||
-    // Busy tokens that somebody names on purpose must not push out a quiet one.
-    (own > CHECK_EVERY && (await store.count()) > MAX_STORED && (await store.largest()) === token);
-  if (isTooMuch) {
-    throw new AzaraError("CAPACITY_EXCEEDED", `${token} has ${own} transfers that cannot be summed up yet`);
-  }
+  const holders = await store.sumUp(token, block);
+  if (holders > accounts) throw new AzaraError("CAPACITY_EXCEEDED", `${token} has ${holders} holders, the limit is ${accounts}`);
 }

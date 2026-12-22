@@ -1,20 +1,21 @@
 // Follows the chain through the attester's own RPC: which distributors exist, and the
 // transfers of the tokens that their policies name. Nothing here comes from the indexer.
 import type { TransferStore } from "@azara/chain/balances";
-import { blockTime, firstBlockAtOrAfter } from "@azara/chain/blocks";
+import { blockTime } from "@azara/chain/blocks";
 import type { BlockTime } from "@azara/chain/blocks";
 import type { DistributorState } from "@azara/chain/distributor";
 import { creationBlock } from "@azara/chain/explorer";
 import type { Explorer } from "@azara/chain/explorer";
 import { readLogs } from "@azara/chain/logs";
 import { syncTransfers } from "@azara/chain/transfers";
+import type { createKeeper } from "@azara/chain/transfers";
 import { tokenStream } from "@azara/db";
 import type { Db } from "@azara/db";
 import { chainCursors, knownDistributors } from "@azara/db/schema";
 import { AzaraError } from "@azara/protocol";
 import type { Address, Hex, Policy } from "@azara/protocol";
 import { factoryAbi } from "@azara/protocol/abi";
-import type { Logger } from "@azara/shared";
+import type { Logger, Watch } from "@azara/shared";
 import { and, eq, like, lt, sql } from "drizzle-orm";
 import { decodeEventLog, encodeEventTopics } from "viem";
 import type { PublicClient } from "viem";
@@ -76,10 +77,12 @@ export type FollowContext = {
   client: PublicClient;
   store: TransferStore;
   explorer: Explorer | null;
+  keepFrom: ReturnType<typeof createKeeper>;
   /** Reads a policy and checks it against its hash. */
   policyOf: (hash: Hex) => Promise<Policy | null>;
-  /** Tokens that were too busy to follow, and until when they are left alone. */
+  /** Tokens with too many holders, and until when they are left alone. */
   givenUp: Map<Address, number>;
+  watch: Watch;
   log: Logger;
 };
 
@@ -90,7 +93,7 @@ export async function syncTokens(
   safe: BlockTime,
   signal: AbortSignal,
 ): Promise<void> {
-  const { client, store, explorer, policyOf, givenUp, log } = context;
+  const { client, store, explorer, keepFrom, policyOf, givenUp, watch, log } = context;
   const needed = new Map<Address, bigint>();
   for (const state of states) {
     for (const hash of new Set([state.policyHash, state.pendingPolicy?.policyHash])) {
@@ -109,13 +112,15 @@ export async function syncTokens(
       await syncTransfers(client, store, token, {
         toBlock: safe.number,
         creationBlock: () => creationBlock(client, token, explorer, { patient: true }),
-        neededFrom: async () => (since >= safe.timestamp ? safe.number : await firstBlockAtOrAfter(client, since)),
+        neededFrom: () => keepFrom(since, safe),
         signal: AbortSignal.any([signal, turn]),
       });
+      watch.worked(token);
     } catch (error) {
       if (signal.aborted) throw error;
       if (turn.aborted) continue;
       log.warn({ err: error, token }, "could not read the transfers of a token");
+      watch.failed(token, `the transfers of ${token} could not be read for minutes`, { reason: String(error) });
       if (!(error instanceof AzaraError) || error.code !== "CAPACITY_EXCEEDED") continue;
       givenUp.set(token, Date.now() + GIVE_UP_FOR_MS);
       await store.forget(token);

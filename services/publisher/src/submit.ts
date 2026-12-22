@@ -2,13 +2,13 @@
 // that are due. Whatever a round leaves behind, the next one goes on from there.
 import { blockTime, safeBlock } from "@azara/chain/blocks";
 import type { BlockTime } from "@azara/chain/blocks";
-import { maxPoolOf } from "@azara/chain/config";
+import { isFullPool, maxPoolOf } from "@azara/chain/config";
 import type { ChainConfig } from "@azara/chain/config";
 import { policyHashFor, readDistributor } from "@azara/chain/distributor";
 import type { DistributorState } from "@azara/chain/distributor";
 import { findWindow } from "@azara/chain/snapshot";
 import type { BlockWindow } from "@azara/chain/snapshot";
-import type { Outbox } from "@azara/chain/tx";
+import type { Outbox, OutboxTx } from "@azara/chain/tx";
 import { chunk, createOutboxStore, createTransferStore } from "@azara/db";
 import type { Db } from "@azara/db";
 import { distributors, tokens } from "@azara/db/schema";
@@ -17,8 +17,8 @@ import type { Address, Hex } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
 import type { HoldCode } from "@azara/protocol/errors";
 import type { Logger, Service } from "@azara/shared";
-import { asc, eq } from "drizzle-orm";
-import { encodeFunctionData } from "viem";
+import { and, asc, eq } from "drizzle-orm";
+import { decodeFunctionData, encodeFunctionData } from "viem";
 import type { PublicClient } from "viem";
 import { buildEpoch } from "./build.ts";
 import type { BuiltEpoch } from "./build.ts";
@@ -28,10 +28,13 @@ import {
 import type { JobKey, JobRow } from "./jobs.ts";
 import { plan, poolOf } from "./plan.ts";
 import type { EpochOrder } from "./plan.ts";
+import type { Space } from "./space.ts";
 
 const MINUTE = 60_000;
 /** Reads that are made at the same moment share one request, and this many still fit into it. */
 const READ_TOGETHER = 40;
+/** A proposal that waited longer than this may pay out too little by now. The attester excuses twice as long. */
+const FRESH_FOR_MS = 5 * MINUTE;
 
 export type Publisher = {
   db: Db;
@@ -41,6 +44,7 @@ export type Publisher = {
   publicApiUrl: string;
   log: Logger;
   alert: Service<unknown>["alert"];
+  space: Space;
   /** Blocks of periods that were already looked up. Losing them costs a few requests. */
   windows: Map<string, BlockWindow>;
 };
@@ -59,6 +63,23 @@ export async function cancelEpoch({ outbox }: Pick<Publisher, "outbox">, distrib
   await outbox.enqueue({ purpose: cancelPurpose(distributor, epochId), to: distributor, data });
 }
 
+/** Has the last word before a transaction is signed. Tells why not, or null. */
+export async function refuseLate(
+  { client, config }: Pick<Publisher, "client" | "config">,
+  { purpose, to, data, createdAt }: Pick<OutboxTx, "purpose" | "to" | "data" | "createdAt">,
+): Promise<string | null> {
+  if (to === null || !purpose.startsWith("propose:") || Date.now() - createdAt.getTime() < FRESH_FOR_MS) return null;
+  const { functionName, args } = decodeFunctionData({ abi: distributorAbi, data });
+  if (functionName !== "propose") return null;
+  const read = { abi: distributorAbi, address: to } as const;
+  const [available, asset] = await Promise.all([
+    client.readContract({ ...read, functionName: "available" }),
+    client.readContract({ ...read, functionName: "asset" }),
+  ]);
+  const [{ pool }] = args;
+  return isFullPool(pool, available, maxPoolOf(config, asset.toLowerCase() as Address)) ? null : "more funds have arrived while it waited";
+}
+
 /** Returns how many distributors were looked at. */
 export async function publishRound(context: Publisher, signal: AbortSignal): Promise<number> {
   const { db, client, config, outbox, log } = context;
@@ -71,7 +92,9 @@ export async function publishRound(context: Publisher, signal: AbortSignal): Pro
     .where(servedBy(outbox.sender, config.assets.map(({ address }) => address)))
     .orderBy(asc(distributors.address));
   for (const part of chunk(served, READ_TOGETHER)) {
-    const states = await Promise.allSettled(part.map(({ address }) => readDistributor(client, address, latest.number)));
+    // A new block for each part, because an RPC forgets the state of an old one while others are served.
+    const block = await client.getBlockNumber();
+    const states = await Promise.allSettled(part.map(({ address }) => readDistributor(client, address, block)));
     for (const [i, read] of states.entries()) {
       signal.throwIfAborted();
       const distributor = part[i]?.address;
@@ -118,7 +141,8 @@ async function serve(context: Publisher, state: DistributorState, safe: BlockTim
       return;
     case "hold":
       await saveJob(db, key, { state: "held", epochId, lastErrorCode: next.code, lastError: next.reason });
-      if (next.code !== "CANCELLED_BY_ISSUER") {
+      // Anybody can create a distributor that will never pay. It only matters once there is money in it.
+      if (next.code !== "CANCELLED_BY_ISSUER" && state.available > 0n) {
         alert("EPOCH_HELD", `the next epoch of ${state.address} waits: ${next.reason}`, { distributor: state.address, code: next.code });
       }
       return;
@@ -156,7 +180,7 @@ async function buildAndPropose(context: Publisher, build: Build, signal: AbortSi
   try {
     if (policy.mode === "holders-twab") {
       const [token] = await db.select({ status: tokens.status }).from(tokens).where(eq(tokens.address, policy.token));
-      if (token?.status === "over_capacity") throw new AzaraError("CAPACITY_EXCEEDED", `${policy.token} has too many transfers to follow`);
+      if (token?.status === "over_capacity") throw new AzaraError("CAPACITY_EXCEEDED", `${policy.token} has too many holders to follow`);
     }
     const name = `${distributor}:${periodStart}:${periodEnd}`;
     const window = context.windows.get(name) ?? (await findWindow(client, { start: periodStart, end: periodEnd }, safe));
@@ -166,6 +190,11 @@ async function buildAndPropose(context: Publisher, build: Build, signal: AbortSi
     const available = await client.readContract({ abi: distributorAbi, address: distributor, functionName: "available" });
     const order = { ...build.order, pool: poolOf(available, maxPoolOf(config, policy.asset)) };
     const built = await buildEpoch({ client, store: createTransferStore(db), chainId: config.chainId }, order, window);
+    await context.space.require(built.result.payouts.length);
+    if (policy.mode === "holders-twab") {
+      // It adds up again, so an earlier failure was not the fault of the token.
+      await db.update(tokens).set({ status: "ok" }).where(and(eq(tokens.address, policy.token), eq(tokens.status, "unreliable")));
+    }
     await propose(context, build, order, built);
   } catch (error) {
     if (signal.aborted) throw error;

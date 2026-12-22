@@ -10,10 +10,11 @@ import { safeBlock } from "@azara/chain/blocks";
 import { chainVariables, listMaxPools, optionalUrl, privateKey, readChainConfig, urlList, weiAmount } from "@azara/chain/config";
 import type { DistributorState } from "@azara/chain/distributor";
 import { Explorer } from "@azara/chain/explorer";
+import { createKeeper } from "@azara/chain/transfers";
 import { Outbox } from "@azara/chain/tx";
 import { createOutboxStore, createTransferStore } from "@azara/db";
 import type { Hex, Policy } from "@azara/protocol";
-import { connect, pause, repeat, startService, waitForFactory } from "@azara/shared";
+import { connect, createWatch, noteTransactions, pause, repeat, startService, waitForFactory } from "@azara/shared";
 import { privateKeyToAccount } from "viem/accounts";
 import { z } from "zod";
 import { loadEngine, readVerdict, releaseSchema, WrongEngine } from "./engine.ts";
@@ -67,10 +68,7 @@ await startService({
       client,
       account,
       maxFee: env.MAX_TX_FEE_WEI,
-      onEvent: (event) => {
-        log.info(event, `transaction ${event.type}`);
-        if (event.type === "held") alert("FEE_TOO_HIGH", `${event.purpose} was not sent, because ${event.error}`);
-      },
+      onEvent: noteTransactions({ log, alert }),
     });
     const context: Attester = { db, client, store, config, engine, outbox, log, alert, later: new Map() };
     const policies = new Map<Hex, Policy>();
@@ -82,21 +80,24 @@ await startService({
       if (policy !== null) policies.set(hash, policy);
       return policy;
     };
-    const follow: FollowContext = { client, store, explorer, policyOf, givenUp: new Map(), log };
+    const follow: FollowContext = {
+      client, store, explorer, keepFrom: createKeeper(client), policyOf, givenUp: new Map(), watch: createWatch(alert, "TASK_FAILING"), log,
+    };
 
     let states: DistributorState[] = [];
     const everyMs = config.appEnv === "rehearsal" ? 2_000 : 15_000;
+    const task = { signal, log, alert };
     await Promise.all([
-      repeat({ name: "attest", everyMs, limitMs: 20 * MINUTE, signal, log }, async (round) => {
+      repeat({ ...task, name: "attest", everyMs, limitMs: 20 * MINUTE }, async (round) => {
         await syncDistributors({ db, client, explorer }, config.factory, round);
         states = await readStates(context);
         report({ served: states.length });
         await attestRound(context, states, round);
       }),
-      repeat({ name: "tokens", everyMs, limitMs: 30 * MINUTE, signal, log }, async (round) => {
+      repeat({ ...task, name: "tokens", everyMs, limitMs: 30 * MINUTE }, async (round) => {
         await syncTokens(follow, states, await safeBlock(client, config.safeMode), round);
       }),
-      repeat({ name: "prune", everyMs: 60 * MINUTE, limitMs: 10 * MINUTE, signal, log }, () => forgetUnused(db, store)),
+      repeat({ ...task, name: "prune", everyMs: 60 * MINUTE, limitMs: 10 * MINUTE }, () => forgetUnused(db, store)),
     ]);
 
     /** Never works with another engine than the expected one. Stays alive, so that the alarm is seen. */

@@ -51,6 +51,8 @@ async function readBalances(client: PublicClient, token: Address, accounts: read
 
 function compare(expected: Balances, accounts: readonly Address[], { supply, balances }: Reported): ReconcileReport {
   const differences: string[] = [];
+  const impossible = [...expected].find(([, balance]) => balance < 0n);
+  if (impossible !== undefined) differences.push(`${impossible[0]} has sent more than its transfers ever gave it`);
   const sum = [...expected.values()].reduce((total, balance) => total + balance, 0n);
   if (sum !== supply) differences.push(`all balances add up to ${sum}, the total supply is ${supply}`);
   accounts.forEach((account, i) => {

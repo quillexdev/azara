@@ -129,6 +129,11 @@ export function maxPoolOf(config: ChainConfig, asset: Address): bigint {
   return config.assets.find(({ address }) => address === asset)?.maxPool ?? 0n;
 }
 
+/** Whether an epoch pays out what was there. Half a percent may be missing, for what arrived in the last moment. */
+export function isFullPool(pool: bigint, free: bigint, maxPool: bigint): boolean {
+  return pool * 1_000n >= (free < maxPool ? free : maxPool) * 995n;
+}
+
 /** Every limit by symbol, in the smallest unit. Both operators report theirs, so that anybody can compare them. */
 export function listMaxPools({ assets }: ChainConfig): Record<string, string> {
   return Object.fromEntries(assets.map(({ symbol, maxPool }) => [symbol, String(maxPool)]));

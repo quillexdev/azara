@@ -10,6 +10,9 @@ import type { EpochOrder } from "./plan.ts";
 
 export type BuiltEpoch = { input: LedgerInput; bytes: Uint8Array; result: EpochResult };
 
+/** From docs/02 section 7. */
+const LARGEST_LEDGER = 120_000_000;
+
 function compute(bytes: Uint8Array): EpochResult {
   try {
     return computeEpoch(bytes);
@@ -47,6 +50,9 @@ export async function buildEpoch(
   const { input, result } = built;
   if (result.payouts.length > MAX_RECIPIENTS) {
     throw new AzaraError("CAPACITY_EXCEEDED", `${result.payouts.length} accounts would be paid, the limit is ${MAX_RECIPIENTS}`);
+  }
+  if (built.bytes.length > LARGEST_LEDGER) {
+    throw new AzaraError("CAPACITY_EXCEEDED", `the ledger would have ${built.bytes.length} bytes, the limit is ${LARGEST_LEDGER}`);
   }
   if (input.mode === "holders-twab") {
     const { ok, differences } = await reconcileLedger(context.client, input, result.dataHash);

@@ -14,8 +14,8 @@ export function createRound(
   context: Publisher,
   { slotSeconds }: { slotSeconds: bigint },
 ): (signal: AbortSignal) => Promise<{ served: number } | null> {
-  const { client, outbox } = context;
-  const strangers: Strangers = new Map();
+  const { client, outbox, space, alert } = context;
+  const strangers: Strangers = { later: new Map(), readAgain: new Set() };
   let lastSlot: bigint | null = null;
   return async (signal) => {
     const latest = await blockTime(client, "latest");
@@ -23,6 +23,7 @@ export function createRound(
     await checkProposals(context, strangers, latest, signal);
     const slot = latest.timestamp / slotSeconds;
     if (slot !== lastSlot) {
+      await space.look(alert);
       await releaseSplitters(context, slot);
       lastSlot = slot;
     }

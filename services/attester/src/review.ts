@@ -3,9 +3,10 @@
 // hashes on chain.
 import { promisify } from "node:util";
 import { gunzip as gunzipCallback } from "node:zlib";
+import { HistoryGone } from "@azara/chain/balances";
 import type { TransferStore } from "@azara/chain/balances";
 import { firstBlockAtOrAfter, safeBlock } from "@azara/chain/blocks";
-import { maxPoolOf } from "@azara/chain/config";
+import { isFullPool, maxPoolOf } from "@azara/chain/config";
 import type { ChainConfig } from "@azara/chain/config";
 import type { DistributorState, EpochOnChain } from "@azara/chain/distributor";
 import { readLogs, transferTopics } from "@azara/chain/logs";
@@ -198,7 +199,7 @@ export async function review(
     const most = state.available + epoch.total < limit ? state.available + epoch.total : limit;
     check("A7", pool <= most ? null : `The pool is ${pool}, and may be at most ${most}.`, "The pool is within the limit and what the distributor holds.");
     const least = await leastPool(client, state, epoch, proposal, limit);
-    check("A8", pool * 1_000n >= least * 995n ? null : `The pool is ${pool}, although at least ${least} was there.`, "The pool pays out what was there.");
+    check("A8", isFullPool(pool, least, limit) ? null : `The pool is ${pool}, although at least ${least} was there.`, "The pool pays out what was there.");
   }
 
   const answer = await engine.run(bytes);
@@ -225,6 +226,7 @@ export async function review(
 
 /** Transfers that don't add up are an answer. Every other error means that there is none. */
 function asProblem(error: unknown): { problem: string } {
+  if (error instanceof HistoryGone) throw new NotYet(error.message); // says nothing about the proposal
   if (error instanceof AzaraError && (error.code === "RECONCILIATION_FAILED" || error.code === "CAPACITY_EXCEEDED")) {
     return { problem: error.message };
   }
@@ -244,7 +246,7 @@ function firstDifference(theirs: Uint8Array, ours: Uint8Array): string | null {
  * What had to be paid out at least: everything that was free just before the proposal, up
  * to the limit. Money that arrived in the last minutes does not count, because the
  * publisher may have looked before that. Otherwise anybody could have an epoch rejected
- * by sending a little at the right moment.
+ * by sending a little, or by closing an old epoch, at the right moment.
  */
 async function leastPool(client: PublicClient, state: DistributorState, epoch: EpochOnChain, proposal: Proposal, limit: bigint): Promise<bigint> {
   const { address, asset } = state;
@@ -258,9 +260,9 @@ async function leastPool(client: PublicClient, state: DistributorState, epoch: E
     const now = await client.readContract({ ...read, blockNumber: latest });
     free = now + epoch.total - (await fundedIn(since)) - (await returnedIn(since));
   }
-  if (proposal.pool * 1_000n >= atMost(free) * 995n) return atMost(free);
-  const from = await firstBlockAtOrAfter(client, epoch.proposedAt - RECENT_SECONDS);
-  const recent = await fundedIn({ client, address, asset, fromBlock: from, toBlock: proposal.block - 1n });
+  if (isFullPool(proposal.pool, free, limit)) return atMost(free);
+  const before = { client, address, asset, fromBlock: await firstBlockAtOrAfter(client, epoch.proposedAt - RECENT_SECONDS), toBlock: proposal.block - 1n };
+  const recent = (await fundedIn(before)) + (await returnedIn(before));
   return free > recent ? atMost(free - recent) : 0n;
 }
 

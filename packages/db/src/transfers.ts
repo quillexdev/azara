@@ -1,6 +1,7 @@
+import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Transfer } from "@azara/protocol";
-import type { Balances, Checkpoint, TransferStore } from "@azara/chain/balances";
-import { and, asc, count, desc, eq, gte, lt, lte, sql } from "drizzle-orm";
+import type { TransferStore, TransferView } from "@azara/chain/balances";
+import { and, asc, count, desc, eq, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "./client.ts";
 import { balanceCheckpoints, chainCursors, tokenTransfers } from "./schema.ts";
 
@@ -15,52 +16,25 @@ export function chunk<T>(rows: readonly T[], size = ROWS_PER_INSERT): T[][] {
 }
 
 export const tokenStream = (token: Address) => `token:${token}`;
+const cursorOf = (token: Address) => eq(chainCursors.stream, tokenStream(token));
 
-/** Keeps transfers in the schema that `db` looks in first. */
-export function createTransferStore(db: Db): TransferStore {
-  const nextBlock = async (token: Address, at: Db | Tx = db) => {
-    const [row] = await at.select().from(chainCursors).where(eq(chainCursors.stream, tokenStream(token)));
-    return row?.nextBlock ?? null;
-  };
-  const checkpointBlock = async (token: Address, block: bigint) => {
-    const [newest] = await db
-      .select({ block: balanceCheckpoints.blockNumber })
-      .from(balanceCheckpoints)
-      .where(and(eq(balanceCheckpoints.token, token), lte(balanceCheckpoints.blockNumber, block)))
-      .orderBy(desc(balanceCheckpoints.blockNumber))
-      .limit(1);
-    return newest?.block ?? null;
-  };
-
+function createView(tx: Tx): TransferView {
   return {
-    nextBlock: (token) => nextBlock(token),
-
-    async start(token, block) {
-      await db
-        .insert(chainCursors)
-        .values({ stream: tokenStream(token), startBlock: block, nextBlock: block })
-        .onConflictDoNothing();
+    async stored(token) {
+      const [cursor] = await tx.select().from(chainCursors).where(cursorOf(token));
+      return cursor === undefined ? null : { from: cursor.summedUpTo ?? 0n, next: cursor.nextBlock };
     },
 
-    async append(token, transfers, next) {
-      await db.transaction(async (tx) => {
-        const rows = transfers.map(({ block, logIndex, from, to, amount }) => ({
-          token, blockNumber: block, logIndex, fromAddress: from, toAddress: to, amount,
-        }));
-        for (const part of chunk(rows)) await tx.insert(tokenTransfers).values(part).onConflictDoNothing();
-        const { rowCount } = await tx
-          .update(chainCursors)
-          .set({ nextBlock: next, updatedAt: sql`now()` })
-          .where(eq(chainCursors.stream, tokenStream(token)));
-        // Another process may have forgotten the token to have it read again from the start.
-        if (rowCount !== 1) throw new Error(`${token} was forgotten while its transfers were read`);
-      });
+    async opening(token) {
+      const { account, balance } = balanceCheckpoints;
+      const rows = await tx.select({ account, balance }).from(balanceCheckpoints).where(eq(balanceCheckpoints.token, token));
+      return new Map(rows.map((row) => [row.account, row.balance]));
     },
 
     async *transfers(token, from, to) {
       let after = { block: from, logIndex: -1 };
       for (;;) {
-        const rows: Transfer[] = await db
+        const rows: Transfer[] = await tx
           .select({
             block: tokenTransfers.blockNumber,
             logIndex: tokenTransfers.logIndex,
@@ -84,16 +58,46 @@ export function createTransferStore(db: Db): TransferStore {
         after = last;
       }
     },
+  };
+}
 
-    async count(token, from, to) {
+/** Keeps transfers in the schema that `db` looks in first. */
+export function createTransferStore(db: Db): TransferStore {
+  return {
+    read: (work) => db.transaction((tx) => work(createView(tx)), { isolationLevel: "repeatable read", accessMode: "read only" }),
+
+    async nextBlock(token) {
+      const [cursor] = await db.select({ next: chainCursors.nextBlock }).from(chainCursors).where(cursorOf(token));
+      return cursor?.next ?? null;
+    },
+
+    async start(token, block) {
+      await db
+        .insert(chainCursors)
+        .values({ stream: tokenStream(token), startBlock: block, nextBlock: block })
+        .onConflictDoNothing();
+    },
+
+    async append(token, transfers, next) {
+      await db.transaction(async (tx) => {
+        const { rowCount } = await tx.update(chainCursors).set({ nextBlock: next, updatedAt: sql`now()` }).where(cursorOf(token));
+        // Another process may have forgotten the token to have it read again from the start.
+        if (rowCount !== 1) throw new Error(`${token} was forgotten while its transfers were read`);
+        const rows = transfers.map(({ block, logIndex, from, to, amount }) => ({
+          token, blockNumber: block, logIndex, fromAddress: from, toAddress: to, amount,
+        }));
+        for (const part of chunk(rows)) await tx.insert(tokenTransfers).values(part).onConflictDoNothing();
+      });
+    },
+
+    async count(token, before) {
       const [row] = await db
         .select({ count: count() })
         .from(tokenTransfers)
         .where(
           and(
             token === undefined ? undefined : eq(tokenTransfers.token, token),
-            from === undefined ? undefined : gte(tokenTransfers.blockNumber, from),
-            to === undefined ? undefined : lt(tokenTransfers.blockNumber, to),
+            before === undefined ? undefined : lt(tokenTransfers.blockNumber, before),
           ),
         );
       return row?.count ?? 0;
@@ -109,67 +113,51 @@ export function createTransferStore(db: Db): TransferStore {
       return row?.token ?? null;
     },
 
-    checkpointBlock,
-
-    async checkpoint(token, block): Promise<Checkpoint | null> {
-      const newest = await checkpointBlock(token, block);
-      if (newest === null) return null;
-      const rows = await db
-        .select({ account: balanceCheckpoints.account, balance: balanceCheckpoints.balance })
-        .from(balanceCheckpoints)
-        .where(and(eq(balanceCheckpoints.token, token), eq(balanceCheckpoints.blockNumber, newest)));
-      const balances: Balances = new Map(rows.map(({ account, balance }) => [account, balance]));
-      return { block: newest, balances };
+    async startOfNewest(token, newest) {
+      const [last] = await db
+        .select({ block: tokenTransfers.blockNumber })
+        .from(tokenTransfers)
+        .where(eq(tokenTransfers.token, token))
+        .orderBy(desc(tokenTransfers.blockNumber), desc(tokenTransfers.logIndex))
+        .offset(newest)
+        .limit(1);
+      return last === undefined ? 0n : last.block + 1n;
     },
 
-    async saveCheckpoint(token, { block, balances }) {
-      const rows = [...balances].map(([account, balance]) => ({ token, blockNumber: block, account, balance }));
-      await db.transaction(async (tx) => {
-        for (const part of chunk(rows)) await tx.insert(balanceCheckpoints).values(part).onConflictDoNothing();
-      });
-    },
-
-    /** Keeps the newest two checkpoints and everything from the older one on. */
-    async prune(token, needed) {
-      await db.transaction(async (tx) => {
-        const checkpoints = await tx
-          .selectDistinct({ block: balanceCheckpoints.blockNumber })
-          .from(balanceCheckpoints)
-          .where(eq(balanceCheckpoints.token, token))
-          .orderBy(desc(balanceCheckpoints.blockNumber));
-        const keepFrom = checkpoints.slice(1).find(({ block }) => block <= needed)?.block;
-        if (keepFrom === undefined) return;
-        const isOld = (table: typeof tokenTransfers | typeof balanceCheckpoints) =>
-          and(eq(table.token, token), lt(table.blockNumber, keepFrom));
-        await tx.delete(tokenTransfers).where(isOld(tokenTransfers));
-        await tx.delete(balanceCheckpoints).where(isOld(balanceCheckpoints));
+    async sumUp(token, block) {
+      return await db.transaction(async (tx) => {
+        // `append` and `forget` begin with this row as well, so they wait until the sum is complete.
+        const [cursor] = await tx.select().from(chainCursors).where(cursorOf(token)).for("update");
+        if (cursor === undefined) return 0;
+        if (block > (cursor.summedUpTo ?? 0n) && block <= cursor.nextBlock) {
+          await tx.execute(sql`
+            with old as (
+              delete from ${tokenTransfers} where ${tokenTransfers.token} = ${token} and ${tokenTransfers.blockNumber} < ${block}
+              returning from_address, to_address, amount
+            ), sum_before as (
+              delete from ${balanceCheckpoints} where ${balanceCheckpoints.token} = ${token} returning account, balance
+            )
+            insert into ${balanceCheckpoints} (token, block_number, account, balance)
+            select ${token}, ${block}::bigint, account, sum(amount) from (
+              select account, balance as amount from sum_before
+              union all select to_address, amount from old
+              union all select from_address, -amount from old
+            ) as changes
+            where account <> ${ZERO_ADDRESS}
+            group by account having sum(amount) <> 0`);
+          await tx.update(chainCursors).set({ summedUpTo: block }).where(cursorOf(token));
+        }
+        const [row] = await tx.select({ accounts: count() }).from(balanceCheckpoints).where(eq(balanceCheckpoints.token, token));
+        return row?.accounts ?? 0;
       });
     },
 
     async forget(token) {
       await db.transaction(async (tx) => {
+        await tx.delete(chainCursors).where(cursorOf(token));
         await tx.delete(tokenTransfers).where(eq(tokenTransfers.token, token));
         await tx.delete(balanceCheckpoints).where(eq(balanceCheckpoints.token, token));
-        await tx.delete(chainCursors).where(eq(chainCursors.stream, tokenStream(token)));
       });
     },
   };
 }
-
-/** Whether everything from `block` on can still be answered from what is stored. */
-export async function reachesBackTo(db: Db, token: Address, block: bigint): Promise<boolean> {
-  const [oldest] = await db
-    .select({ block: balanceCheckpoints.blockNumber })
-    .from(balanceCheckpoints)
-    .where(eq(balanceCheckpoints.token, token))
-    .orderBy(asc(balanceCheckpoints.blockNumber))
-    .limit(1);
-  if (oldest === undefined || oldest.block <= block) return true;
-  const [before] = await db
-    .select({ block: tokenTransfers.blockNumber })
-    .from(tokenTransfers)
-    .where(and(eq(tokenTransfers.token, token), lt(tokenTransfers.blockNumber, oldest.block)))
-    .limit(1);
-  return before !== undefined;
-}
-

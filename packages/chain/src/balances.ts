@@ -3,60 +3,73 @@
 import { AzaraError, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Transfer } from "@azara/protocol";
 
-/** Accounts with a balance above zero. */
+/** Accounts whose balance isn't zero. One below zero shows that the events of the token don't tell everything. */
 export type Balances = Map<Address, bigint>;
 
-export type Checkpoint = { block: bigint; balances: Balances };
+/** What was stored at one moment, whatever others do while it is read. */
+export type TransferView = {
+  /** The transfers in [from, next) are stored one by one. Null for a token nobody has started to read. */
+  stored(token: Address): Promise<{ from: bigint; next: bigint } | null>;
+  /** What all transfers before `from` add up to. */
+  opening(token: Address): Promise<Balances>;
+  /** Transfers in [from, to) in chain order, in batches. */
+  transfers(token: Address, from: bigint, to: bigint): AsyncIterable<Transfer[]>;
+};
 
 /** Where a service keeps the transfers it has read. */
 export type TransferStore = {
-  /** Every transfer before this block is stored. Null for a token nobody has started to read. */
+  read<T>(work: (view: TransferView) => Promise<T>): Promise<T>;
+  /** Every transfer before this block has been read. Null for a token nobody has started to read. */
   nextBlock(token: Address): Promise<bigint | null>;
   /** Starts a token at the block that created it, unless it was started before. */
   start(token: Address, block: bigint): Promise<void>;
   /** Stores transfers and moves `nextBlock` forward in one step. */
   append(token: Address, transfers: readonly Transfer[], nextBlock: bigint): Promise<void>;
-  /** Transfers in [from, to) in chain order, in batches. */
-  transfers(token: Address, from: bigint, to: bigint): AsyncIterable<Transfer[]>;
-  /** How many transfers are stored, for all tokens or for one, or for one in [from, to). */
-  count(token?: Address, from?: bigint, to?: bigint): Promise<number>;
+  /** How many transfers are stored: of all tokens, of one, or of one before a block. */
+  count(token?: Address, before?: bigint): Promise<number>;
   /** The token with the most stored transfers. Slow, because it counts all of them. */
   largest(): Promise<Address | null>;
-  /** The newest checkpoint at or before `block`. */
-  checkpoint(token: Address, block: bigint): Promise<Checkpoint | null>;
-  checkpointBlock(token: Address, block: bigint): Promise<bigint | null>;
-  saveCheckpoint(token: Address, checkpoint: Checkpoint): Promise<void>;
-  /** Deletes what a checkpoint already sums up, if nobody asks about blocks before `needed`. */
-  prune(token: Address, needed: bigint): Promise<void>;
+  /** The first block from which on there are at most `count` transfers. */
+  startOfNewest(token: Address, count: number): Promise<bigint>;
+  /** Replaces every transfer before `block` by what they add up to, and returns how many accounts have a balance. */
+  sumUp(token: Address, block: bigint): Promise<number>;
   /** Forgets a token, so that it is read again from the start. */
   forget(token: Address): Promise<void>;
 };
 
-export function applyTransfer(balances: Balances, { from, to, amount, block }: Transfer): void {
-  if (from !== ZERO_ADDRESS) {
-    const left = (balances.get(from) ?? 0n) - amount;
-    if (left < 0n) {
-      throw new AzaraError(
-        "RECONCILIATION_FAILED",
-        `${from} sent more at block ${block} than its transfers ever gave it`,
-      );
-    }
-    if (left === 0n) balances.delete(from);
-    else balances.set(from, left);
+/** Older transfers were replaced by their sum, so nobody can tell any more what a balance was before that. */
+export class HistoryGone extends AzaraError {
+  constructor(token: Address, from: bigint) {
+    super("CAPACITY_EXCEEDED", `the transfers of ${token} before block ${from} are summed up, and the period starts earlier`);
   }
-  if (to !== ZERO_ADDRESS) balances.set(to, (balances.get(to) ?? 0n) + amount);
+}
+
+/** Works through a transfer. A balance below zero stays visible, for whoever has to judge the token. */
+export function applyTransfer(balances: Balances, { from, to, amount }: Transfer): void {
+  if (from !== ZERO_ADDRESS) change(balances, from, -amount);
+  if (to !== ZERO_ADDRESS) change(balances, to, amount);
+}
+
+function change(balances: Balances, account: Address, by: bigint): void {
+  const balance = (balances.get(account) ?? 0n) + by;
+  if (balance === 0n) balances.delete(account);
+  else balances.set(account, balance);
 }
 
 /** Balances after every transfer before `block`. */
-export async function balancesAt(store: TransferStore, token: Address, block: bigint): Promise<Balances> {
-  const known = await store.nextBlock(token);
-  if (known === null || known < block) {
+export async function balancesAt(view: TransferView, token: Address, block: bigint): Promise<Balances> {
+  const stored = await view.stored(token);
+  if (stored === null || stored.next < block) {
     throw new AzaraError("BLOCK_NOT_FOUND", `the transfers of ${token} are not read up to block ${block} yet`);
   }
-  const start = await store.checkpoint(token, block);
-  const balances: Balances = new Map(start?.balances);
-  for await (const batch of store.transfers(token, start?.block ?? 0n, block)) {
+  if (block < stored.from) throw new HistoryGone(token, stored.from);
+  const balances = await view.opening(token);
+  for await (const batch of view.transfers(token, stored.from, block)) {
     for (const transfer of batch) applyTransfer(balances, transfer);
+  }
+  for (const [account, balance] of balances) {
+    if (balance >= 0n) continue;
+    throw new AzaraError("RECONCILIATION_FAILED", `${account} had sent more of ${token} by block ${block} than its transfers ever gave it`);
   }
   return balances;
 }

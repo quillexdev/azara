@@ -13,7 +13,7 @@ import { MAX_TRANSFERS } from "@azara/chain/snapshot";
 import { ask } from "@azara/chain/strangers";
 import { cleanText, decodeNumber, readToken } from "@azara/chain/token";
 import { tokens } from "@azara/db/schema";
-import { AzaraError, ZERO_ADDRESS } from "@azara/protocol";
+import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Hex, Transfer } from "@azara/protocol";
 import type { Asset, PreflightReason, PreflightResponse } from "@azara/protocol/api";
 import { eq } from "drizzle-orm";
@@ -189,15 +189,10 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
   async function replayHistory(token: Address): Promise<Balances | "too long" | "contradictory"> {
     const { number } = await blockTime(client, "latest");
     const balances: Balances = new Map();
-    try {
-      const count = await visitTransfers(token, await creationBlock(client, token, explorer), number, LONGEST_HISTORY, (transfer) => {
-        applyTransfer(balances, transfer);
-      });
-      if (count === null) return "too long";
-    } catch (error) {
-      if (error instanceof AzaraError && error.code === "RECONCILIATION_FAILED") return "contradictory";
-      throw error;
-    }
+    const count = await visitTransfers(token, await creationBlock(client, token, explorer), number, LONGEST_HISTORY, (transfer) => {
+      applyTransfer(balances, transfer);
+    });
+    if (count === null) return "too long";
     const { ok } = await reconcile(client, token, balances, `0x${randomBytes(32).toString("hex")}`, number);
     return ok ? balances : "contradictory";
   }

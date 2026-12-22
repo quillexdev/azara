@@ -3,10 +3,12 @@ import { chainVariables, listMaxPools, privateKey, readChainConfig, urlList, wei
 import { Outbox } from "@azara/chain/tx";
 import { createOutboxStore } from "@azara/db";
 import { factoryAbi } from "@azara/protocol/abi";
-import { connect, repeat, startService, waitForFactory } from "@azara/shared";
+import { connect, noteTransactions, repeat, startService, waitForFactory } from "@azara/shared";
 import { privateKeyToAccount } from "viem/accounts";
 import { z } from "zod";
 import { createRound } from "./round.ts";
+import { createSpace } from "./space.ts";
+import { refuseLate } from "./submit.ts";
 import type { Publisher } from "./submit.ts";
 
 const MINUTE = 60_000;
@@ -19,6 +21,8 @@ await startService({
     PUBLISHER_PRIVATE_KEY: privateKey,
     MAX_TX_FEE_WEI: weiAmount,
     PUBLIC_API_URL: z.url().transform((url) => url.replace(/\/+$/, "")),
+    /** What the database may use of its volume, in gigabytes. */
+    DATABASE_MAX_GB: z.coerce.number().positive().default(3.5),
   },
   singleton: true,
   prepare: async (env, tools) => {
@@ -36,19 +40,19 @@ await startService({
       client,
       account,
       maxFee: env.MAX_TX_FEE_WEI,
-      onEvent: (event) => {
-        log.info(event, `transaction ${event.type}`);
-        if (event.type === "held") alert("FEE_TOO_HIGH", `${event.purpose} was not sent, because ${event.error}`);
-      },
+      refuse: (tx) => refuseLate({ client, config }, tx),
+      onEvent: noteTransactions({ log, alert }),
     });
     const named = await client.readContract({ abi: factoryAbi, address: config.factory, functionName: "publisher" });
     if (named.toLowerCase() !== outbox.sender) log.warn({ named, own: outbox.sender }, "the factory names another publisher for new distributors");
 
-    const context: Publisher = { db, client, config, outbox, publicApiUrl: env.PUBLIC_API_URL, log, alert, windows: new Map() };
+    const context: Publisher = {
+      db, client, config, outbox, publicApiUrl: env.PUBLIC_API_URL, log, alert, space: createSpace(db, env.DATABASE_MAX_GB), windows: new Map(),
+    };
     const isRehearsal = config.appEnv === "rehearsal";
     const work = createRound(context, { slotSeconds: isRehearsal ? 30n : 3_600n });
     const everyMs = isRehearsal ? 2_000 : 30_000;
-    await repeat({ name: "publish", everyMs, limitMs: 20 * MINUTE, signal, log }, async (round) => {
+    await repeat({ name: "publish", everyMs, limitMs: 20 * MINUTE, signal, log, alert }, async (round) => {
       report((await work(round)) ?? {});
     });
   },
