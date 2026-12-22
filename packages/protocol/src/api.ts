@@ -337,59 +337,8 @@ export const statusResponse = z.object({
 
 // ------------------------------------------------------------- launch
 
-export const launchStepSchema = z.object({
-  /** T1 to T8 on the testnet, M1 to M6 on mainnet. */
-  id: z.string(),
-  label: z.string(),
-  state: z.enum(["pending", "running", "done", "waiting", "needs_agent"]),
-  startedAt: seconds.nullable(),
-  finishedAt: seconds.nullable(),
-  transactions: z.array(hash),
-  /** What it is doing, or why it stopped. */
-  detail: z.string().nullable(),
-});
-
-export const gateSchema = z.object({
-  passed: z.boolean(),
-  checkedAt: seconds.nullable(),
-  items: z.array(z.object({ id: z.string(), label: z.string(), passed: z.boolean(), detail: z.string() })),
-});
-
-export const launchResponse = z.object({
-  commit: z.string(),
-  testnet: z.object({
-    state: z.enum(["waiting_for_funds", "running", "soaking", "done", "needs_agent"]),
-    chainId: z.number().int(),
-    address,
-    requiredWei: amount,
-    balanceWei: amount,
-    /** When the 72 hours of watching end. */
-    soakEndsAt: seconds.nullable(),
-    steps: z.array(launchStepSchema),
-  }),
-  gate: gateSchema,
-  mainnet: z.object({
-    state: z.enum(["locked", "waiting_for_funds", "running", "done", "needs_agent"]),
-    /** The address and the amount stay hidden until the gate has passed. */
-    address: address.nullable(),
-    requiredWei: amount.nullable(),
-    balanceWei: amount.nullable(),
-    siteUrl: z.url().nullable(),
-    steps: z.array(launchStepSchema),
-  }),
-});
-
-/** What staging and production tell each other, signed. See docs/07 section 3. */
-export const peerLaunchResponse = z.object({
-  env: z.enum(["rehearsal", "staging", "production"]),
-  commit: z.string(),
-  gate: gateSchema,
-  funding: z.object({ address, requiredWei: amount, balanceWei: amount }).nullable(),
-  siteOpen: z.boolean(),
-  /** The address of the website. */
-  siteUrl: z.url().optional(),
-  steps: z.array(launchStepSchema),
-});
+export { gateSchema, launchResponse, launchStepSchema, peerLaunchResponse } from "./launch.ts";
+export type { Gate, LaunchResponse, LaunchStep, PeerLaunchResponse } from "./launch.ts";
 
 // ----------------------------------------------------------- requests
 
@@ -460,10 +409,6 @@ export type PreflightResponse = z.infer<typeof preflightResponse>;
 export type PreflightReason = z.infer<typeof preflightReasonSchema>;
 export type Verdict = z.infer<typeof verdictSchema>;
 export type StatusResponse = z.infer<typeof statusResponse>;
-export type LaunchStep = z.infer<typeof launchStepSchema>;
-export type Gate = z.infer<typeof gateSchema>;
-export type LaunchResponse = z.infer<typeof launchResponse>;
-export type PeerLaunchResponse = z.infer<typeof peerLaunchResponse>;
 export type ProfileRequest = z.infer<typeof profileRequest>;
 export type RetryRequest = z.infer<typeof retryRequest>;
 export type ErrorResponse = z.infer<typeof errorResponse>;

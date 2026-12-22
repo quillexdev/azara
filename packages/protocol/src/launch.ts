@@ -1,5 +1,13 @@
-// The steps of the launch, in order. `ops` works through them, the API reports them and
+// The launch: its steps in order, and what the API says about them. `ops` works through them and
 // /launch shows them. See docs/15 section 5.
+//
+// All of it stays in this file, because the scripts of the production website must not name the
+// test network. So the website loads it only for the page that shows the launch.
+import { z } from "zod";
+import { addressSchema as address, decimalSchema as amount, hexSchema } from "./policy.ts";
+
+const hash = hexSchema(32, "must be a 32-byte hash");
+const seconds = z.number().int().nonnegative();
 
 export const TESTNET_STEPS = [
   { id: "T1", label: "Wait for testnet funds" },
@@ -22,3 +30,64 @@ export const MAINNET_STEPS = [
 ] as const;
 
 export type LaunchStepId = (typeof TESTNET_STEPS)[number]["id"] | (typeof MAINNET_STEPS)[number]["id"];
+
+// ----------------------------------------------------------- answers
+
+export const launchStepSchema = z.object({
+  /** T1 to T8 on the testnet, M1 to M6 on mainnet. */
+  id: z.string(),
+  label: z.string(),
+  state: z.enum(["pending", "running", "done", "waiting", "needs_agent"]),
+  startedAt: seconds.nullable(),
+  finishedAt: seconds.nullable(),
+  transactions: z.array(hash),
+  /** What it is doing, or why it stopped. */
+  detail: z.string().nullable(),
+});
+
+export const gateSchema = z.object({
+  passed: z.boolean(),
+  checkedAt: seconds.nullable(),
+  items: z.array(z.object({ id: z.string(), label: z.string(), passed: z.boolean(), detail: z.string() })),
+});
+
+export const launchResponse = z.object({
+  commit: z.string(),
+  testnet: z.object({
+    state: z.enum(["waiting_for_funds", "running", "soaking", "done", "needs_agent"]),
+    chainId: z.number().int(),
+    address,
+    requiredWei: amount,
+    balanceWei: amount,
+    /** When the 72 hours of watching end. */
+    soakEndsAt: seconds.nullable(),
+    steps: z.array(launchStepSchema),
+  }),
+  gate: gateSchema,
+  mainnet: z.object({
+    state: z.enum(["locked", "waiting_for_funds", "running", "done", "needs_agent"]),
+    /** The address and the amount stay hidden until the gate has passed. */
+    address: address.nullable(),
+    requiredWei: amount.nullable(),
+    balanceWei: amount.nullable(),
+    siteUrl: z.url().nullable(),
+    steps: z.array(launchStepSchema),
+  }),
+});
+
+/** What staging and production tell each other, signed. See docs/07 section 3. */
+export const peerLaunchResponse = z.object({
+  env: z.enum(["rehearsal", "staging", "production"]),
+  commit: z.string(),
+  gate: gateSchema,
+  funding: z.object({ address, requiredWei: amount, balanceWei: amount }).nullable(),
+  siteOpen: z.boolean(),
+  /** The address of the website. */
+  siteUrl: z.url().optional(),
+  steps: z.array(launchStepSchema),
+});
+
+export type LaunchStep = z.infer<typeof launchStepSchema>;
+export type Gate = z.infer<typeof gateSchema>;
+export type LaunchResponse = z.infer<typeof launchResponse>;
+export type PeerLaunchResponse = z.infer<typeof peerLaunchResponse>;
