@@ -158,6 +158,47 @@ Every field is required, and no other field is allowed:
 
 The numbers and links above only show the format.
 
+## The acceptance suites
+
+`acceptance <suite>` plays the scenarios of docs/12 against the real services, database, chain and
+website of its environment. Each scenario leaves one line in the log with its result, the reason
+when it did not pass, its seconds, its transactions and its evidence. All of them together are the
+`summary` of the row in `ops_runs`. A suite has passed when nothing in it has failed. A scenario
+that can't show anything in this environment is skipped, and says why.
+
+| Suite | Where | What it shows |
+|---|---|---|
+| `pre-contract` | Everywhere, before the contracts exist. The rehearsal practises it | PRE1 to PRE8: everything is ready, and only the money is missing |
+| `chain` | Rehearsal, staging | C1 to C17 |
+| `api` | Everywhere. Production only reads, and its limit is reached once | API1 to API11: every endpoint, what it refuses, and to whom |
+| `content` | Everywhere | CONTENT1 to CONTENT6: every page and every link, what they say, and what they must not say |
+| `contracts`, `engine` | Rehearsal | The tests of the contracts with the compiler of this image, and both engines against each other |
+| `launch` | Rehearsal | F10: the whole launch from an empty environment, with an autopilot that is killed at 15 places |
+| `faults` | Rehearsal | F1 to F9, and LARGE: an epoch with 500,000 transfers and 100,000 recipients |
+| `all` | Rehearsal | `launch`, which contains `pre-contract`, `chain`, `api`, `web`, `content` and `canary`, then `contracts`, `engine` and `faults` |
+
+- **Beside the autopilot.** `pre-contract` wants to find the autopilot at work, so it runs in the same
+  container: `railway ssh --service ops --environment staging -- node /repo/services/ops/src/main.ts acceptance pre-contract`.
+  `launch` and `all` start an autopilot of their own, and end at once while another one works.
+- **`launch` and `all` empty the rehearsal**, and with it `ops_runs`. The row of `all` is written when it
+  ends, and the next run removes it. Its last line in the log says the same, so save that one.
+- **In staging** a suite hides every distributor of the test wallets when it ends, also when it has
+  failed or was stopped. Whatever a killed run has left in the directory goes with the next run.
+- **What a run needs.** The Treasury fills up those of the 25 test wallets that have less than half of
+  what they may need. They keep what is left, so the next run costs less.
+- **On the workbench** everything runs on one machine, with the same commands. Without `--web` the
+  scenarios that need a page fail:
+
+```
+node services/ops/scripts/stack.mjs [--web] -- node services/ops/src/main.ts acceptance chain
+node services/ops/scripts/stack.mjs --empty --web -- node services/ops/src/main.ts acceptance all
+node services/ops/scripts/stack.mjs --staging -- <command>
+```
+
+A new suite is an object with its environments, its variables and a function, and a line in
+`src/commands/acceptance.ts`. `runScenarios` plays its scenarios, all of them at the same time except
+for those that have to be `isAlone`.
+
 ## Regular jobs
 
 They run inside of the autopilot from its first minute, and a job that fails never stops another
