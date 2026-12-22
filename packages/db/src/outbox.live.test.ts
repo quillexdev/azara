@@ -295,7 +295,9 @@ describe("Outbox", () => {
       await outbox.pump();
       return events.map(({ type }) => type);
     }).toContain("late");
-    await open().outbox.pump();
+    const next = open({ receiptWaitMs: 10 });
+    expect(await next.outbox.pump()).toBe(false); // sends the same bytes again
+    expect(await next.outbox.pump()).toBe(true);
     expect(await balance(to)).toBe(1n);
   });
 

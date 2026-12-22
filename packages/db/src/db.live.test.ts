@@ -120,7 +120,7 @@ describe("transfer store", () => {
     ], 20n);
     const beforeBurn = new Map([[ALICE, huge - 30n], [BOB, 30n]]);
     const history: [bigint, Map<Address, bigint>][] = [
-      [1n, new Map()], [2n, new Map([[ALICE, huge]])], [3n, beforeBurn], [9n, beforeBurn], [10n, new Map([[BOB, 30n]])], [20n, new Map([[BOB, 30n]])],
+      [1n, new Map<Address, bigint>()], [2n, new Map([[ALICE, huge]])], [3n, beforeBurn], [9n, beforeBurn], [10n, new Map([[BOB, 30n]])], [20n, new Map([[BOB, 30n]])],
     ];
     await expect(at(store, 21n)).rejects.toMatchObject({ code: "BLOCK_NOT_FOUND" });
     for (const summedUpTo of [0n, 2n, 3n, 10n, 20n]) {

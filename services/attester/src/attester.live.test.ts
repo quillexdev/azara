@@ -309,7 +309,7 @@ describe("a round", () => {
     const ours = await open(azara, services, fixed());
     await services.read();
     const others = Array.from({ length: 80 }, (_, i): Address => `0x${(i + 1).toString(16).padStart(40, "0")}`);
-    await services.db.insert(knownDistributors).values(others.map((address) => ({ address, asset: ZERO_ADDRESS })));
+    await services.db.insert(knownDistributors).values(others.map((address) => ({ address, asset: ZERO_ADDRESS, createdBlock: 1n })));
     getBlockNumber.mockClear();
     expect((await readStates(services.context)).map(({ address }) => address)).toEqual([ours]);
     expect(getBlockNumber).toHaveBeenCalledTimes(3);
@@ -351,7 +351,7 @@ describe("a false proposal", () => {
     const [first, second] = [await withHolders(azara, services), await withHolders(azara, services)];
     await forge(azara, services, first.distributor, first.policy, { proposal: { root: `0x${"11".repeat(32)}` } });
     await forge(azara, services, second.distributor, second.policy, {
-      input: (input) => (input.mode === "holders-twab" ? { ...input, transfers: input.transfers.slice(1) } : input),
+      input: (input) => (input.mode === "holders-twab" ? { ...input, opening: input.opening.map((row) => ({ ...row, balance: row.balance * 2n })) } : input),
     });
     await services.attest();
     await services.hurry();
@@ -604,8 +604,8 @@ describe("a confirmation that it did not make", () => {
 
   it("is looked at again when the RPC could not tell whose it was", async () => {
     const azara = await deployAzara(chain);
-    const getTransaction = vi.fn(chain.reader.getTransaction).mockRejectedValueOnce(new Error("the connection broke"));
-    const services = await start(azara, { client: { ...chain.reader, getTransaction } });
+    const getTransaction = vi.spyOn({ ...chain.reader }, "getTransaction").mockRejectedValueOnce(new Error("the connection broke"));
+    const services = await start(azara, { client: { ...chain.reader, getTransaction: getTransaction as unknown as PublicClient["getTransaction"] } });
     const policy = fixed();
     const distributor = await open(azara, services, policy);
     await chain.wait(PERIOD);
