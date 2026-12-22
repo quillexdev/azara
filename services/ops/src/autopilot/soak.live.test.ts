@@ -86,7 +86,7 @@ const expectNewStart = () => {
 
 it("is over after 72 hours in which nothing went wrong", async () => {
   await pretend(73);
-  await expect(watch()).resolves.toBe("Three test distributors opened 108 epochs in 72 hours. None was stopped, and 73 comparisons with the chain found no difference.");
+  await expect(watch()).resolves.toBe("Three test distributors opened 108 epochs in 73 hours. None was stopped, and 73 comparisons with the chain found no difference.");
 });
 
 it("says how long it will still take, and counts no hour in which nobody looked", async () => {
@@ -134,5 +134,5 @@ it("stops when one of them no longer pays", async () => {
 it("goes on when a proposal came to nothing because nobody answered in time", async () => {
   await pretend(73);
   await ops.db.insert(epochs).values({ ...epochOf(three[0], 99, 1), status: "cancelled", cancelledAs: "publisher", claimableAt: null });
-  await expect(watch()).resolves.toMatch(/^Three test distributors opened 108 epochs in 72 hours\./);
+  await expect(watch()).resolves.toMatch(/^Three test distributors opened 108 epochs in 73 hours\./);
 });
