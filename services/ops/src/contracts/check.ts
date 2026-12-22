@@ -16,7 +16,7 @@ const VALUES = [
 
 export type FactoryContext = Pick<DeployContext, "config" | "client" | "builds" | "operators"> & { treasury: Address };
 
-/** Checks the address, every value that is fixed for good, and the code itself. */
+/** Checks the address, the code, and every value that is fixed for good. */
 export async function checkFactory({ config, client, builds, operators, treasury }: FactoryContext): Promise<Check[]> {
   const address = config.factory;
   const { immutables } = constructionOf("AzaraFactory", { appEnv: config.appEnv, operators, minter: null });
@@ -28,13 +28,19 @@ export async function checkFactory({ config, client, builds, operators, treasury
   const code = await client.getCode({ address });
   const checks = [compare("address", address, lowercase(getContractAddress({ from: treasury, nonce: 0n })))];
   if (code === undefined) return [...checks, { name: "code", passed: false, detail: `there is no contract at ${address}` }];
+  const isAsBuilt = code === expectedCode(builds.contracts.AzaraFactory, immutables);
+  checks.push({ name: "code", passed: isAsBuilt, detail: isAsBuilt ? `${(code.length - 2) / 2} bytes, as built` : "it differs from the build" });
 
-  const values = await Promise.all(VALUES.map((functionName) => client.readContract({ abi: factoryAbi, address, functionName })));
+  const values = await Promise.all(
+    VALUES.map(async (functionName) => {
+      const value = client.readContract({ abi: factoryAbi, address, functionName });
+      // Other code may not have these functions at all, and that is no failure of the RPC.
+      return await (isAsBuilt ? value : value.catch(() => "nothing"));
+    }),
+  );
   values.forEach((value, i) => {
     const name = VALUES[i] ?? "";
-    checks.push(compare(name, typeof value === "string" ? lowercase(value) : value, immutables[name]));
+    checks.push(compare(name, typeof value === "string" ? value.toLowerCase() : value, immutables[name]));
   });
-  const isSame = code === expectedCode(builds.contracts.AzaraFactory, immutables);
-  checks.push({ name: "code", passed: isSame, detail: isSame ? `${(code.length - 2) / 2} bytes, as built` : "it differs from the build" });
   return checks;
 }

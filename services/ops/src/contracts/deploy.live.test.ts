@@ -57,7 +57,7 @@ describe("a deployment", () => {
 
     const checks = await check(ops);
     expect(checks.map(({ name }) => name)).toEqual([
-      "address", "publisher", "attester", "roleDelay", "staleAfter", "minReviewPeriod", "maxReviewPeriod", "minClaimWindow", "maxClaimWindow", "code",
+      "address", "code", "publisher", "attester", "roleDelay", "staleAfter", "minReviewPeriod", "maxReviewPeriod", "minClaimWindow", "maxClaimWindow",
     ]);
     expect(checks.filter(({ passed }) => !passed)).toEqual([]);
     const decimals = await Promise.all(testAssets.map(({ address }) => chain.client.readContract({ abi: erc20Abi, address, functionName: "decimals" })));
@@ -194,7 +194,7 @@ describe("the factory is not deployed", () => {
     await chain.client.setCode({ address: ops.plan[0].address, bytecode: "0x6001" });
     await expect(ops.open(deployFactory)).rejects.toThrow(`there is already code at ${ops.plan[0].address}`);
     await expectNothingSent(ops);
-    expect((await check(ops)).filter(({ passed }) => !passed)).not.toEqual([]);
+    expect((await check(ops)).filter(({ passed }) => passed).map(({ name }) => name)).toEqual(["address"]);
   });
 
   it("when the trial run leaves other code", async () => {
