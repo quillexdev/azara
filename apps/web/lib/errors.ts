@@ -128,6 +128,8 @@ export const WALLET_TEXT = {
   replaced: "This transaction was replaced in your wallet.",
   failedOnChain: "The transaction failed on chain, so nothing changed. The network still charged for gas.",
   refused: "The contract refused this transaction. Nothing was sent.",
+  /** The hash that the server computed from the uploaded rules isn't the one computed here. */
+  otherRules: "The server stored other rules than the ones you entered. Nothing was sent.",
   /** One of many claims in a transaction that worked, and the contract has no reason against it. */
   notClaimed: "This claim didn't go through. Try again.",
 } as const;
@@ -136,8 +138,8 @@ export function gasText(gas: string): string {
   return `You need about ${gas} ETH for gas.`;
 }
 
-export function notEnoughText(value: string): string {
-  return `This wallet holds less than the ${value} ETH you want to send.`;
+export function notEnoughText(value: string, symbol = "ETH"): string {
+  return `This wallet holds less than the ${value} ${symbol} you want to send.`;
 }
 
 /** Something between this site, the wallet and the chain went wrong, already put into words. */
