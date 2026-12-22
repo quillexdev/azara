@@ -950,6 +950,12 @@ const down = {
   },
 };
 
+/** What is still on its way when a page closes has nobody left to answer. */
+async function close(context) {
+  for (const page of context.pages()) await page.unrouteAll({ behavior: "ignoreErrors" });
+  await context.close();
+}
+
 const only = ONLY?.split(",");
 const flows = { live: { ...claims, ...wizard, ...managing }, waiting, mismatch, down }[SCENARIO] ?? {};
 let failed = 0;
@@ -960,7 +966,7 @@ for (const [name, flow] of Object.entries(flows)) {
   try {
     const page = await flow();
     expect(page.problems).toEqual([]);
-    await page.context().close();
+    await close(page.context());
     console.log(`ok    ${name} (${Date.now() - started} ms)`);
   } catch (error) {
     failed += 1;
@@ -969,7 +975,7 @@ for (const [name, flow] of Object.entries(flows)) {
       const [page] = context.pages();
       console.log(`      ${page?.url()} ${JSON.stringify(page?.problems)}`);
       await page?.screenshot({ path: `/tmp/w4-failed-${name.replace(/\W+/g, "-").slice(0, 60)}.png`, fullPage: true }).catch(() => null);
-      await context.close();
+      await close(context);
     }
   }
 }
