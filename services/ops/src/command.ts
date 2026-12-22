@@ -1,5 +1,5 @@
-// What all commands have in common: checked variables, a log, the database, a clean stop,
-// and a row in `ops_runs` that says how it went. See docs/11 section 4.
+// What all commands have in common: checked variables, a log, the database, and a row in
+// `ops_runs` that says how it went. See docs/11 section 4.
 import type { AppEnv } from "@azara/chain/config";
 import { openDatabase, SCHEMA_VERSION, schemaVersion } from "@azara/db";
 import type { Database } from "@azara/db";
@@ -10,13 +10,14 @@ import type { Logger } from "@azara/shared";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-const STOP_WITHIN_MS = 25_000;
-
 /** What a command found out. It ends up in the log and in the database, so it holds no secrets. */
 export type Outcome = { passed: boolean; summary: Record<string, unknown> };
 
-/** Gets the words after the name of the command, and answers whether it succeeded. */
-export type Command = (args: readonly string[]) => Promise<boolean>;
+/**
+ * Gets the words after the name of the command, and a signal that tells it to clean up and
+ * stop. Answers whether it succeeded.
+ */
+export type Command = (args: readonly string[], signal: AbortSignal) => Promise<boolean>;
 
 const common = {
   APP_ENV: z.enum(["rehearsal", "staging", "production"]),
@@ -45,19 +46,9 @@ export type CommandOptions<Shape extends z.ZodRawShape> = {
 
 export function defineCommand<Shape extends z.ZodRawShape>(options: CommandOptions<Shape>): Command {
   const { name, environments } = options;
-  return async (args) => {
+  return async (args, signal) => {
     const { APP_ENV, APP_COMMIT: commit, DATABASE_URL: url } = readEnv(common);
     const log = createLogger("ops", APP_ENV, commit.slice(0, 7));
-    const stop = new AbortController();
-    // The same signal can arrive twice, from the shell and from a parent that passes it on. So
-    // the handler stays until the process ends, or the second one would cut the cleaning up short.
-    const onSignal = (reason: NodeJS.Signals) => {
-      if (stop.signal.aborted) return;
-      log.info({ reason, command: name }, "stopping");
-      stop.abort(new Error(`received ${reason}`));
-      setTimeout(() => process.exit(1), STOP_WITHIN_MS).unref();
-    };
-    process.on("SIGTERM", onSignal).on("SIGINT", onSignal);
     const database = openDatabase({
       url,
       onConnectionError: (error) => {
@@ -65,11 +56,12 @@ export function defineCommand<Shape extends z.ZodRawShape>(options: CommandOptio
       },
     });
     const run = async (): Promise<Outcome> => {
+      signal.throwIfAborted();
       if (environments !== undefined && !environments.includes(APP_ENV)) {
         throw new Error(`${name} only runs in ${environments.join(" and ")}, and this is ${APP_ENV}`);
       }
       const env = readEnv({ ...common, ...options.variables });
-      return await options.run({ env, args, database, log, signal: stop.signal });
+      return await options.run({ env, args, database, log, signal });
     };
     try {
       const startedAt = new Date();

@@ -9,6 +9,7 @@ import type { Outcome } from "./command.ts";
 import rehearsalReset from "./commands/rehearsal-reset.ts";
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const { signal } = new AbortController();
 let database: TestDatabase;
 
 beforeAll(async () => {
@@ -32,16 +33,16 @@ describe("every command", () => {
       atWork = await lastRun();
       return { passed: true, summary: { paid: 5n } };
     });
-    expect(await command(["one", "two"])).toBe(true);
+    expect(await command(["one", "two"], signal)).toBe(true);
     expect(atWork).toMatchObject({ command: "toy one two", commit: COMMIT, passed: null, finishedAt: null });
     expect(await lastRun()).toMatchObject({ id: atWork?.id, passed: true, summary: { paid: "5" }, finishedAt: expect.any(Date) as Date });
   });
 
   it("fails when it says so, and when it throws", async () => {
-    expect(await toy(() => Promise.resolve({ passed: false, summary: { missing: 1 } }))([])).toBe(false);
+    expect(await toy(() => Promise.resolve({ passed: false, summary: { missing: 1 } }))([], signal)).toBe(false);
     expect(await lastRun()).toMatchObject({ passed: false, summary: { missing: 1 } });
 
-    expect(await toy(() => Promise.reject(new Error("no answer from https://me:password@rpc.example/v2/key")))([])).toBe(false);
+    expect(await toy(() => Promise.reject(new Error("no answer from https://me:password@rpc.example/v2/key")))([], signal)).toBe(false);
     expect(await lastRun()).toMatchObject({ passed: false, summary: { error: "no answer from https://…@rpc.example/…" } });
   });
 
@@ -49,7 +50,7 @@ describe("every command", () => {
     const run = vi.fn();
     const command = defineCommand({ name: "toy", variables: { TOY_KEY: z.string(), TOY_URL: z.url() }, run });
     vi.stubEnv("TOY_URL", "not a URL");
-    expect(await command([])).toBe(false);
+    expect(await command([], signal)).toBe(false);
     expect(run).not.toHaveBeenCalled();
     const error = (await lastRun())?.summary.error;
     expect(error).toContain("TOY_KEY is missing. TOY_URL is not valid");
@@ -58,14 +59,21 @@ describe("every command", () => {
 
   it("refuses to run in the wrong environment", async () => {
     const run = vi.fn();
-    expect(await toy(run, { environments: ["rehearsal"] })([])).toBe(false);
+    expect(await toy(run, { environments: ["rehearsal"] })([], signal)).toBe(false);
     expect(run).not.toHaveBeenCalled();
     expect(await lastRun()).toMatchObject({ summary: { error: "toy only runs in rehearsal, and this is staging" } });
   });
 
+  it("doesn't begin when it was told to stop before that", async () => {
+    const run = vi.fn();
+    expect(await toy(run)([], AbortSignal.abort(new Error("received SIGTERM")))).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+    expect(await lastRun()).toMatchObject({ passed: false, summary: { error: "received SIGTERM" } });
+  });
+
   it("never empties the database of another environment", async () => {
     vi.stubEnv("DATABASE_ADMIN_URL", database.urls.admin);
-    expect(await rehearsalReset([])).toBe(false);
+    expect(await rehearsalReset([], signal)).toBe(false);
     expect(await lastRun()).toMatchObject({ command: "rehearsal-reset", summary: { error: "rehearsal-reset only runs in rehearsal, and this is staging" } });
     expect(await database.app.db.$count(opsRuns)).toBeGreaterThan(1);
   });
@@ -77,7 +85,7 @@ describe("every command", () => {
       atWork = await lastRun();
       return { passed: true, summary: {} };
     }, { rebuildsDatabase: true });
-    expect(await command([])).toBe(true);
+    expect(await command([], signal)).toBe(true);
     expect(atWork?.id).toBe(before?.id);
     expect(await lastRun()).toMatchObject({ command: "toy", passed: true });
     expect((await lastRun())?.id).not.toBe(before?.id);

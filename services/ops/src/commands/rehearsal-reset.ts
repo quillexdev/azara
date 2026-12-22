@@ -34,7 +34,7 @@ export default defineCommand({
       await openRehearsalChain(env.RPC_URLS_A[0] ?? "", env.CHAIN_ADMIN_SECRET).reset(signal);
       await rebuildDatabase(env);
       log.info("the chain and the database are empty");
-      await pause(startedAt + OLD_ONES_GONE_MS - Date.now(), signal);
+      await pause(Math.max(0, startedAt + OLD_ONES_GONE_MS - Date.now()), signal);
       signal.throwIfAborted();
     } finally {
       await lockServices(env, false);

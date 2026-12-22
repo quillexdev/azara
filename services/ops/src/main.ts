@@ -3,6 +3,8 @@
 import { createLogger } from "@azara/shared";
 import type { Command } from "./command.ts";
 
+const STOP_WITHIN_MS = 25_000;
+
 /** Loaded only when needed, because some of them bring a whole browser along. */
 const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   "contracts-build": () => import("./commands/contracts-build.ts"),
@@ -21,6 +23,18 @@ const words = process.argv.length > 2 ? process.argv.slice(2) : (process.env.OPS
 const [name = "", ...args] = words;
 const log = createLogger("ops", process.env.APP_ENV ?? "none", process.env.APP_COMMIT?.slice(0, 7) ?? "none");
 
+const stop = new AbortController();
+for (const reason of ["SIGTERM", "SIGINT"] as const) {
+  // The same signal can arrive twice, from the shell and from a parent that passes it on. If
+  // nobody listened any more, the second one would cut the cleaning up short.
+  process.on(reason, () => {
+    if (stop.signal.aborted) return;
+    log.info({ reason, command: name }, "stopping");
+    stop.abort(new Error(`received ${reason}`));
+    setTimeout(() => process.exit(1), STOP_WITHIN_MS).unref();
+  });
+}
+
 const load = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
 let code = 2;
 if (load === undefined) {
@@ -28,7 +42,7 @@ if (load === undefined) {
 } else {
   try {
     const { default: command } = await load();
-    code = (await command(args)) ? 0 : 1;
+    code = (await command(args, stop.signal)) ? 0 : 1;
   } catch (error) {
     log.fatal({ err: error, command: name }, "the command could not run");
     code = 1;
