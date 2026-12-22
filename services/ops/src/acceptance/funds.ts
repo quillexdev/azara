@@ -3,7 +3,6 @@
 import { chainById } from "@azara/chain/clients";
 import type { ChainConfig } from "@azara/chain/config";
 import type { Database } from "@azara/db";
-import type { Address } from "@azara/protocol";
 import type { Logger } from "@azara/shared";
 import { encodeFunctionData, parseAbi } from "viem";
 import type { LocalAccount, PublicClient } from "viem";
@@ -57,7 +56,7 @@ export async function fundWallets(options: FundOptions, wallets: readonly Wallet
     treasury.send({ purpose: `test-wallets:${Date.now()}`, to: bank.wallet.address, data: "0x", value: bank.value + shared }),
   );
   if (shared === 0n) return;
-  const multicall = present(chainById(config.chainId).contracts?.multicall3, "this chain has no Multicall3").address as Address;
+  const multicall = present(chainById(config.chainId).contracts?.multicall3, "this chain has no Multicall3").address;
   const data = encodeFunctionData({
     abi: shareAbi, functionName: "aggregate3Value",
     args: [payments.map(({ wallet, value }) => ({ target: wallet.address, allowFailure: false, value, callData: "0x" as const }))],
