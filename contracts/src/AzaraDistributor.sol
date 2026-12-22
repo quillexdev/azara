@@ -241,7 +241,7 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
         e.total = p.total;
         e.periodStart = p.periodStart;
         e.periodEnd = p.periodEnd;
-        e.proposedAt = uint64(block.timestamp);
+        e.proposedAt = _now();
         e.stored = Stored.Proposed;
 
         emit EpochProposed(p.epochId, p.root, p.dataHash, p.total, p.pool);
@@ -258,7 +258,7 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
         if (msg.sender == _proposer) revert NotAllowed();
         Epoch storage e = _epochs[id];
         if (e.root != root || e.dataHash != dataHash) revert RootMismatch();
-        uint64 claimableAt = uint64(block.timestamp) + reviewPeriod;
+        uint64 claimableAt = _now() + reviewPeriod;
         uint64 expiresAt = claimableAt + claimWindow;
         e.claimableAt = claimableAt;
         e.expiresAt = expiresAt;
@@ -313,7 +313,8 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
         if (claimed > e.total) revert ExceedsTotal();
 
         hasClaimed[id][account] = true;
-        e.claimed = uint128(claimed);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        e.claimed = uint128(claimed); // at most e.total, which is a uint128
         reserved -= amount;
         emit Claimed(id, account, to, amount);
 
@@ -325,7 +326,7 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
     /// @notice Announces new operators. They take over after `roleDelay`, once anyone calls `applyRoles`.
     function scheduleRoles(address newPublisher, address newAttester) external onlyOwner {
         _checkRoles(newPublisher, newAttester);
-        uint64 effectiveAt = uint64(block.timestamp) + roleDelay;
+        uint64 effectiveAt = _now() + roleDelay;
         pendingRoles = PendingRoles(newPublisher, newAttester, effectiveAt);
         emit RolesScheduled(newPublisher, newAttester, effectiveAt);
     }
@@ -350,7 +351,7 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
     /// @notice Announces a new policy. It applies to the first period that starts after `roleDelay`.
     function schedulePolicy(bytes32 newPolicyHash) external onlyOwner {
         if (newPolicyHash == bytes32(0)) revert InvalidPolicy();
-        uint64 effectiveAt = uint64(block.timestamp) + roleDelay;
+        uint64 effectiveAt = _now() + roleDelay;
         pendingPolicy = PendingPolicy(newPolicyHash, effectiveAt);
         emit PolicyScheduled(newPolicyHash, effectiveAt);
     }
@@ -362,7 +363,7 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
     }
 
     /// @notice Returns tokens sent here by mistake. The payout asset can never leave this way.
-    function rescue(address token, address to, uint256 amount) external onlyOwner nonReentrant {
+    function rescue(address token, address to, uint256 amount) external nonReentrant onlyOwner {
         if (token == asset) revert CannotRescueAsset();
         if (to == address(0)) revert InvalidRecipient();
         uint256 held = _held();
@@ -389,12 +390,20 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
         emit PolicyApplied(next.policyHash);
     }
 
+    function _now() private view returns (uint64) {
+        // forge-lint: disable-next-line(unsafe-typecast)
+        return uint64(block.timestamp); // enough for 584 billion years
+    }
+
     function _held() private view returns (uint256) {
         return asset == address(0) ? address(this).balance : IERC20(asset).balanceOf(address(this));
     }
 
     function _send(address token, address to, uint256 amount) private {
         if (token == address(0)) {
+            // The Merkle proof or the owner of a foreign token decides who `to` is. Every caller is nonReentrant.
+            // slither-disable-next-line arbitrary-send-eth,low-level-calls
+            // forge-lint: disable-next-line(arbitrary-send-eth, reentrancy-balance)
             (bool ok,) = to.call{value: amount}("");
             if (!ok) revert TransferFailed();
         } else {

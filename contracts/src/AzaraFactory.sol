@@ -100,6 +100,8 @@ contract AzaraFactory {
         );
         distributor = address(d);
         isDistributor[distributor] = true;
+        // The constructor above calls nobody, so nothing can run between it and this event.
+        // forge-lint: disable-next-line(reentrancy-events)
         emit DistributorCreated(
             distributor, p.owner, p.asset, msg.sender, p.policyHash, p.reviewPeriod, p.claimWindow, p.startAt
         );
@@ -115,6 +117,7 @@ contract AzaraFactory {
             new RevenueSplitter(distributor, AzaraDistributor(payable(distributor)).asset(), beneficiary, shareBps)
         );
         isSplitter[splitter] = true;
+        // forge-lint: disable-next-line(reentrancy-events)
         emit SplitterCreated(splitter, distributor, beneficiary, shareBps);
     }
 

@@ -22,5 +22,11 @@ runs = 256
 depth = 100
 fail_on_revert = false
 
+[lint]
+# Every period, delay and window is measured in minutes to months. A sequencer that
+# shifts the clock by seconds gains nothing.
+exclude_lints = ["block-timestamp"]
+ignore = ["test/**"]
+
 [fmt]
 line_length = 120

@@ -39,6 +39,8 @@ contract RevenueSplitter is ReentrancyGuard {
     error TransferFailed();
     error CannotRescueAsset();
 
+    /// @param asset_ The shared asset. address(0) means native ETH.
+    // forge-lint: disable-next-line(missing-zero-check)
     constructor(address distributor_, address asset_, address beneficiary_, uint16 shareBps_) {
         if (distributor_ == address(0) || beneficiary_ == address(0) || shareBps_ == 0 || shareBps_ > BPS) {
             revert InvalidConfig();
@@ -80,9 +82,12 @@ contract RevenueSplitter is ReentrancyGuard {
         _send(asset, beneficiary, amount);
     }
 
-    /// @notice Offers the beneficiary's part to another address, which has to accept it.
+    /// @notice Offers the beneficiary's part to another address, which has to accept it. The zero address
+    ///         withdraws the offer.
+    // forge-lint: disable-next-line(missing-zero-check)
     function transferBeneficiary(address to) external {
         if (msg.sender != beneficiary) revert NotBeneficiary();
+        // forge-lint: disable-next-line(missing-events-access-control)
         pendingBeneficiary = to;
         emit BeneficiaryTransferStarted(msg.sender, to);
     }
@@ -91,6 +96,7 @@ contract RevenueSplitter is ReentrancyGuard {
         if (msg.sender != pendingBeneficiary) revert NotBeneficiary();
         emit BeneficiaryTransferred(beneficiary, msg.sender);
         beneficiary = msg.sender;
+        // forge-lint: disable-next-line(missing-events-access-control)
         delete pendingBeneficiary;
     }
 
@@ -111,6 +117,9 @@ contract RevenueSplitter is ReentrancyGuard {
 
     function _send(address token, address to, uint256 amount) private {
         if (token == address(0)) {
+            // `to` is the distributor or the beneficiary. Every caller is nonReentrant.
+            // slither-disable-next-line arbitrary-send-eth,low-level-calls
+            // forge-lint: disable-next-line(arbitrary-send-eth, reentrancy-balance)
             (bool ok,) = to.call{value: amount}("");
             if (!ok) revert TransferFailed();
         } else {
