@@ -44,12 +44,10 @@ This website sees the address of the wallet that you connect. It never sees your
 
 ## Who else is involved
 
-| Provider | What for | What it sees |
-|---|---|---|
-| Vercel | This website | IP address and requested pages |
-| Railway | The API, the database and Azara's other services | IP address and requested data, and everything that Azara stores |
-| The operator of the RPC endpoint, <RpcUrl/> | Your browser reads the chain there and follows your transactions | IP address and the addresses you ask about |
-| GitHub | Source code, issues and reports | What you do there |
+- **Vercel** runs this website. It sees your IP address and the pages you open.
+- **Railway** runs the API, the database and Azara's other services. It sees your IP address, the data you ask for, and everything that Azara stores.
+- **The operator of the RPC endpoint** is where your browser reads the chain and follows your transactions. It sees your IP address and the addresses you ask about. The endpoint is <RpcUrl/>.
+- **GitHub** has the source code, the issues and the reports. It sees what you do there.
 
 These companies can process data in countries other than yours, such as the United States. We don't pass data on to anyone else, unless the law forces us to.
 

@@ -6,29 +6,31 @@ You need the address of the distributor, the number of the epoch, and the [comma
 
 The ledger is the file that the epoch was computed from. Download it with its hash:
 
-<CodeBlock language="sh" title="Download the ledger">{`curl --fail --compressed --output epoch.ledger {{API_URL}}/v1/ledgers/0xLEDGER_HASH`}</CodeBlock>
+<CodeBlock language="sh" title="Download the ledger">{`curl --fail --compressed --output epoch.ledger \\
+    {{API_URL}}/v1/ledgers/0xLEDGER_HASH`}</CodeBlock>
 
 The contract knows the hash. In the block explorer, open the distributor's address and call the read function `epoch` with the number of the epoch. The value `dataHash` in the answer is the hash of the ledger.
 
 If the API doesn't answer, use any other copy of the file, for example from the issuer or from another recipient. It doesn't matter where it comes from. This command tells you whether it is the right one:
 
-<CodeBlock language="sh" title="Check the ledger">{`node packages/cli/src/main.ts verify --distributor 0xDISTRIBUTOR --epoch 1 --rpc {{RPC_URL}} --ledger epoch.ledger`}</CodeBlock>
+<CodeBlock language="sh" title="Check the ledger">{`node packages/cli/src/main.ts verify \\
+    --distributor 0xDISTRIBUTOR --epoch 1 \\
+    --ledger epoch.ledger --rpc {{RPC_URL}}`}</CodeBlock>
 
 **Without the ledger you can't make the proof.** If you plan to claim late, keep a copy of the file, or of the output of step 2. Both stay valid until the claim window ends.
 
 ## Step 2: print your amount and your proof
 
 ```sh
-node packages/cli/src/main.ts proof --ledger epoch.ledger --account 0xYOUR_ADDRESS
+node packages/cli/src/main.ts proof \
+  --ledger epoch.ledger --account 0xYOUR_ADDRESS
 ```
 
 For the first address of the [worked example](/docs/how-shares-are-calculated#worked-example), the output is:
 
-```text
-account 0x1111111111111111111111111111111111111111
+<CodeBlock language="text" title="Output">{`account 0x1111111111111111111111111111111111111111
 amount  199999733
-proof   ["0x349e4d1ed5956fd8a01a1613543486946a990dc91a5e0ac7c9cf613e357a689c","0xf6ab6a8379f42fc6e78d933c6158cf4806dd5fd72b85d3db27a491e72c537715","0xe829952e24a492e52e627dd36832cc40fe42fa8d33e1ea581de1d80f17406eb7"]
-```
+proof   ["0x349e4d1ed5956fd8a01a1613543486946a990dc91a5e0ac7c9cf613e357a689c","0xf6ab6a8379f42fc6e78d933c6158cf4806dd5fd72b85d3db27a491e72c537715","0xe829952e24a492e52e627dd36832cc40fe42fa8d33e1ea581de1d80f17406eb7"]`}</CodeBlock>
 
 The amount is in the smallest unit of the payout asset. The proof is a list of hashes. If there is only one recipient, the list is empty.
 

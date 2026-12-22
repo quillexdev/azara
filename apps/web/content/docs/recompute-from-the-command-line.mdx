@@ -16,7 +16,9 @@ Run every command below in this folder.
 
 Put in the address of the distributor and the number of the epoch. Both are on the epoch's page.
 
-<CodeBlock language="sh" title="Compare an epoch with the chain">{`node packages/cli/src/main.ts verify --distributor 0xDISTRIBUTOR --epoch 1 --rpc {{RPC_URL}}`}</CodeBlock>
+<CodeBlock language="sh" title="Compare with the chain">{`node packages/cli/src/main.ts verify \\
+    --distributor 0xDISTRIBUTOR --epoch 1 \\
+    --rpc {{RPC_URL}}`}</CodeBlock>
 
 If everything matches, the output looks like this. The long values are shortened here:
 
@@ -39,7 +41,8 @@ In a script, use the exit code: 0 is a match, 1 is no match, and 2 means that th
 
 First download the ledger. Its hash is on the epoch's page.
 
-<CodeBlock language="sh" title="Download a ledger">{`curl --fail --compressed --output epoch.ledger {{API_URL}}/v1/ledgers/0xLEDGER_HASH`}</CodeBlock>
+<CodeBlock language="sh" title="Download a ledger">{`curl --fail --compressed --output epoch.ledger \\
+    {{API_URL}}/v1/ledgers/0xLEDGER_HASH`}</CodeBlock>
 
 This command prints all payouts, one line each, with address, weight and amount:
 
@@ -50,7 +53,8 @@ node packages/cli/src/main.ts result --ledger epoch.ledger
 And this one prints a single payout with its proof, which is what you need to [claim without this website](/docs/claim-without-this-website):
 
 ```sh
-node packages/cli/src/main.ts proof --ledger epoch.ledger --account 0xYOUR_ADDRESS
+node packages/cli/src/main.ts proof \
+  --ledger epoch.ledger --account 0xYOUR_ADDRESS
 ```
 
 You can also check a ledger that you got from somebody else. Add `--ledger epoch.ledger` to the `verify` command above, and the tool uses your file instead of downloading one.

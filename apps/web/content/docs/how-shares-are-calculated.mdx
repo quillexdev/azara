@@ -4,19 +4,18 @@ Your share depends on how many tokens you held, and for how long. Azara looks at
 
 First, every address gets a weight. It is the balance at the end of each block of the period, added up over all blocks:
 
-```text
-weight = balance in the first block + ... + balance in the last block
-```
+<CodeBlock language="text" title="Formula">{`weight = balance in first block
+         + ...
+         + balance in last block`}</CodeBlock>
 
 So 100 tokens held for 1,000 blocks weigh as much as 1,000 tokens held for 100 blocks. Divided by the number of blocks, the weight is your average balance.
 
 Then the pool, which is what the epoch pays out, is split in proportion to the weights:
 
-```text
-amount = pool * weight / total weight, rounded down
-```
+<CodeBlock language="text" title="Formula">{`amount = pool * weight
+         / total weight`}</CodeBlock>
 
-The total weight is the sum over all addresses that count. All numbers are whole numbers in the smallest unit of the asset or token, so both engines get the same result down to the last unit.
+The total weight is the sum over all addresses that count. Every amount is rounded down. All numbers are whole numbers in the smallest unit of the asset or token, so both engines get the same result down to the last unit.
 
 ## Worked example
 
@@ -59,8 +58,7 @@ node packages/cli/src/main.ts result --ledger engine/vectors/V2.ledger
 
 It prints the hash of the input, the root, the totals, and one line for each payout with address, weight and amount:
 
-```text
-azara-result,1
+<CodeBlock language="text" title="Output">{`azara-result,1
 ledger,0x2ff1e0f8458b402d659729abda943f5c5bd81b22c8fcfb7cf8fefccf6ee65eb9
 root,0x85b4dce3d3a0fde2870d51abaf8d499b11338b4d58e90b6efce77d97e5a7a7e8
 weight,750001
@@ -72,8 +70,7 @@ a,0x2222222222222222222222222222222222222222,300000,399999466
 a,0x3333333333333333333333333333333333333333,100000,133333155
 a,0x4444444444444444444444444444444444444444,200000,266666311
 a,0x5555555555555555555555555555555555555555,1,1333
-end,5
-```
+end,5`}</CodeBlock>
 
 ## Who doesn't count
 

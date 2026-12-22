@@ -8,8 +8,8 @@ An epoch is one payout round. It covers one stretch of time, splits one pool, an
 | In review | The attester reached the same result. The issuer can still stop the epoch | Open or Cancelled |
 | Open | Recipients can claim. Nobody can stop the epoch anymore | Ended |
 | Ended | The claim window is over, so claims no longer work | Closed |
-| Closed | What nobody claimed has been released for a later epoch | |
-| Cancelled | The epoch was stopped before claims opened, and its funds were released | |
+| Closed | What nobody claimed has been released for a later epoch | Nothing |
+| Cancelled | The epoch was stopped before claims opened, and its funds were released | Nothing |
 | Expired proposal | The attester didn't confirm it within <StaleAfter/> | Cancelled |
 
 An epoch keeps its number, also when it is cancelled. If the same period is proposed again, it gets the next number.

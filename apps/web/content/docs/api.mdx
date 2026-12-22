@@ -54,7 +54,8 @@ With the numbers of the [worked example](/docs/how-shares-are-calculated#worked-
 
 ### The ledger of an epoch
 
-<CodeBlock language="sh" title="Ledger and result">{`curl --compressed --output epoch.ledger {{API_URL}}/v1/ledgers/0xLEDGER_HASH
+<CodeBlock language="sh" title="Ledger and result">{`curl --compressed --output epoch.ledger \\
+    {{API_URL}}/v1/ledgers/0xLEDGER_HASH
 curl {{API_URL}}/v1/ledgers/0xLEDGER_HASH/result`}</CodeBlock>
 
 A ledger never changes, because its address is its hash. You can keep it as long as you like.
@@ -63,9 +64,11 @@ A ledger never changes, because its address is its hash. You can keep it as long
 
 1. Get the payouts of the address with `status=claimable`.
 2. For each item, call `claim(epochId, account, amount, proof)` on its distributor. Any wallet can send this transaction. The funds go to `account`.
-3. To claim several at once, put the calls into one `aggregate3` call of Multicall3, <MulticallAddress/>. Set `allowFailure` for each of them. Otherwise a single payout that somebody has claimed in the meantime stops all the others.
+3. To claim several at once, put the calls into one `aggregate3` call of the contract Multicall3. Set `allowFailure` for each of them. Otherwise a single payout that somebody has claimed in the meantime stops all the others.
 
-This website puts at most 40 claims into one transaction.
+This website puts at most 40 claims into one transaction. The address of Multicall3 is:
+
+<MulticallAddress/>
 
 ## Errors
 

@@ -40,7 +40,8 @@ They render plain inline text, or a link where the table says so.
 
 ## Addresses
 
-An address in full, with a copy button and a link to the block explorer. Both also work inside a sentence.
+An address in full, with a copy button and a link to the block explorer. They stand on a line of their own, because
+the buttons would tear a sentence apart.
 
 | Component | Shows |
 |---|---|
@@ -55,10 +56,11 @@ An address in full, with a copy button and a link to the block explorer. Both al
 | `<EngineProperties/>` | Table: property of the second engine, proved or tested |
 | `<Contracts/>` | Table: contract, address, verified source. While there are none, one sentence that says so |
 | `<Endpoints/>` | Table of all API endpoints |
-| `<CodeBlock language="..." title="...">...</CodeBlock>` | Code that contains values of the network. Its only child is a template literal, and it always has a title |
+| `<CodeBlock language="..." title="...">...</CodeBlock>` | Code that contains values of the network, or that needs a title of its own, such as "Output". Its only child is a template literal |
 
-`CodeBlock` replaces these placeholders in its text. Code without them uses a normal fenced block. MDX takes two spaces
-away from every further line of a template literal, so an indented line starts with two more than it should show.
+`CodeBlock` replaces these placeholders in its text. All other code uses a normal fenced block, and the web app names
+it by its language. MDX takes two spaces away from every further line of a template literal, so an indented line starts
+with two more than it should show. Lines of up to 32 characters fit on a phone, and up to 76 on a computer.
 
 | Placeholder | Value |
 |---|---|

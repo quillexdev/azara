@@ -28,7 +28,8 @@ IERC20(asset).safeTransfer(distributor, amount);
 
 There is nothing to approve and nothing to call on the distributor. To check your work, read `available()` before and after. It returns what the distributor holds and hasn't reserved for an epoch:
 
-<CodeBlock language="sh" title="Read what is available">{`cast call 0xDISTRIBUTOR "available()(uint256)" --rpc-url {{RPC_URL}}`}</CodeBlock>
+<CodeBlock language="sh" title="Read what is available">{`cast call 0xDISTRIBUTOR "available()(uint256)" \\
+    --rpc-url {{RPC_URL}}`}</CodeBlock>
 
 `cast` is part of [Foundry](https://getfoundry.sh), a toolkit for contracts.
 

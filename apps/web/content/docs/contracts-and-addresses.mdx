@@ -12,9 +12,15 @@ Where the source is verified, the explorer shows the code that an address really
 
 ## Check that a distributor is genuine
 
-Anyone can deploy a contract that looks like a distributor. Ask the factory, <FactoryAddress/>, whether it created it:
+Anyone can deploy a contract that looks like a distributor. The factory knows which ones it has created. This is its address:
 
-<CodeBlock language="sh" title="Ask the factory">{`cast call {{FACTORY}} "isDistributor(address)(bool)" 0xDISTRIBUTOR --rpc-url {{RPC_URL}}`}</CodeBlock>
+<FactoryAddress/>
+
+And this command asks it about a distributor:
+
+<CodeBlock language="sh" title="Ask the factory">{`cast call {{FACTORY}} \\
+    "isDistributor(address)(bool)" 0xDISTRIBUTOR \\
+    --rpc-url {{RPC_URL}}`}</CodeBlock>
 
 `true` means that the contract has the code and the limits described here. For a splitter, use `isSplitter`. `cast` is part of [Foundry](https://getfoundry.sh). In the block explorer you find the same functions on the page of the factory.
 
@@ -38,22 +44,21 @@ This tells you nothing about the project that owns the distributor. Its name is 
 
 For example, this shows which epoch is the latest:
 
-<CodeBlock language="sh" title="Read a value">{`cast call 0xDISTRIBUTOR "epochCount()(uint256)" --rpc-url {{RPC_URL}}`}</CodeBlock>
+<CodeBlock language="sh" title="Read a value">{`cast call 0xDISTRIBUTOR "epochCount()(uint256)" \\
+    --rpc-url {{RPC_URL}}`}</CodeBlock>
 
 ## Events of a distributor
 
-| Event | Meaning |
-|---|---|
-| `Funded` | ETH arrived. A token doesn't cause this event, only its own `Transfer` event |
-| `EpochProposed`, `EpochContext` | The publisher proposed an epoch. The second event has the period, the blocks and the address of the ledger |
-| `EpochAttested` | The attester confirmed it. The event says when claims open and when they end |
-| `EpochCancelled` | Somebody stopped it. The event says who |
-| `Claimed` | A payout was paid |
-| `EpochClosed` | The claim window is over. The event says how much nobody claimed |
-| `PolicyScheduled`, `PolicyApplied`, `PolicyScheduleCancelled` | New rules were announced, came into force, or were taken back |
-| `RolesScheduled`, `RolesApplied`, `RolesScheduleCancelled` | The same for new operators |
-| `OwnershipTransferStarted`, `OwnershipTransferred` | The issuer offered the distributor to a new owner, and the new owner accepted it |
-| `ForeignAssetRescued` | The issuer returned a token other than the payout asset |
+- `Funded`: ETH arrived. A token doesn't cause this event, only its own `Transfer` event.
+- `EpochProposed` and `EpochContext`: the publisher proposed an epoch. The second event has the period, the blocks and the address of the ledger.
+- `EpochAttested`: the attester confirmed it. The event says when claims open and when they end.
+- `EpochCancelled`: somebody stopped it. The event says who.
+- `Claimed`: a payout was paid.
+- `EpochClosed`: the claim window is over. The event says how much nobody claimed.
+- `PolicyScheduled`, `PolicyApplied` and `PolicyScheduleCancelled`: new rules were announced, came into force, or were taken back.
+- `RolesScheduled`, `RolesApplied` and `RolesScheduleCancelled`: the same for new operators.
+- `OwnershipTransferStarted` and `OwnershipTransferred`: the issuer offered the distributor to a new owner, and the new owner accepted it.
+- `ForeignAssetRescued`: the issuer returned a token other than the payout asset.
 
 All functions, events and errors are in one file of the repository, <RepoLink path="/blob/main/packages/protocol/src/abi.ts">abi.ts</RepoLink>.
 
@@ -68,15 +73,16 @@ The factory works for everyone, so you can also call `createDistributor` yoursel
 
 These are the values that a wallet or a program needs to connect:
 
-| Setting | Value |
-|---|---|
-| Network | <ChainName/> |
-| Chain ID | <ChainId/> |
-| Currency | ETH |
-| RPC endpoint | <RpcUrl/> |
-| Block explorer | <ExplorerUrl/> |
+- Network: <ChainName/>
+- Chain ID: <ChainId/>
+- Currency: ETH
+- RPC endpoint: <RpcUrl/>
+- Block explorer: <ExplorerUrl/>
 
 ## Other addresses
 
-- Multicall3, <MulticallAddress/>, combines several claims in one transaction. It isn't part of Azara.
-- The payout assets and their addresses are in the answer of `GET /v1/config`, see [API](/docs/api).
+The payout assets and their addresses are in the answer of `GET /v1/config`, see [API](/docs/api).
+
+Multicall3 combines several claims in one transaction. It isn't part of Azara. Its address is:
+
+<MulticallAddress/>

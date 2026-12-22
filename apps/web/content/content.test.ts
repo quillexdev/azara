@@ -164,7 +164,7 @@ test.each(["README.md", "SECURITY.md"])("%s of the repository reads well and has
 test("the examples show what the engine computes", () => {
   const { payouts, tree } = computeEpoch(new Uint8Array(readFileSync(new URL("engine/vectors/V2.ledger", REPOSITORY))));
   const guide = read("docs/how-shares-are-calculated.mdx");
-  expect(guide).toContain(`\`\`\`text\n${read("engine/vectors/V2.result", REPOSITORY)}\`\`\``);
+  expect(guide).toContain(`{\`${read("engine/vectors/V2.result", REPOSITORY).trimEnd()}\`}`);
   for (const { account, weight, amount } of payouts) {
     const end = ` | ${[weight, amount].map((value) => value.toLocaleString("en-US")).join(" | ")} |`;
     const isRow = (line: string) => line.startsWith(`| \`${account.slice(0, 6)}\` |`) && line.endsWith(end);
@@ -174,7 +174,7 @@ test("the examples show what the engine computes", () => {
   const amount = String(payouts.find((payout) => payout.account === account)?.amount);
   const proof = proofFor(tree, account);
   expect(read("docs/claim-without-this-website.mdx")).toContain(
-    `account ${account}\namount  ${amount}\nproof   ${JSON.stringify(proof)}\n`,
+    `{\`account ${account}\namount  ${amount}\nproof   ${JSON.stringify(proof)}\`}`,
   );
   expect(read("docs/api.mdx")).toContain(JSON.stringify({ account, amount, proof }, null, 2));
 });
