@@ -17,15 +17,21 @@ export function EpochPlate({ epoch, branch }: { epoch: EpochResponse; branch: Br
           <Link className="text-link font-medium" href={epochPage(distributor, id)}>
             {`Epoch ${id} of ${distributorName ?? shortHex(distributor)}`}
           </Link>
-          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-15 [&_dt]:text-muted">
-            <dt>Period</dt>
-            <dd>{`${dayText(periodStart)} to ${dayText(periodEnd)}`}</dd>
-            <dt>Pool</dt>
-            <dd>
-              <Amount asset={asset} value={pool} />
-            </dd>
-            <dt>Recipients</dt>
-            <dd>{countText(recipients)}</dd>
+          <dl className="mt-2 flex flex-wrap gap-x-8 gap-y-2 text-15 [&_dt]:text-muted">
+            <div>
+              <dt>Pool</dt>
+              <dd>
+                <Amount asset={asset} value={pool} />
+              </dd>
+            </div>
+            <div>
+              <dt>Recipients</dt>
+              <dd>{countText(recipients)}</dd>
+            </div>
+            <div>
+              <dt>Period</dt>
+              <dd>{`${dayText(periodStart)} to ${dayText(periodEnd)}`}</dd>
+            </div>
           </dl>
         </>
       }

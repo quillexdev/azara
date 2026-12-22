@@ -90,7 +90,6 @@
   body {
     font-size: var(--text-17);
     line-height: var(--text-17--line-height);
-    font-variant-numeric: tabular-nums;
     overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
   }

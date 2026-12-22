@@ -87,7 +87,7 @@ export function BranchView({ branch, visitor = null, recompute = null }: Props) 
               />
             ))}
           </svg>
-          <Label at={branch.base} shift={22}>
+          <Label at={branch.base} isMono shift={22}>
             {shortHex(branch.root)}
           </Label>
           {branch.bud !== null && (
@@ -193,12 +193,14 @@ function Wood({ branch, progress, isMatch }: { branch: Branch; progress: number 
   );
 }
 
+type LabelProps = { at: { x: number; y: number }; shift: number; isMono?: boolean; children: string };
+
 /** Text at a point of the drawing. It lives outside the view box, so it doesn't shrink on a phone. */
-function Label({ at, shift, children }: { at: { x: number; y: number }; shift: number; children: string }) {
+function Label({ at, shift, isMono = false, children }: LabelProps) {
   const part = at.x / VIEW.width;
   return (
     <text
-      className="fill-ink font-mono text-13"
+      className={cx("fill-ink text-13", isMono && "font-mono")}
       dy={shift}
       textAnchor={part < 0.2 ? "start" : part > 0.8 ? "end" : "middle"}
       x={`${100 * part}%`}

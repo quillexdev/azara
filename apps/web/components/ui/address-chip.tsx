@@ -26,12 +26,12 @@ export function AddressChip({ address, label = "Address", isFull = false, classN
   return (
     <span className={cx("group/address inline-flex max-w-full items-center font-mono text-15", className)}>
       <button
-        aria-label={`Copy ${label.toLowerCase()} ${address}`}
         className="flex min-h-11 min-w-0 items-center gap-1 rounded-control text-left hover:text-leaf"
         onClick={copy}
         title={address}
         type="button"
       >
+        <span className="sr-only">{`Copy ${label.toLowerCase()} `}</span>
         {isFull ? (
           <span className="break-all">{address}</span>
         ) : (

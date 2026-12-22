@@ -21,8 +21,8 @@ const CACHED = { revalidate: 60 };
 export default function HomePage() {
   return (
     <>
-      <section className="page-width grid items-center gap-12 pt-12 pb-18 lg:grid-cols-2 lg:py-18">
-        <div className="grid justify-items-start gap-6">
+      <section className="page-width grid items-start gap-12 pt-12 pb-18 lg:grid-cols-2 lg:pb-28">
+        <div className="grid justify-items-start gap-6 lg:pt-18">
           <h1 className="text-38 sm:text-56">Revenue payouts anyone can recompute.</h1>
           <p className="max-w-measure text-21 text-muted">
             Azara splits a project&apos;s revenue among its holders on Robinhood Chain. Two separate engines must agree on
