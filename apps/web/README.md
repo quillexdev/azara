@@ -93,6 +93,12 @@ checks one after the other.
 - **The autopilot uses the site by the names of its buttons** (`services/ops/src/autopilot/browser.ts`). On `/claim` it
   presses `Connect wallet` and `Claim all` and waits for the text `Claimed`. On the page of an epoch it presses
   `Recompute` and waits for `Match` or `No match`.
+- **While there are no contracts, `acceptance pre-contract` fills in `/create`** (PRE5 in
+  `services/ops/src/acceptance/pre-contract.ts`). It picks the radio buttons `ETH` and `Fixed list`, writes lines of
+  `address, share` into the first text area, goes on with `Continue` or `Next`, fills in a field whose label has the
+  word `owner`, ticks both sentences of the last step, and wants `Create distributor` to be disabled next to
+  `Contracts aren't live on this network yet.` On `/launch` it looks inside `<main>` for the whole address of the
+  Treasury and for `Send {amount} testnet ETH to deploy the contracts.`
 
 ## Look
 
