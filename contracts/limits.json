@@ -1,0 +1,26 @@
+{
+  "rehearsal": {
+    "roleDelay": 120,
+    "staleAfter": 120,
+    "minReviewPeriod": 15,
+    "maxReviewPeriod": 604800,
+    "minClaimWindow": 60,
+    "maxClaimWindow": 31536000
+  },
+  "staging": {
+    "roleDelay": 600,
+    "staleAfter": 1800,
+    "minReviewPeriod": 120,
+    "maxReviewPeriod": 604800,
+    "minClaimWindow": 600,
+    "maxClaimWindow": 31536000
+  },
+  "production": {
+    "roleDelay": 604800,
+    "staleAfter": 259200,
+    "minReviewPeriod": 43200,
+    "maxReviewPeriod": 604800,
+    "minClaimWindow": 2592000,
+    "maxClaimWindow": 31536000
+  }
+}

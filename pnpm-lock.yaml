@@ -231,6 +231,18 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2))
 
+  contracts:
+    dependencies:
+      '@azara/protocol':
+        specifier: workspace:*
+        version: link:../packages/protocol
+      '@openzeppelin/contracts':
+        specifier: 5.6.1
+        version: 5.6.1
+      forge-std:
+        specifier: github:foundry-rs/forge-std#429be6ed31a005436cf769b5919680a53d3cefac
+        version: https://codeload.github.com/foundry-rs/forge-std/tar.gz/429be6ed31a005436cf769b5919680a53d3cefac
+
   packages/chain:
     dependencies:
       '@azara/protocol':
@@ -610,6 +622,9 @@ packages:
 
   '@noble/post-quantum@0.4.1':
     resolution: {integrity: sha512-TRXjvnY9jAFNWbxOx+pKt21BNsCEWKFjMbIKwdx9CQXBudDanpY20EfOcooV7DIsRS/+Mf8D8utpUPjfGrQ8fA==}
+
+  '@openzeppelin/contracts@5.6.1':
+    resolution: {integrity: sha512-Ly6SlsVJ3mj+b18W3R8gNufB7dTICT105fJhodGAGgyC2oqnBAhqSiNDJ8V8DLY05cCz81GLI0CU5vNYA1EC/w==}
 
   '@openzeppelin/merkle-tree@1.0.8':
     resolution: {integrity: sha512-E2c9/Y3vjZXwVvPZKqCKUn7upnvam1P1ZhowJyZVQSkzZm5WhumtaRr+wkUXrZVfkIc7Gfrl7xzabElqDL09ow==}
@@ -1034,6 +1049,10 @@ packages:
 
   flatted@3.6.1:
     resolution: {integrity: sha512-y+dSAAo8rcx1/R6Z3XbZkNN2bou7nx+EhemVqSpklBZdLCxJbtCG4WnuGXrDanpFht8umbN0+4BLlf8wtDoLhg==}
+
+  forge-std@https://codeload.github.com/foundry-rs/forge-std/tar.gz/429be6ed31a005436cf769b5919680a53d3cefac:
+    resolution: {gitHosted: true, integrity: sha512-4s3oFLa0+Jq9wAiYg8lIuXJ0V/xlBTDeHqe3MXWUXYOn50DCjzZ4Rfg+HRhBBBMMW5doi2Wr1iId6U1TUdwFFQ==, tarball: https://codeload.github.com/foundry-rs/forge-std/tar.gz/429be6ed31a005436cf769b5919680a53d3cefac}
+    version: 1.18.0
 
   fsevents@2.3.3:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
@@ -1725,6 +1744,8 @@ snapshots:
     dependencies:
       '@noble/hashes': 1.8.0
 
+  '@openzeppelin/contracts@5.6.1': {}
+
   '@openzeppelin/merkle-tree@1.0.8':
     dependencies:
       '@metamask/abi-utils': 2.0.4
@@ -2165,6 +2186,8 @@ snapshots:
       hookified: 3.3.0
 
   flatted@3.6.1: {}
+
+  forge-std@https://codeload.github.com/foundry-rs/forge-std/tar.gz/429be6ed31a005436cf769b5919680a53d3cefac: {}
 
   fsevents@2.3.3:
     optional: true

@@ -1,0 +1,12 @@
+{
+  "name": "@azara/contracts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "@azara/protocol": "workspace:*",
+    "@openzeppelin/contracts": "5.6.1",
+    "forge-std": "github:foundry-rs/forge-std#429be6ed31a005436cf769b5919680a53d3cefac"
+  }
+}
