@@ -1,13 +1,16 @@
 import type { OutboxStore, OutboxTx } from "@azara/chain/tx";
-import { and, asc, eq, inArray, max, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, max, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "./client.ts";
 import { outboxTxs } from "./schema.ts";
 
 type Row = typeof outboxTxs.$inferSelect;
 
+/** One that failed on chain has used up its nonce as well. One that was never sent has none. */
+const wasMined = inArray(outboxTxs.status, ["confirmed", "failed"]);
+
 function toOutboxTx(row: Row): OutboxTx {
-  const { id, purpose, toAddress: to, data, value, status, nonce, txHash: hash, raw, sentAt, error } = row;
-  return { id, purpose, to, data, value, status, nonce, hash, raw, sentAt, error };
+  const { id, sender, purpose, toAddress: to, data, value, status, nonce, txHash: hash, raw, sentAt, createdAt, error } = row;
+  return { id, sender, purpose, to, data, value, status, nonce, hash, raw, sentAt, createdAt, error };
 }
 
 /**
@@ -21,14 +24,14 @@ export function createOutboxStore(db: Db | Tx): OutboxStore {
   };
   return {
     async enqueue(sender, { purpose, to, data, value = 0n }) {
-      const unsent = { nonce: null, txHash: null, raw: null, sentAt: null, error: null };
+      const unsent = { nonce: null, txHash: null, raw: null, sentAt: null, error: null, createdAt: sql`now()` };
       await db
         .insert(outboxTxs)
         .values({ sender, purpose, toAddress: to, data, value })
         .onConflictDoUpdate({
           target: outboxTxs.purpose,
-          set: { toAddress: to, data, value, status: "queued", ...unsent },
-          setWhere: eq(outboxTxs.status, "failed"),
+          set: { sender, toAddress: to, data, value, status: "queued", ...unsent },
+          setWhere: or(eq(outboxTxs.status, "failed"), and(ne(outboxTxs.sender, sender), ne(outboxTxs.status, "confirmed"))),
         });
       const [row] = await db.select({ id: outboxTxs.id }).from(outboxTxs).where(eq(outboxTxs.purpose, purpose));
       if (row === undefined) throw new Error(`the intent ${purpose} was not stored`);
@@ -51,8 +54,16 @@ export function createOutboxStore(db: Db | Tx): OutboxStore {
       const [row] = await db
         .select({ nonce: max(outboxTxs.nonce) })
         .from(outboxTxs)
-        .where(and(eq(outboxTxs.sender, sender), eq(outboxTxs.status, "confirmed")));
+        .where(and(eq(outboxTxs.sender, sender), wasMined));
       return row?.nonce ?? null;
+    },
+    async minedSince(sender, nonce) {
+      const rows = await db
+        .select()
+        .from(outboxTxs)
+        .where(and(eq(outboxTxs.sender, sender), wasMined, gte(outboxTxs.nonce, nonce)))
+        .orderBy(asc(outboxTxs.nonce));
+      return rows.map(toOutboxTx);
     },
     markQueued: (id) => change(id, { status: "queued", nonce: null, txHash: null, raw: null, sentAt: null }),
     async markSent(id, { nonce, hash, raw }) {

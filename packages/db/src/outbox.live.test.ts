@@ -36,14 +36,15 @@ afterAll(async () => {
 });
 
 /** A fresh outbox, as after a restart. `client` can misbehave to act out a crash. */
-function open(options: Partial<Pick<OutboxOptions, "client" | "maxFee" | "receiptWaitMs" | "refuse">> = {}) {
+function open(options: Partial<Pick<OutboxOptions, "client" | "maxFee" | "receiptWaitMs" | "patienceMs" | "refuse">> & { sender?: number } = {}) {
   const events: OutboxEvent[] = [];
   const outbox = new Outbox({
     store: createOutboxStore(database.app.db),
     client: options.client ?? chain.reader,
-    account: chain.account(SENDER),
+    account: chain.account(options.sender ?? SENDER),
     maxFee: options.maxFee ?? ONE_ETHER,
     receiptWaitMs: options.receiptWaitMs ?? 1_000,
+    ...(options.patienceMs === undefined ? {} : { patienceMs: options.patienceMs }),
     ...(options.refuse === undefined ? {} : { refuse: options.refuse }),
     onEvent: (event) => events.push(event),
   });
@@ -252,6 +253,77 @@ describe("Outbox", () => {
     expect(await second.outbox.find("mint:12")).toMatchObject({ status: "confirmed", nonce: before });
     expect(await balance(to)).toBe(4n);
     expect(await nonce()).toBe(before + 1);
+  });
+
+  it("sends again what a reorganisation has undone", async () => {
+    const [first, second]: [Address, Address] = [`0x${"0c".repeat(20)}`, `0x${"0d".repeat(20)}`];
+    // One of them fails on chain, and uses up its nonce all the same.
+    const blind = { ...chain.reader, call: () => Promise.resolve({}), estimateGas: () => Promise.resolve(100_000n) } as unknown as PublicClient;
+    const tooMuch = encodeFunctionData({ abi: tokenAbi, functionName: "transfer", args: [first, 10n ** 40n] });
+    const snapshot = await chain.client.snapshot();
+    const before = await nonce();
+    const { outbox, events } = open({ client: blind, patienceMs: 400 });
+    await outbox.enqueue({ purpose: "reorg:0", to: token, data: mint(first, 1n) });
+    await outbox.enqueue({ purpose: "reorg:1", to: token, data: tooMuch });
+    await outbox.enqueue({ purpose: "reorg:2", to: token, data: mint(second, 1n) });
+    await outbox.pump();
+    expect(events.filter(({ type }) => type !== "sent").map(({ type }) => type)).toEqual(["confirmed", "failed", "confirmed"]);
+    expect(await nonce()).toBe(before + 3);
+    await chain.client.revert({ id: snapshot });
+    expect(await balance(first)).toBe(0n);
+
+    // Without help, the next transaction would wait for a nonce that never comes.
+    await outbox.enqueue({ purpose: "reorg:3", to: token, data: mint(second, 5n) });
+    events.length = 0;
+    await expect.poll(async () => {
+      await outbox.pump();
+      return await balance(second);
+    }, { timeout: 10_000 }).toBe(6n);
+    expect(await balance(first)).toBe(1n);
+    expect(await nonce()).toBe(before + 4);
+    expect(events.filter(({ type }) => type === "restored").map(({ purpose }) => purpose)).toEqual(["reorg:0", "reorg:1", "reorg:2"]);
+  });
+
+  it("says so when a transaction waits for very long", async () => {
+    const to: Address = `0x${"0f".repeat(20)}`;
+    const deaf = { ...chain.reader, sendRawTransaction: () => Promise.resolve("0x") } as unknown as PublicClient;
+    const { outbox, events } = open({ client: deaf, receiptWaitMs: 10, patienceMs: 30 });
+    await outbox.enqueue({ purpose: "mint:late", to: token, data: mint(to, 1n) });
+    await outbox.pump();
+    expect(events.map(({ type }) => type)).toEqual(["sent"]);
+    await expect.poll(async () => {
+      await outbox.pump();
+      return events.map(({ type }) => type);
+    }).toContain("late");
+    await open().outbox.pump();
+    expect(await balance(to)).toBe(1n);
+  });
+
+  it("takes over what another key has left unfinished, but nothing that it finished", async () => {
+    const [old, next] = [6, 5];
+    const to: Address = `0x${"0e".repeat(20)}`;
+    const give = (amount: bigint) => encodeFunctionData({ abi: tokenAbi, functionName: "transfer", args: [to, amount] });
+    for (const account of [old, next]) {
+      await chain.send(SENDER, token, mint(chain.address(account), 100n));
+    }
+    const silent = { ...chain.reader, sendRawTransaction: () => Promise.reject(new Error("the connection broke")) } as unknown as PublicClient;
+    const before = open({ sender: old });
+    await before.outbox.enqueue({ purpose: "old:done", to: token, data: give(1n) });
+    await before.outbox.pump();
+    const dying = open({ sender: old, client: silent, receiptWaitMs: 50 });
+    await dying.outbox.enqueue({ purpose: "old:sent", to: token, data: give(10n) });
+    await dying.outbox.pump();
+    await dying.outbox.enqueue({ purpose: "old:queued", to: token, data: give(20n) });
+
+    const after = open({ sender: next });
+    expect(await after.outbox.find("old:done")).toMatchObject({ status: "confirmed" });
+    expect(await after.outbox.find("old:sent")).toBeNull();
+    for (const [purpose, amount] of [["old:done", 1n], ["old:sent", 10n], ["old:queued", 20n]] as const) {
+      await after.outbox.enqueue({ purpose, to: token, data: give(amount) });
+    }
+    await after.outbox.pump();
+    expect(after.events.filter(({ type }) => type === "confirmed").map(({ purpose }) => purpose)).toEqual(["old:sent", "old:queued"]);
+    expect(await balance(to)).toBe(31n);
   });
 
   it("holds back a transaction that would cost too much", async () => {

@@ -20,6 +20,7 @@ export type TxIntent = {
 
 export type OutboxTx = {
   id: bigint;
+  sender: Address;
   purpose: string;
   to: Address | null;
   data: Hex;
@@ -29,17 +30,23 @@ export type OutboxTx = {
   hash: Hex | null;
   raw: Hex | null;
   sentAt: Date | null;
+  createdAt: Date;
   error: string | null;
 };
 
 export type OutboxStore = {
-  /** Adds an intent. One that failed before is queued again, any other stays as it is. */
+  /**
+   * Adds an intent. One that failed before is queued again, and one that another key left
+   * unfinished is taken over. Any other stays as it is.
+   */
   enqueue(sender: Address, intent: TxIntent): Promise<bigint>;
   /** Everything queued or sent, oldest first. */
   open(sender: Address): Promise<OutboxTx[]>;
   find(purpose: string): Promise<OutboxTx | null>;
-  /** The highest nonce of a confirmed transaction. */
+  /** The highest nonce that a mined transaction has used, whether it worked or not. */
   lastNonce(sender: Address): Promise<number | null>;
+  /** Mined transactions with this nonce or a higher one, in their order. */
+  minedSince(sender: Address, nonce: number): Promise<OutboxTx[]>;
   markQueued(id: bigint): Promise<void>;
   /** Throws when it isn't queued any more, because then another process has sent it. */
   markSent(id: bigint, sent: { nonce: number; hash: Hex; raw: Hex }): Promise<void>;
@@ -48,7 +55,11 @@ export type OutboxStore = {
 };
 
 export type OutboxEvent =
-  | { type: "sent" | "confirmed"; purpose: string; hash: Hex }
+  /**
+   * "restored" means that the chain had lost a mined transaction, so it was sent once more.
+   * "late" means that one has been waiting for its receipt for very long.
+   */
+  | { type: "sent" | "confirmed" | "restored" | "late"; purpose: string; hash: Hex }
   | { type: "failed" | "held"; purpose: string; error: string };
 
 export type OutboxOptions = {
@@ -59,6 +70,8 @@ export type OutboxOptions = {
   maxFee: bigint;
   /** How long one round waits for a receipt. */
   receiptWaitMs?: number;
+  /** After this long, something else than patience is needed. */
+  patienceMs?: number;
   /**
    * Has the last word before a transaction is signed, also when it is signed a second time.
    * A reason stops the transaction for good, null lets it through.
@@ -70,7 +83,7 @@ export type OutboxOptions = {
 const GAS_MARGIN_PERCENT = 130n;
 const RECEIPT_POLL_MS = 250;
 const RECEIPT_WAIT_MS = 20_000;
-const SEND_AGAIN_AFTER_MS = 60_000;
+const PATIENCE_MS = 60_000;
 
 const knownErrors = [...distributorAbi, ...factoryAbi, ...splitterAbi].filter((item) => item.type === "error");
 
@@ -92,9 +105,14 @@ export function revertName(error: unknown): string | null {
 
 export class Outbox {
   readonly #options: OutboxOptions;
+  readonly #patienceMs: number;
+  /** When the look at the nonce is due again, and since when the chain is behind. */
+  #nextLook = 0;
+  #behindSince: number | null = null;
 
   constructor(options: OutboxOptions) {
     this.#options = options;
+    this.#patienceMs = options.patienceMs ?? PATIENCE_MS;
   }
 
   get sender(): Address {
@@ -105,8 +123,10 @@ export class Outbox {
     return this.#options.store.enqueue(this.sender, intent);
   }
 
-  find(purpose: string): Promise<OutboxTx | null> {
-    return this.#options.store.find(purpose);
+  /** Null when there is none, or when another key left it unfinished, because nobody will send that. */
+  async find(purpose: string): Promise<OutboxTx | null> {
+    const tx = await this.#options.store.find(purpose);
+    return tx === null || tx.sender === this.sender || tx.status === "confirmed" ? tx : null;
   }
 
   /**
@@ -114,6 +134,7 @@ export class Outbox {
    * one that was sent has no receipt yet, because nothing else can go out before that one.
    */
   async pump(signal?: AbortSignal): Promise<boolean> {
+    await this.#restore();
     for (const tx of await this.#options.store.open(this.sender)) {
       signal?.throwIfAborted();
       const sent = tx.status === "sent" ? tx : await this.#send(tx);
@@ -121,6 +142,31 @@ export class Outbox {
       if (sent !== null && !(await this.#settle(sent, signal))) return false;
     }
     return true;
+  }
+
+  /**
+   * A reorganisation can undo what was mined. The chain then expects an earlier nonce than
+   * the next one here, and nothing could go out. The same bytes are still valid, so they are
+   * sent again. An RPC that is only a little behind looks the same, so that has to last a while.
+   */
+  async #restore(): Promise<void> {
+    const { store, client, account, onEvent } = this.#options;
+    if (Date.now() < this.#nextLook) return;
+    this.#nextLook = Date.now() + this.#patienceMs / 4;
+    const last = await store.lastNonce(this.sender);
+    if (last === null) return;
+    const next = await client.getTransactionCount({ address: account.address, blockTag: "latest" });
+    if (next > last) {
+      this.#behindSince = null;
+      return;
+    }
+    this.#behindSince ??= Date.now();
+    if (Date.now() - this.#behindSince < this.#patienceMs) return;
+    for (const { purpose, hash, raw } of await store.minedSince(this.sender, next)) {
+      if (hash === null || raw === null) continue;
+      await this.#broadcast(raw);
+      onEvent?.({ type: "restored", purpose, hash });
+    }
   }
 
   /** Signs, stores and sends. Returns null when the transaction would fail or cost too much. */
@@ -174,7 +220,7 @@ export class Outbox {
 
   /** Waits for the receipt. Returns false when it isn't there yet. */
   async #settle(tx: OutboxTx, signal?: AbortSignal): Promise<boolean> {
-    const { store, client } = this.#options;
+    const { store, client, onEvent } = this.#options;
     const { hash, raw, nonce } = tx;
     if (hash === null || raw === null || nonce === null) throw new Error(`transaction ${tx.id} was sent without a hash`);
     const deadline = Date.now() + (this.#options.receiptWaitMs ?? RECEIPT_WAIT_MS);
@@ -183,7 +229,7 @@ export class Outbox {
       await sleep(RECEIPT_POLL_MS, undefined, signal === undefined ? {} : { signal });
     } while (Date.now() < deadline);
 
-    if (Date.now() - (tx.sentAt?.getTime() ?? 0) > SEND_AGAIN_AFTER_MS) {
+    if (Date.now() - (tx.sentAt?.getTime() ?? 0) > this.#patienceMs) {
       const used = await client.getTransactionCount({ address: this.#options.account.address, blockTag: "latest" });
       // It may be this very transaction that used the nonce, a moment after the last look.
       if (used > nonce && (await this.#noteReceipt(tx, hash))) return true;
@@ -193,6 +239,7 @@ export class Outbox {
     } else {
       await this.#broadcast(raw);
     }
+    if (Date.now() - tx.createdAt.getTime() > 10 * this.#patienceMs) onEvent?.({ type: "late", purpose: tx.purpose, hash });
     return false;
   }
 
