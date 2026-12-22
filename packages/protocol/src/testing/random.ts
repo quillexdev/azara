@@ -2,20 +2,28 @@
 import { ZERO_ADDRESS } from "../ledger.ts";
 import type { Address, Hex, LedgerInput, Transfer } from "../types.ts";
 
+const STEP = 0x9e3779b97f4a7c15n;
+
+function mix(value: bigint): bigint {
+  let mixed = value;
+  mixed = BigInt.asUintN(64, (mixed ^ (mixed >> 30n)) * 0xbf58476d1ce4e5b9n);
+  mixed = BigInt.asUintN(64, (mixed ^ (mixed >> 27n)) * 0x94d049bb133111ebn);
+  return mixed ^ (mixed >> 31n);
+}
+
 /** SplitMix64. */
 export class Random {
   #state: bigint;
 
   constructor(seed: number) {
-    this.#state = BigInt.asUintN(64, BigInt(seed) * 0x9e3779b97f4a7c15n);
+    // Without mixing, the stream of seed 2 would be the stream of seed 1 one step
+    // later, and tests with neighbouring seeds would repeat each other.
+    this.#state = mix(BigInt.asUintN(64, BigInt(seed) * STEP));
   }
 
   next(): bigint {
-    this.#state = BigInt.asUintN(64, this.#state + 0x9e3779b97f4a7c15n);
-    let mixed = this.#state;
-    mixed = BigInt.asUintN(64, (mixed ^ (mixed >> 30n)) * 0xbf58476d1ce4e5b9n);
-    mixed = BigInt.asUintN(64, (mixed ^ (mixed >> 27n)) * 0x94d049bb133111ebn);
-    return mixed ^ (mixed >> 31n);
+    this.#state = BigInt.asUintN(64, this.#state + STEP);
+    return mix(this.#state);
   }
 
   below(limit: number): number {
