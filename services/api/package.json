@@ -5,7 +5,7 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "build": "node ../_shared/build.mjs",
+    "build": "node ../_shared/build.mjs src/main.ts src/migrate.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
