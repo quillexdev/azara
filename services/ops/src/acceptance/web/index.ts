@@ -1,0 +1,83 @@
+// The website as people use it, in a real browser, and compared with the chain. See docs/12
+// section 5. In production the suite has no wallets, and looks only at what is there.
+import { mkdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { censor } from "@azara/shared";
+import type { z } from "zod";
+import type { Outcome, Run } from "../../command.ts";
+import { canaryWallets, testWallets } from "../../context.ts";
+import { shareWorld } from "../chain/shared.ts";
+import { describeEpoch, findSample } from "../endpoints/shared.ts";
+import { EVERYWHERE, once, runScenarios, Skipped, stageOf, TEST_NETWORKS } from "../runner.ts";
+import { openSite, withWorld, worldVariables } from "../world.ts";
+import type { Site } from "../world.ts";
+import { claimPayouts, claimWhatWorks, declineEverything } from "./claims.ts";
+import { compareNumbers, meetHome } from "./home.ts";
+import { beFast } from "./lighthouse.ts";
+import { keep, shareLab } from "./shared.ts";
+import type { Flow, Lab, Web } from "./shared.ts";
+import { breakNoRule, fitEveryScreen, planTour, takeTour } from "./tour.ts";
+import { withVisits } from "./visits.ts";
+
+const variables = {
+  ...worldVariables,
+  TEST_MNEMONIC: testWallets.TEST_MNEMONIC.optional(),
+  CANARY_MNEMONIC: canaryWallets.CANARY_MNEMONIC.optional(),
+};
+
+/** Where the pictures of the last run are. */
+const FOLDER = path.join(tmpdir(), "azara-web");
+
+/**
+ * Plays a flow once more after a failure, with new data, and says so. A browser and a busy machine
+ * can fail by chance, but what fails twice in a row is broken.
+ */
+export function twice({ run, ...flow }: Flow): Flow {
+  return {
+    ...flow,
+    run: async (web, notes) => {
+      try {
+        await run(web, notes);
+      } catch (error) {
+        if (error instanceof Skipped || web.signal.aborted) throw error;
+        const repeatedAfter = censor(error instanceof Error ? error.message : String(error));
+        web.log.warn({ flow: flow.id, reason: repeatedAfter }, "a flow failed and is played once more");
+        notes.evidence({ repeatedAfter });
+        await run(web, notes);
+      }
+    },
+  };
+}
+
+/** The last ones compare numbers or measure times, and need a machine that does nothing else. */
+const FLOWS: readonly Flow[] = [
+  twice({ id: "W1", title: "Open the home page without a wallet", environments: EVERYWHERE, run: meetHome }),
+  twice({ id: "W8", title: "Claim through a pasted address, and through a wallet", environments: EVERYWHERE, run: claimPayouts }),
+  twice({ id: "W9", title: "Claim all, also when one of the payouts fails", environments: TEST_NETWORKS, run: claimWhatWorks }),
+  twice({ id: "W10", title: "Decline everything, and come from another network", environments: TEST_NETWORKS, run: declineEverything }),
+  twice({ id: "W2", title: "Compare the numbers on the home page with the chain", environments: EVERYWHERE, isAlone: true, run: compareNumbers }),
+  { id: "W15", title: "Break no rule of accessibility on any page", environments: EVERYWHERE, isAlone: true, run: breakNoRule },
+  { id: "W16", title: "Fit every screen without scrolling sideways", environments: EVERYWHERE, isAlone: true, run: fitEveryScreen },
+  { id: "W18", title: "Be fast and sound on a phone", environments: TEST_NETWORKS, isAlone: true, run: beFast },
+];
+
+export const webSuite = {
+  variables,
+  run: async (run: Run<z.infer<z.ZodObject<typeof variables>>>): Promise<Outcome> => {
+    const { env, log, signal } = run;
+    const { TEST_MNEMONIC, CANARY_MNEMONIC: canary = [], WEB_URL: url, SITE_PREVIEW_SECRET: secret } = env;
+    await rm(FOLDER, { recursive: true, force: true });
+    await mkdir(FOLDER, { recursive: true });
+    const play = (site: Site, lab: Lab | null) => withVisits({ url, secret, api: site.api, folder: FOLDER, log, signal }, async (visit) => {
+      const web: Web = {
+        ...site, url, visit, folder: FOLDER, canary, lab,
+        sample: once(async () => (lab === null ? await findSample(site) : await describeEpoch(site, (await lab.payday()).ether.address, 1))),
+        tour: keep(async () => await takeTour(web, await planTour(web))),
+      };
+      return await runScenarios(FLOWS, { world: web, ...stageOf(run) });
+    });
+    if (TEST_MNEMONIC === undefined) return await play(await openSite(run), null);
+    return await withWorld({ ...run, env: { ...env, TEST_MNEMONIC } }, (world) => play(world, shareLab(shareWorld(world))));
+  },
+};

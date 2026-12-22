@@ -9,6 +9,7 @@ import { engineSuite } from "../acceptance/engine.ts";
 import { faultSuite } from "../acceptance/faults/index.ts";
 import { launchSuite } from "../acceptance/launch.ts";
 import { preContractSuite } from "../acceptance/pre-contract.ts";
+import { webSuite } from "../acceptance/web/index.ts";
 import { defineCommand } from "../command.ts";
 import type { Command } from "../command.ts";
 
@@ -23,6 +24,7 @@ const SUITES: Record<string, Command> = {
   faults: defineCommand({ name: "acceptance", ...faultSuite }),
   launch: defineCommand({ name: "acceptance", ...launchSuite }),
   "pre-contract": defineCommand({ name: "acceptance", ...preContractSuite }),
+  web: defineCommand({ name: "acceptance", ...webSuite }),
 };
 
 const acceptance: Command = (args, signal) => {

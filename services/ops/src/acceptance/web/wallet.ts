@@ -1,5 +1,6 @@
 // A wallet for the browser. Pages find it as EIP-6963 describes, and this process answers whatever
 // they ask of it. The key never enters a page, which only gets addresses, hashes and signatures.
+import { randomUUID } from "node:crypto";
 import type { BrowserContext } from "@playwright/test";
 import type { Address, Hex } from "@azara/protocol";
 import { toHex } from "viem";
@@ -41,7 +42,7 @@ const ANNOUNCE = `(() => {
     },
   };
   const icon = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Ccircle cx='14' cy='14' r='14' fill='%234c6157'/%3E%3C/svg%3E";
-  const info = { uuid: crypto.randomUUID(), name: ${JSON.stringify(WALLET_NAME)}, icon, rdns: "azara.test" };
+  const info = { uuid: "${randomUUID()}", name: "${WALLET_NAME}", icon, rdns: "azara.test" };
   const announce = () => window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: Object.freeze({ info, provider }) }));
   window.addEventListener("eip6963:requestProvider", announce);
   announce();
@@ -165,9 +166,11 @@ export class BrowserWallet {
         return await this.#send(params[0]);
       case "eth_signTypedData_v4":
         return await this.#sign(params);
-      default:
+      default: {
         if (!method.startsWith("eth_") || method.startsWith("eth_sign")) throw new Refusal(UNSUPPORTED, `The wallet doesn't support ${method}.`);
-        return await this.#options.client.request({ method, params } as never);
+        const answer: unknown = await this.#options.client.request({ method, params } as never);
+        return answer;
+      }
     }
   }
 
@@ -179,7 +182,7 @@ export class BrowserWallet {
 
   /** Answers as soon as the network has the transaction, as wallets do. */
   async #send(request: unknown): Promise<Hex> {
-    const { wallet, chainId, review = (call) => call } = this.#options;
+    const { wallet, chainId, review } = this.#options;
     const { from, to, data, value, gas, chainId: wanted } = transaction.parse(request);
     await this.#confirm("eth_sendTransaction");
     if (from !== this.address) throw new Error(`the page wants to send from ${from}, which is not the account of this wallet`);
@@ -189,7 +192,7 @@ export class BrowserWallet {
     const hash = Promise.withResolvers<Hex>();
     const receipt = (async () => {
       if (isElsewhere) throw new Error(`the page has sent a transaction for network ${wanted ?? "unknown"} to a wallet on network ${this.chainId}`);
-      return await wallet.send(review(call), undefined, hash.resolve);
+      return await wallet.send(review?.(call) ?? call, undefined, hash.resolve);
     })();
     receipt.then(({ transactionHash }) => {
       hash.resolve(transactionHash);
