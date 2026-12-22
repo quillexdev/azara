@@ -66,7 +66,8 @@ async function payHolders(world: FaultWorld, notes: Notes): Promise<void> {
   const policyHash = await publishRules(world, holderRules(world, token, []));
   for (const first of otherHolders) await mint(first);
 
-  const { timestamp: startAt } = await client.getBlock();
+  // The latest block has the last new tokens in it. They would be 5,000 transfers more than an epoch may have.
+  const startAt = (await client.getBlock()).timestamp + 1n;
   const { address } = await createDistributor(world, notes, { issuer, policyHash, startAt });
   const moved: Batch[] = [];
   for (const first of batches(TRANSFERS)) {
@@ -108,7 +109,7 @@ async function payHolders(world: FaultWorld, notes: Notes): Promise<void> {
     mustEqual(`what ${account} got`, await gained(world, account, receipt), amount);
   }
   notes.evidence({
-    token, transfers: TRANSFERS, recipients: shown.recipients, total,
+    token, transfers: TRANSFERS, recipients: shown.recipients, periodsCovered: shown.periodsCovered, total,
     secondsUntilProposed: proposedAt - paidAt, secondsUntilAttested: tookAttester, attesterMegabytes: megabytes,
   });
 }
