@@ -24,7 +24,7 @@ const KEY_PATTERNS = [
   /\bgh[pousr]_[A-Za-z0-9]{36}\b/,
   /\bpostgres(?:ql)?:\/\/[^\s"'`/]+:[^\s"'`/]+@/,
   // An RPC or an API that takes its key as a part of the address. Hashes and addresses of the chain are none.
-  /\bhttps?:\/\/[^\s"'`<>\\]*?(?:[?&](?:api[-_]?key|key|token|dkey)=|\/)(?!0x)(?=[A-Za-z_-]*[0-9])(?=[0-9_-]*[A-Za-z])[A-Za-z0-9_-]{24,}(?=["'`\s\\?&]|$)/,
+  /\bhttps?:\/\/[^\s"'`<>\\]*?(?:[?&](?:api[-_]?key|key|token|dkey)=|\/)(?!0x)(?=[A-Za-z_-]*[0-9])(?=[0-9_-]*[A-Za-z])[A-Za-z0-9_-]{24,}(?=["'`\s\\?&]|$)/i,
 ];
 
 const find = (passages: readonly Passage[], pattern: RegExp): string[] => [

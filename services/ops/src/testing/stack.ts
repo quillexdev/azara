@@ -49,12 +49,12 @@ export type Stack = {
 const secret = () => randomBytes(32).toString("hex");
 
 /** Starts a program, and starts it again whatever ended it, as Railway does. */
-function keepRunning(args: string[], env: Env, logFile: string): Program {
+function keepRunning(args: string[], env: Env, logFile: string, cwd: string): Program {
   let child: ChildProcess;
   let isWanted = true;
   const start = () => {
     const log = openSync(logFile, "a");
-    child = spawn(process.execPath, args, { cwd: ROOT, env, stdio: ["ignore", log, log] });
+    child = spawn(process.execPath, args, { cwd, env, stdio: ["ignore", log, log] });
     closeSync(log); // the program has its own copy
     child.once("exit", () => {
       setTimeout(() => {
@@ -98,8 +98,8 @@ export async function startStack({ isEmpty = false, hasWebsite = false, logs }: 
   mkdirSync(logFolder, { recursive: true });
   // Programs get only their own variables, so that a missing one shows here and not on Railway.
   const own = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", NODE_ENV: "production" };
-  const run = async (file: string, args: string[], env: Env = {}) => {
-    const running = promisify(execFile)(file, args, { cwd: ROOT, env: { ...own, ...env }, encoding: "utf8", maxBuffer: 1 << 26 });
+  const run = async (file: string, args: string[], env: Env = {}, cwd = ROOT) => {
+    const running = promisify(execFile)(file, args, { cwd, env: { ...own, ...env }, encoding: "utf8", maxBuffer: 1 << 26 });
     undo.push(() => { running.child.kill(); });
     return await running.then(
       ({ stdout, stderr }) => ({ code: 0, output: `${stdout}${stderr}` }),
@@ -114,10 +114,10 @@ export async function startStack({ isEmpty = false, hasWebsite = false, logs }: 
     if (code !== 0) throw new Error(`${what} ended with ${code}:\n${output.slice(-4_000)}`);
   };
   /** Starts a program that serves this port, and waits until `readyPath` answers there. */
-  const start = async (name: string, args: string[], env: Env, port: string, readyPath: string): Promise<void> => {
+  const start = async (name: string, args: string[], env: Env, port: string, readyPath: string, cwd = ROOT): Promise<void> => {
     const url = `http://127.0.0.1:${port}`;
     const logFile = path.join(logFolder, `${name}.log`);
-    const program = keepRunning(args, { ...own, ...env, PORT: port }, logFile);
+    const program = keepRunning(args, { ...own, ...env, PORT: port }, logFile, cwd);
     programs.push(program);
     undo.push(program.signal);
     const deadline = Date.now() + READY_WITHIN_MS;
@@ -203,14 +203,15 @@ export async function startStack({ isEmpty = false, hasWebsite = false, logs }: 
     await Promise.all([...SERVICES.map((name) => startService(name)), startService("publisher", "publisher-2")]);
 
     if (hasWebsite) {
-      const next = "apps/web/node_modules/next/dist/bin/next";
+      const folderOfWeb = path.join(ROOT, "apps/web"); // it reads its own files from the folder it is started in
+      const next = path.join(folderOfWeb, "node_modules/next/dist/bin/next");
       const settings = {
         NEXT_PUBLIC_APP_ENV: "rehearsal", NEXT_PUBLIC_CHAIN_ID: shared.CHAIN_ID, NEXT_PUBLIC_API_URL: site.PUBLIC_API_URL,
         NEXT_PUBLIC_RPC_URL: `${chainUrl}/web`, NEXT_PUBLIC_EXPLORER_URL: "", NEXT_PUBLIC_FACTORY_ADDRESS: AzaraFactory,
         NEXT_PUBLIC_SITE_URL: site.WEB_ORIGIN, NEXT_PUBLIC_REPO_URL: "https://github.com/quillexdev/azara", SITE_PREVIEW_SECRET: previewSecret,
       };
-      await succeed("building the website", run(process.execPath, [next, "build", "apps/web"], settings));
-      await start("web", [next, "start", "apps/web", "--port", webPort], settings, webPort, "/");
+      await succeed("building the website", run(process.execPath, [next, "build"], settings, folderOfWeb));
+      await start("web", [next, "start", "--port", webPort], settings, webPort, "/", folderOfWeb);
     }
 
     const envFile = path.join(folder, "ops.env");

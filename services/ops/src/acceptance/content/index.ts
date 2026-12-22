@@ -54,7 +54,7 @@ async function readStrangers(db: Db): Promise<Set<string>> {
   const texts = [
     ...ofDistributors.flatMap(({ name, description }) => [name, description]), ...ofTokens.flatMap(({ name, symbol }) => [name, symbol]),
   ];
-  return new Set(texts.flatMap((text) => (text === null ? [] : [text.replace(/\s+/g, " ").trim()])));
+  return new Set(texts.map((text) => text.replace(/\s+/g, " ").trim()));
 }
 
 async function openPages({ read }: Reader, { evidence }: Notes): Promise<void> {
