@@ -235,6 +235,24 @@ describe("Outbox", () => {
     expect(await nonce()).toBe(before + 1);
   });
 
+  it("sends once when two processes both take themselves for the only one", async () => {
+    const to: Address = `0x${"0b".repeat(20)}`;
+    const before = await nonce();
+    const second = open();
+    // The second process does everything while the first one is about to sign.
+    const first = open({
+      refuse: async () => {
+        await second.outbox.pump();
+        return null;
+      },
+    });
+    await first.outbox.enqueue({ purpose: "mint:12", to: token, data: mint(to, 4n) });
+    await expect(first.outbox.pump()).rejects.toThrow("was sent by another process");
+    expect(await second.outbox.find("mint:12")).toMatchObject({ status: "confirmed", nonce: before });
+    expect(await balance(to)).toBe(4n);
+    expect(await nonce()).toBe(before + 1);
+  });
+
   it("holds back a transaction that would cost too much", async () => {
     const to: Address = `0x${"07".repeat(20)}`;
     const { outbox, events } = open({ maxFee: 1n });

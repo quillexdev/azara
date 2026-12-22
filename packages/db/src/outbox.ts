@@ -54,7 +54,15 @@ export function createOutboxStore(db: Db | Tx): OutboxStore {
       return row?.nonce ?? null;
     },
     markQueued: (id) => change(id, { status: "queued", nonce: null, txHash: null, raw: null, sentAt: null }),
-    markSent: (id, { nonce, hash, raw }) => change(id, { status: "sent", nonce, txHash: hash, raw, sentAt: new Date() }),
+    async markSent(id, { nonce, hash, raw }) {
+      // A process can lose its lock while it signs. Only one of the two gets past this point.
+      const taken = await db
+        .update(outboxTxs)
+        .set({ status: "sent", nonce, txHash: hash, raw, sentAt: new Date(), updatedAt: sql`now()` })
+        .where(and(eq(outboxTxs.id, id), eq(outboxTxs.status, "queued")))
+        .returning({ id: outboxTxs.id });
+      if (taken.length !== 1) throw new Error(`transaction ${id} was sent by another process`);
+    },
     markConfirmed: (id, { gasUsed, feePaid }) => change(id, { status: "confirmed", gasUsed, feePaid }),
     markFailed: (id, error) => change(id, { status: "failed", error }),
   };

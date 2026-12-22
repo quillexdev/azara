@@ -41,6 +41,7 @@ export type OutboxStore = {
   /** The highest nonce of a confirmed transaction. */
   lastNonce(sender: Address): Promise<number | null>;
   markQueued(id: bigint): Promise<void>;
+  /** Throws when it isn't queued any more, because then another process has sent it. */
   markSent(id: bigint, sent: { nonce: number; hash: Hex; raw: Hex }): Promise<void>;
   markConfirmed(id: bigint, cost: { gasUsed: bigint; feePaid: bigint }): Promise<void>;
   markFailed(id: bigint, error: string): Promise<void>;
