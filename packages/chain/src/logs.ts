@@ -26,44 +26,79 @@ export type LogQuery = {
 };
 
 const FIRST_SPAN = 10_000n;
-const LARGEST_SPAN = 1_000_000n;
+/** The most that the RPCs of the indexer and the API accept. See reports/run-1/S1.md. */
+const LARGEST_SPAN = 10_000_000n;
 /** An answer this long may have been cut off without saying so. */
 const SUSPICIOUS_LENGTH = 10_000;
+/** Ranges are chosen to hold about this many logs, which leaves room for a busier stretch. */
+const LOGS_PER_QUERY = 5_000n;
 const FAILURES_AT_ONE_BLOCK = 4;
-const SUCCESSES_BEFORE_TRYING_MORE = 100;
+const FIRST_PATIENCE = 4;
+const LONGEST_PATIENCE = 100;
+const REMEMBERED_PACES = 1_000;
 
-/** What the last queries taught about one client. All three count blocks. */
-type Pace = { span: bigint; worked: bigint; refused: bigint | null; successes: number };
-const paces = new WeakMap<PublicClient, Pace>();
+/** What earlier queries taught about the logs of one contract. */
+type Pace = {
+  /** How many blocks to ask for next. */
+  span: bigint;
+  /** The last length that worked, or 0. */
+  worked: bigint;
+  /** The shortest length that was refused. */
+  refused: bigint | null;
+  /** How many answers have to come before a refused length is tried once more. */
+  patience: number;
+  /** Answers since a length was refused or tried again. */
+  waited: number;
+};
+const paces = new WeakMap<PublicClient, Map<string, Pace>>();
 
-function paceOf(client: PublicClient): Pace {
-  const known = paces.get(client);
-  if (known !== undefined) return known;
-  const fresh: Pace = { span: FIRST_SPAN, worked: 0n, refused: null, successes: 0 };
-  paces.set(client, fresh);
-  return fresh;
+/** Every contract has its own pace, because a busy one allows only short ranges and a quiet one any. */
+function paceOf(client: PublicClient, address: LogQuery["address"]): Pace {
+  const known = paces.get(client) ?? new Map<string, Pace>();
+  paces.set(client, known);
+  const key = typeof address === "string" ? address : `${address?.length ?? "all"} contracts`;
+  const pace = known.get(key) ?? { span: FIRST_SPAN, worked: 0n, refused: null, patience: FIRST_PATIENCE, waited: 0 };
+  known.delete(key);
+  known.set(key, pace);
+  const [oldest] = known.keys();
+  if (known.size > REMEMBERED_PACES && oldest !== undefined) known.delete(oldest);
+  return pace;
 }
 
-function speedUp(pace: Pace): void {
-  pace.worked = pace.span;
-  pace.successes += 1;
-  if (pace.refused === null) {
-    pace.span = pace.span * 2n < LARGEST_SPAN ? pace.span * 2n : LARGEST_SPAN;
-    return;
+const smallest = (first: bigint, ...others: bigint[]) => others.reduce((least, value) => (value < least ? value : least), first);
+
+/** Chooses the next length after an answer with this many logs. */
+function speedUp(pace: Pace, logs: number): void {
+  const { span } = pace;
+  pace.worked = span;
+  pace.waited += 1;
+  if (pace.refused !== null && span >= pace.refused) {
+    pace.refused = null;
+    pace.patience = FIRST_PATIENCE;
   }
-  // Close in on the limit from below, and forget it from time to time, because a
-  // limit on the number of logs moves with how busy the chain is.
-  if (pace.successes % SUCCESSES_BEFORE_TRYING_MORE === 0) pace.refused *= 2n;
-  const middle = (pace.span + pace.refused) / 2n;
-  if ((middle - pace.span) * 10n > pace.span) pace.span = middle;
+  const byLogs = logs === 0 ? LARGEST_SPAN : (span * LOGS_PER_QUERY) / BigInt(logs);
+  const wanted = smallest(span * 2n, byLogs, LARGEST_SPAN);
+  if (pace.refused === null || wanted < pace.refused) {
+    pace.span = wanted > 0n ? wanted : 1n;
+  } else if (pace.waited >= pace.patience) {
+    // It may have been refused for a stretch with many logs, which can be over by now.
+    pace.span = wanted;
+    pace.waited = 0;
+    pace.patience = Math.min(pace.patience * 2, LONGEST_PATIENCE);
+  } else {
+    // Close in on it from below, but not for less than a tenth.
+    const middle = (span + pace.refused) / 2n;
+    if ((middle - span) * 10n > span) pace.span = middle;
+  }
 }
 
-function slowDown(pace: Pace, refused: bigint): void {
+function slowDown(pace: Pace, asked: bigint): void {
+  pace.refused = pace.refused === null ? asked : smallest(pace.refused, asked);
+  pace.waited = 0;
   // Back to the length that worked. When that was refused, halve it.
-  if (pace.worked >= refused) pace.worked = 0n;
-  const half = refused / 2n > 0n ? refused / 2n : 1n;
+  if (pace.worked >= asked) pace.worked = 0n;
+  const half = asked / 2n > 0n ? asked / 2n : 1n;
   pace.span = pace.worked > 0n ? pace.worked : half;
-  pace.refused = refused;
 }
 
 async function getLogs(client: PublicClient, query: LogQuery, fromBlock: bigint, toBlock: bigint): Promise<Log[]> {
@@ -100,7 +135,7 @@ export async function readLogs(
   query: LogQuery,
   sink: (logs: Log[], upTo: bigint) => Promise<void>,
 ): Promise<void> {
-  const pace = paceOf(client);
+  const pace = paceOf(client, query.address);
   let from = query.fromBlock;
   let failures = 0;
   while (from <= query.toBlock) {
@@ -122,7 +157,7 @@ export async function readLogs(
     }
     failures = 0;
     await sink(logs, last);
-    if (asked === span) speedUp(pace); // a shorter query says nothing about the limit
+    if (asked === span) speedUp(pace, logs.length); // a shorter query says nothing about the limit
     from = last + 1n;
   }
 }

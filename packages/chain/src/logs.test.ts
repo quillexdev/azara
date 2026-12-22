@@ -79,6 +79,56 @@ describe("readLogs", () => {
     expect(queries.filter((query) => query.refused).length).toBeLessThanOrEqual(1);
   });
 
+  /** An RPC with the limits of the one for mainnet. `busy` has a log in every block of its range, and nothing else has any. */
+  function mainnetLike(busy: { address: Hex; from: bigint; to: bigint }) {
+    const queries: { address: Hex; blocks: bigint; refused: boolean }[] = [];
+    const request = ({ params }: { params: [Filter & { address: Hex }] }) => {
+      const [{ address }] = params;
+      const [from, to] = [BigInt(params[0].fromBlock), BigInt(params[0].toBlock)];
+      const first = from > busy.from ? from : busy.from;
+      const last = to < busy.to ? to : busy.to;
+      const count = address === busy.address && last >= first ? Number(last - first) + 1 : 0;
+      const refused = to - from + 1n > 10_000_000n || count > 10_000;
+      queries.push({ address, blocks: to - from + 1n, refused });
+      if (refused) return Promise.reject(new Error("limit exceeded"));
+      return Promise.resolve(Array.from({ length: count }, (_, i) => ({
+        address, blockNumber: `0x${(first + BigInt(i)).toString(16)}`, blockHash: "0x00", logIndex: "0x0", transactionHash: "0x00", topics: [], data: "0x",
+      })));
+    };
+    return { client: { request } as unknown as PublicClient, queries };
+  }
+  const count = async (client: PublicClient, address: Hex, toBlock: bigint) => {
+    let logs = 0;
+    await readLogs(client, { address, fromBlock: 0n, toBlock }, (part) => {
+      logs += part.length;
+      return Promise.resolve();
+    });
+    return logs;
+  };
+
+  it("reads a quiet contract quickly, also right after a busy one", async () => {
+    const { client, queries } = mainnetLike({ address: ALICE, from: 0n, to: 1_000_000n });
+    expect(await count(client, ALICE, 500_000n)).toBe(500_001);
+    queries.length = 0;
+    expect(await count(client, BOB, 150_000_000n)).toBe(0);
+    expect(queries.length).toBeLessThan(30);
+    expect(queries.filter(({ refused }) => refused)).toEqual([]);
+  });
+
+  it("goes back to long ranges once a busy stretch is over", async () => {
+    const { client, queries } = mainnetLike({ address: ALICE, from: 60_000_000n, to: 60_100_000n });
+    expect(await count(client, ALICE, 150_000_000n)).toBe(100_001);
+    // 25 ranges for the quiet blocks and 20 for the busy ones are the least. Finding the edges costs the rest.
+    expect(queries.length).toBeLessThan(100);
+  });
+
+  it("keeps away from the number of logs that an RPC refuses", async () => {
+    const { client, queries } = mainnetLike({ address: ALICE, from: 0n, to: 2_000_000n });
+    expect(await count(client, ALICE, 2_000_000n)).toBe(2_000_001);
+    expect(queries.filter(({ refused }) => refused).length).toBeLessThanOrEqual(1);
+    expect(queries.length).toBeLessThan(410);
+  });
+
   it("does not trust an answer that may have been cut off", async () => {
     const { client, queries } = fakeClient({});
     const { blocks } = await collect(client, 0n, 29_999n);
