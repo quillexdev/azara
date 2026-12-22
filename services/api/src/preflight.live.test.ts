@@ -52,6 +52,20 @@ const inspect = (app: App, address: Address) => get(app, preflightResponse, `/v1
 const through = (change: (method: string, params: unknown, answer: () => Promise<unknown>) => Promise<unknown>) =>
   rpc((method, params) => change(method, params, () => chain.client.request({ method, params } as never)));
 
+const [TRANSFER] = encodeEventTopics({ abi: erc20Abi, eventName: "Transfer" });
+/** An RPC that adds logs of the token to the newest block, whether or not anything was transferred. */
+const adding = (logs: { from: Address; to: Address; amount: Hex }[]) => through(async (method, params, answer) => {
+  if (method !== "eth_getLogs") return answer();
+  const [{ fromBlock, toBlock }] = params as [{ fromBlock: Hex; toBlock: Hex }];
+  const latest = await chain.client.getBlockNumber();
+  const real = (await answer()) as unknown[];
+  if (BigInt(fromBlock) > latest || BigInt(toBlock) < latest) return real;
+  return [...real, ...logs.map(({ from, to, amount }, i) => ({
+    address: token, blockNumber: numberToHex(latest), blockHash: pad("0x1"), logIndex: numberToHex(100 + i), transactionHash: pad("0x2"),
+    topics: [TRANSFER, pad(from), pad(to)], data: pad(amount), removed: false,
+  }))];
+});
+
 const explorer = (topHolders: () => Promise<Holder[]>) => ({ topHolders, creationBlock: () => Promise.resolve(null) }) as unknown as Explorer;
 
 describe("a token that can be used", () => {
@@ -135,6 +149,11 @@ describe("a token that can't be used", () => {
     expect(await inspect(fresh(), silent)).toMatchObject({ token: { symbol: "SILENT" }, eligible: false, reasons: ["BALANCES_DONT_RECONCILE"], contracts: [] });
   });
 
+  it("reports transfers that never happened", async () => {
+    const strangers = adding([{ from: chain.address(9), to: chain.address(5), amount: "0x1" }]); // from somebody who never had any
+    expect(await inspect(fresh({ strangers }), token)).toMatchObject({ eligible: false, reasons: ["BALANCES_DONT_RECONCILE"], transfers24h: 4, contracts: [] });
+  });
+
   it("was found out by the indexer, whatever its last day looks like", async () => {
     const app = fresh();
     expect(await inspect(app, token)).toMatchObject({ eligible: true });
@@ -147,28 +166,16 @@ describe("a token that can't be used", () => {
 });
 
 describe("a token that is busy", () => {
-  const [TRANSFER] = encodeEventTopics({ abi: erc20Abi, eventName: "Transfer" });
   /**
-   * Adds transfers to the three real ones of the last day until there are `total`. All of them are
-   * in the newest block and go back and forth between two accounts, so that no balance changes.
+   * Adds transfers to the three real ones of the last day until there are `total`. All of them go
+   * back and forth between two accounts, so that no balance changes.
    */
   const busy = (total: number, other = chain.address(6)) => {
-    const [a, b] = [pad(chain.address(5)), pad(other)];
+    const [here, there] = [{ from: chain.address(5), to: other }, { from: other, to: chain.address(5) }];
     const count = total - 3;
     // An odd number adds up as well when the first one brings two there and the next two bring them back.
     const goesThere = (i: number) => (count % 2 === 0 ? i % 2 === 0 : i === 0 || (i > 2 && i % 2 === 1));
-    const amount = (i: number) => pad(count % 2 === 1 && i === 0 ? "0x2" : "0x1");
-    return through(async (method, params, answer) => {
-      if (method !== "eth_getLogs") return answer();
-      const [{ fromBlock, toBlock }] = params as [{ fromBlock: Hex; toBlock: Hex }];
-      const latest = await chain.client.getBlockNumber();
-      const real = (await answer()) as unknown[];
-      if (BigInt(fromBlock) > latest || BigInt(toBlock) < latest) return real;
-      return [...real, ...Array.from({ length: count }, (_, i) => ({
-        address: token, blockNumber: numberToHex(latest), blockHash: pad("0x1"), logIndex: numberToHex(100 + i), transactionHash: pad("0x2"),
-        topics: [TRANSFER, goesThere(i) ? a : b, goesThere(i) ? b : a], data: amount(i), removed: false,
-      }))];
-    });
+    return adding(Array.from({ length: count }, (_, i) => ({ ...(goesThere(i) ? here : there), amount: count % 2 === 1 && i === 0 ? "0x2" : "0x1" })));
   };
 
   it("fits only into periods that are short enough", async () => {

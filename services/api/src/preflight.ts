@@ -97,11 +97,11 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
   return {
     measure,
     async inspect(token) {
-      const deadline = performance.now() + ANSWER_WITHIN_MS;
+      const startedAt = Date.now();
       const result = await measure(token);
       if (result.reasons.length > 0) return { ...result, ...NO_CONTRACTS };
       const work = held(token, () => inTurn(() => findContracts(token, result)));
-      const found = await fromChain(work, Math.max(deadline - performance.now(), 1));
+      const found = await fromChain(work, Math.max(startedAt + ANSWER_WITHIN_MS - Date.now(), 1));
       return found === null ? { ...refuse(result, "BALANCES_DONT_RECONCILE"), ...NO_CONTRACTS } : { ...result, ...found };
     },
   };
@@ -215,8 +215,9 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
   /** Finds out which of the largest holders are contracts, and what they are called. */
   async function lookAtLargest(token: Address, balances: Balances, named: readonly Holder[]): Promise<Holder[]> {
     const largest = [...balances].sort(([, a], [, b]) => (a > b ? -1 : a < b ? 1 : 0)).slice(0, LARGEST_HOLDERS);
-    const codes = await Promise.all(largest.map(([address]) => client.getCode({ address })));
-    const contracts = new Set(largest.flatMap(([address], i) => (isContractCode(codes[i]) ? [address] : [])));
+    const contracts = new Set<Address>();
+    // One at a time, because the signature of a contract wallet may be waiting for the same RPC.
+    for (const [address] of largest) if (isContractCode(await client.getCode({ address }))) contracts.add(address);
     const names = await namesOf(token, [...contracts]);
     return largest.map(([address, balance]) => ({
       address, balance, isContract: contracts.has(address),
