@@ -57,7 +57,7 @@ async function answer(request: NextRequest, headers: Headers): Promise<NextRespo
 }
 
 export const config = {
-  // Files don't need any of this: what Next built, the image for social networks, and everything
-  // with an extension.
-  matcher: ["/((?!_next/|opengraph-image|.*\\.).*)"],
+  // Files don't need any of this: what Next built, the image for social networks, and what lies in
+  // public/ and app/ as a file.
+  matcher: ["/((?!_next/|opengraph-image|.*\\.(?:ico|png|svg|txt|webmanifest|xml)$).*)"],
 };

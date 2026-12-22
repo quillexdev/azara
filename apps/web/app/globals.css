@@ -60,7 +60,7 @@
   --container-content: 70rem;
   --container-reading: 45rem;
   --container-measure: 66ch;
-  --container-dialog: 28rem;
+  --container-dialog: 31rem;
 
   --default-transition-duration: 180ms;
   --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
