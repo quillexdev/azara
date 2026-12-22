@@ -141,6 +141,7 @@ describe("the live scenario", () => {
       }),
     ]);
     expect(onChain).toMatchObject({ root: epoch?.root, dataHash: epoch?.dataHash });
+    expect(await client.getBalance({ address: VISITOR })).toBe(25n * 10n ** 16n);
     expect(isKnown).toBe(true);
   });
 });

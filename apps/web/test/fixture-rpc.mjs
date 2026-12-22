@@ -9,7 +9,8 @@ import {
 import { blockAt, CHAIN_ID, FACTORY, hash, OPERATORS } from "./fixture-world.mjs";
 
 const MULTICALL = "0xca11bde05977b3631167028862be2a173976ca11";
-const ONE_ETH = 10n ** 18n;
+/** Of every address: 0.25 ETH. */
+const BALANCE = 25n * 10n ** 16n;
 const GWEI = 10n ** 9n;
 
 class Revert extends Error {
@@ -66,7 +67,8 @@ function readDistributor({ of, epochs }, functionName, args) {
 function call(world, { to, data = "0x" }) {
   const at = to.toLowerCase();
   if (at === MULTICALL) {
-    const { args } = decodeFunctionData({ abi: multicall3Abi, data });
+    const { functionName, args } = decodeFunctionData({ abi: multicall3Abi, data });
+    if (functionName === "getEthBalance") return encodeFunctionResult({ abi: multicall3Abi, functionName, result: BALANCE });
     const result = args[0].map(({ target, callData, allowFailure }) => {
       try {
         return { success: true, returnData: call(world, { to: target, data: callData }) };
@@ -134,7 +136,7 @@ function answer({ method, params = [] }, world) {
     case "eth_getBlockByNumber":
       return { number, hash: place.blockHash, baseFeePerGas: numberToHex(GWEI / 10n), timestamp: numberToHex(Math.floor(Date.now() / 1_000)), transactions: [] };
     case "eth_getBalance":
-      return numberToHex(ONE_ETH / 4n);
+      return numberToHex(BALANCE);
     case "eth_gasPrice":
       return numberToHex(GWEI / 10n);
     case "eth_maxPriorityFeePerGas":

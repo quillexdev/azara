@@ -34,6 +34,8 @@ async function connect(page) {
 }
 
 const claim = (page) => page.getByRole("button", { name: "Claim 1 payout", exact: true }).last();
+/** Where the toasts appear. A loading skeleton in the gallery is a status too. */
+const toasts = (page) => page.getByRole("status").last();
 const says = (page, text) => expect(page.getByText(text, { exact: true }).last()).toBeVisible();
 
 const live = {
@@ -69,8 +71,8 @@ const live = {
     const page = await open();
     await connect(page);
     await claim(page).click();
-    await expect(page.getByRole("status")).toContainText("Claimed 1 payout");
-    await expect(page.getByRole("status").getByRole("link", { name: /View transaction/ })).toHaveAttribute("href", /\/tx\/0x[0-9a-f]{64}$/);
+    await expect(toasts(page)).toContainText("Claimed 1 payout");
+    await expect(toasts(page).getByRole("link", { name: /View transaction/ })).toHaveAttribute("href", /\/tx\/0x[0-9a-f]{64}$/);
     return page;
   },
   async "says that a wallet is needed"() {
@@ -96,7 +98,7 @@ const live = {
     await page.getByRole("button", { name: "Switch network" }).last().click();
     await expect(page.getByRole("banner").getByRole("button", { name: /0x52fa…91c4/ })).toBeVisible();
     await claim(page).click();
-    await expect(page.getByRole("status")).toContainText("Claimed 1 payout");
+    await expect(toasts(page)).toContainText("Claimed 1 payout");
     return page;
   },
   async "puts a contract error into words before the wallet opens"() {
