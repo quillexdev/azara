@@ -11,7 +11,10 @@ const SEVERITY = {
   ENGINE_HASH: "critical",
   EPOCH_HELD: "high",
   LOW_GAS: "high",
+  LOW_SPACE: "high",
   INDEXER_LAG: "high",
+  TASK_FAILING: "high",
+  NO_VERDICT: "high",
   FEE_TOO_HIGH: "high",
   LAUNCH_STOPPED: "high",
   BACKUP_FAILED: "medium",
@@ -44,7 +47,11 @@ export class Alerts {
     if (now - (this.#lastSent.get(key) ?? 0) < REPEAT_AFTER_MS) return;
     this.#lastSent.set(key, now);
     this.recent.unshift({ code, message, at: new Date(now).toISOString() });
-    this.recent.splice(KEPT);
+    if (this.recent.length > KEPT) {
+      // Many small alarms must not push out one that somebody has to act on.
+      const lesser = this.recent.findLastIndex((alert) => SEVERITY[alert.code] !== "critical");
+      this.recent.splice(lesser === -1 ? KEPT : lesser, 1);
+    }
     this.#log.error({ alert: code, severity: SEVERITY[code], ...context }, message);
     if (this.#webhook !== null) void this.#send(this.#webhook, code, message);
   }

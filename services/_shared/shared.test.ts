@@ -87,6 +87,19 @@ describe("repeat", () => {
     expect(rounds).toBe(3);
   });
 
+  it("raises an alarm when a task goes on failing", async () => {
+    const stop = new AbortController();
+    const alert = vi.fn<(code: string, message: string) => void>();
+    let rounds = 0;
+    await repeat({ name: "test", everyMs: 1, limitMs: 1_000, signal: stop.signal, log, alert, alarmAfterMs: 500 }, () => {
+      rounds += 1;
+      if (rounds === 1) expect(alert).not.toHaveBeenCalled();
+      if (rounds === 3) stop.abort();
+      return Promise.reject(new Error("no answer"));
+    });
+    expect(alert.mock.calls.map(([code, message]) => [code, message])).toEqual([["TASK_FAILING", 'the task "test" has not worked for minutes']]);
+  });
+
   it("tells a slow round to stop", async () => {
     const stop = new AbortController();
     let reason: unknown;
@@ -112,5 +125,16 @@ describe("Alerts", () => {
     alerts.raise("LOW_GAS", "the publisher needs gas");
     expect(send).toHaveBeenCalledTimes(2);
     expect(alerts.recent.map(({ code }) => code)).toEqual(["LOW_GAS", "EPOCH_HELD"]);
+  });
+
+  it("does not let many small alarms push out one that somebody has to act on", () => {
+    const alerts = new Alerts({ log, webhook: null, origin: "test attester" });
+    alerts.raise("ATTESTER_REJECTED", "epoch 7 failed A6");
+    for (let i = 0; i < 50; i++) alerts.raise("EPOCH_HELD", `the next epoch of distributor ${i} waits`);
+    expect(alerts.recent).toHaveLength(20);
+    expect(alerts.recent.at(0)?.message).toBe("the next epoch of distributor 49 waits");
+    expect(alerts.recent.at(-1)?.code).toBe("ATTESTER_REJECTED");
+    for (let i = 0; i < 50; i++) alerts.raise("DRIFT", `distributor ${i} differs`);
+    expect(alerts.recent.map(({ message }) => message)).toEqual(Array.from({ length: 20 }, (_, i) => `distributor ${49 - i} differs`));
   });
 });

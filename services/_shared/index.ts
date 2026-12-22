@@ -9,3 +9,6 @@ export { isSignedRequest, SIGNATURE_HEADER, signRequest } from "./peer.ts";
 export { pause, repeat } from "./repeat.ts";
 export { startService } from "./service.ts";
 export type { Service, ServiceName } from "./service.ts";
+export { noteTransactions } from "./transactions.ts";
+export { createWatch } from "./watch.ts";
+export type { Watch } from "./watch.ts";
