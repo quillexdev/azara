@@ -82,7 +82,7 @@ export async function checkAssets(ops: Ops): Promise<Finding> {
   const tokens = config.assets.filter(({ address }) => address !== ZERO_ADDRESS);
   const checks = openEach(ops, [...env.RPC_URLS_A, ...env.RPC_URLS_B]).flatMap(({ client }) => tokens.map((token) => compare(client, token)));
   const problem = (await Promise.all(checks)).find((answer) => answer !== null);
-  if (problem !== undefined && problem !== null) return failed(problem);
+  if (problem !== undefined) return failed(problem);
   const names = tokens.map(({ symbol, address, decimals }) => `${symbol} is ${address} with ${decimals} decimals`);
   return passed(`Chain ${config.chainId} pays with ETH. ${names.join(". ")}.`);
 }

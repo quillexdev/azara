@@ -17,6 +17,7 @@ import { hasFactory } from "./funds.ts";
 import { checkGate } from "./gate.ts";
 import { launchMainnet } from "./mainnet.ts";
 import { paceOf } from "./pace.ts";
+import type { Pace } from "./pace.ts";
 import { askPeer } from "./peer.ts";
 import { createRunner, openSteps } from "./steps.ts";
 import { keepGateFresh, launchTestnet } from "./testnet.ts";
@@ -35,11 +36,12 @@ const variables = {
   SOAK_SECONDS: z.coerce.number().int().positive().optional(),
 };
 
-export function startAutopilot(tools: Tools = TOOLS): Promise<never> {
+/** The tests give it other tools, and hurry it. */
+export function startAutopilot(tools: Tools = TOOLS, hurry: Partial<Pace> = {}): Promise<never> {
   return startService({
     name: "ops", variables, singleton: true,
     prepare: async (env, options) => ({
-      pace: paceOf(env.APP_ENV, env.SOAK_SECONDS ?? null), builds: loadBuilds(), ...(await openChain(env, options)),
+      pace: { ...paceOf(env.APP_ENV, env.SOAK_SECONDS ?? null), ...hurry }, builds: loadBuilds(), ...(await openChain(env, options)),
     }),
     run: async (service, { pace, ...parts }) => {
       const { env, signal, log, alert, database: { db } } = service;
@@ -54,7 +56,7 @@ export function startAutopilot(tools: Tools = TOOLS): Promise<never> {
       const work = createRunner({ db, log, alert, signal, retryMs: pace.retryMs });
 
       const every = (name: string, everyMs: number, limitMs: number, round: (signal: AbortSignal) => Promise<void>) =>
-        repeat({ name, everyMs, limitMs, signal, log }, round);
+        repeat({ name, everyMs, limitMs, signal, log, alert, alarmAfterMs: 3 * Math.max(everyMs, 5 * MINUTE) }, round);
       const checkOwnHalf = async (roundSignal: AbortSignal) => {
         if (!(await hasFactory(ops))) await checkGate(ops, tools, roundSignal);
       };

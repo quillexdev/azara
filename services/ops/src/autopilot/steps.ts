@@ -22,7 +22,7 @@ export type Progress = {
    * Stores what /launch shows and what the step has to remember. `waiting` is for time and money.
    * Transactions add up, and everything else takes the place of what was there.
    */
-  note(change: LaunchStepDetail, state?: "running" | "waiting"): Promise<void>;
+  note: (change: LaunchStepDetail, state?: "running" | "waiting") => Promise<void>;
 };
 
 export type Step = {

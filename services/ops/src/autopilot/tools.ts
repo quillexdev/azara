@@ -1,7 +1,7 @@
 // What the steps can't do on their own. The tests put something simpler in its place.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { claimOnSite, recomputeOnSite } from "./browser.ts";
+import type * as Browser from "./browser.ts";
 import { readEvidence } from "./evidence.ts";
 
 const MAIN = fileURLToPath(new URL("../main.ts", import.meta.url));
@@ -10,8 +10,8 @@ export type Tools = {
   /** Runs a command of `ops` in a process of its own, and answers whether it succeeded. */
   run: (words: readonly string[], signal: AbortSignal) => Promise<boolean>;
   readEvidence: typeof readEvidence;
-  claimOnSite: typeof claimOnSite;
-  recomputeOnSite: typeof recomputeOnSite;
+  claimOnSite: typeof Browser.claimOnSite;
+  recomputeOnSite: typeof Browser.recomputeOnSite;
 };
 
 /** The command stops when `signal` fires, and also when this process dies, because it loses the channel between them. */
@@ -32,4 +32,10 @@ async function run(words: readonly string[], signal: AbortSignal): Promise<boole
   }
 }
 
-export const TOOLS: Tools = { run, readEvidence, claimOnSite, recomputeOnSite };
+export const TOOLS: Tools = {
+  run,
+  readEvidence,
+  // A whole browser is only loaded for the few minutes that need it.
+  claimOnSite: async (...args) => (await import("./browser.ts")).claimOnSite(...args),
+  recomputeOnSite: async (...args) => (await import("./browser.ts")).recomputeOnSite(...args),
+};
