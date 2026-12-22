@@ -7,7 +7,8 @@ export const CLOSED_HEADER = "x-azara-closed";
 /** Where the opening page lives. Visitors only ever see it at `/`. */
 export const OPENING_PATH = "/opening";
 
-const ALWAYS_OPEN = ["/docs", "/security", "/terms", "/privacy"];
+/** Only machines ask below /.well-known, and for them a missing file has to be missing. */
+const ALWAYS_OPEN = ["/docs", "/security", "/terms", "/privacy", "/.well-known"];
 const KEEP_MS = 15_000;
 
 export function opensWhileClosed(pathname: string): boolean {

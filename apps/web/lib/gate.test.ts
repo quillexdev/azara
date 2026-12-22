@@ -7,6 +7,7 @@ test.each([
   ["/security", true],
   ["/terms", true],
   ["/privacy", true],
+  ["/.well-known/ard.json", true],
   ["/", false],
   ["/opening", false],
   ["/explore", false],
