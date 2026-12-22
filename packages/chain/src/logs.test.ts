@@ -170,7 +170,7 @@ describe("readLogs", () => {
     let refusals = 4;
     const request = (query: unknown) => (refusals-- > 0 ? Promise.reject(refusal("Too Many Requests", 429)) : answer(query));
     expect((await collect({ request } as unknown as PublicClient, 0n, 30_000n)).blocks).toHaveLength(31);
-    expect(queries.map(({ from, to }) => to - from + 1n)).toEqual([10_000n, 20_000n, 1n]);
+    expect(queries.map(({ from, to }) => to - from + 1n)).toEqual([10_000n, 20_001n]); // every range once, and none of them shorter
     expect(pauses).toEqual([3_000, 6_000, 9_000, 12_000]);
 
     const busy = { request: () => Promise.reject(refusal("Too Many Requests", 429)) } as unknown as PublicClient;
