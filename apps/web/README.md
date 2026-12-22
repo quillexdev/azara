@@ -82,7 +82,9 @@ checks one after the other.
   the whole site. A route that wants one checks in its `layout.tsx` that the thing exists, or wraps slow parts of the
   page in `Suspense` instead.
 - **Every part that loads has four states**: `Skeleton` in the size of what will come, `EmptyState`, `ErrorState` with
-  `explainError(error)`, and the data. A silent API takes away the part that needs it, not the page.
+  `explainError(error)`, and the data. A silent API takes away the part that needs it, not the page. On the server,
+  `loadPart()` of `lib/page-data.ts` returns either the data or the explanation.
+- **What waits in a `Suspense` never appears without JavaScript**, because only a script can put it into its place.
 - A page that loads its data in the browser gets `<Queries>` in its `layout.tsx`. Then
   `useQuery({ queryKey: ["status"], queryFn: ({ signal }) => api.status({ signal }), refetchInterval: 15_000 })`.
 - Public pages stay below 180 KB of JavaScript. Whatever needs viem comes with `await import("@/lib/chain.ts")`, after
@@ -118,12 +120,13 @@ checks one after the other.
 | Something to press | `Button`, `ButtonLink`, `ExternalLink`. `disabledReason` says below the button why it can't be used |
 | Money | `Amount`, never a bare number. It shortens to six digits and shows all of them on focus |
 | An address | `AddressChip`. `isFull` where the address is the subject of the page |
-| Two hashes | `HashCompare` |
+| A hash | `HashChip` for a whole one, `HashCompare` for two |
 | Rows | `DataTable`, a list on phones. Numbers and dates get `isNumber` and stay on one line. `DiffTable` and `PolicyDiff` for before and after |
-| Steps in time | `Timeline`, `Countdown` |
+| A long list from the server | `Pager` with links to its first and next page, `SearchForm` for a search that has a link of its own. Both work without JavaScript |
+| Steps in time | `Timeline`, `Countdown`, `Progress` for work that moves on |
 | A state | `EpochStatus`, `PayoutStatusTag`, both made of `StatusTag` |
 | A form | `Field` with `Input`, `Textarea` or `Select`; `Checkbox`, `RadioGroup`, `StepWizard`. After a failed check call `focusFirstError(form)` |
-| Extra details | `Disclosure`, `Dialog`, `CodeBlock` |
+| Extra details | `Disclosure`, `Dialog`, `CodeBlock`. `Notice` for what has to be read before the rest |
 | The rules of a distributor | `PolicySentence`, and `recipientsText()` for a cell |
 | A message that outlives the page | `showToast()` |
 
@@ -139,7 +142,8 @@ checks one after the other.
   single word of 40 letters, so a text that contains one gets `wrap-anywhere`. `ExternalLink` leaves whatever isn't a
   website as plain text.
 - Dates are in UTC and look the same on the server and in the browser. `useNow()` gives the time in the browser. It is
-  null in the first render.
+  null in the first render. A page about something on chain adds `<ChainClock at={chainTime(asOfTime)} />`, so that its
+  countdowns don't depend on the clock of the visitor.
 
 ## Wallet and transactions
 

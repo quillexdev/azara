@@ -39,6 +39,8 @@ export type Explanation = {
 
 export const CANNOT_LOAD = "We can't load this right now. Your funds aren't affected.";
 export const NOT_FOUND = "We couldn't find that page.";
+export const NO_DISTRIBUTOR = "There is no distributor at this address.";
+export const NO_EPOCH = "This epoch doesn't exist.";
 export const CONTRACTS_NOT_LIVE = "Contracts aren't live on this network yet.";
 export const SETTINGS_MISMATCH = "This site's settings don't match its server. Don't send any funds.";
 export const CHAIN_SILENT = "Your browser can't reach the chain right now, so there is nothing to compare with.";
@@ -81,9 +83,9 @@ export function explainError(error: unknown): Explanation {
     case "NOT_FOUND":
       return { text: NOT_FOUND };
     case "DISTRIBUTOR_NOT_FOUND":
-      return { text: "There is no distributor at this address." };
+      return { text: NO_DISTRIBUTOR };
     case "EPOCH_NOT_FOUND":
-      return { text: "This epoch doesn't exist." };
+      return { text: NO_EPOCH };
     case "PAYOUT_NOT_FOUND":
       return { text: "This address has no payout in this epoch." };
     case "LEDGER_NOT_FOUND":

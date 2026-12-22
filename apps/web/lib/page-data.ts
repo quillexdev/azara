@@ -28,7 +28,8 @@ export async function loadPart<T>(name: string, load: () => Promise<T>): Promise
     return { data: await load(), explanation: null };
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
-    console.error(`${name} could not be loaded:`, error);
+    // That something doesn't exist is an answer, and nothing to look into.
+    if (!error.code.endsWith("NOT_FOUND")) console.error(`${name} could not be loaded:`, error);
     return { data: null, explanation: explainError(error) };
   }
 }

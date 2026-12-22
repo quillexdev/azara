@@ -30,10 +30,13 @@ test("any other failure of a list is a failure", async () => {
 });
 
 test("a part that can't be loaded says why, and a mistake of our own isn't hidden", async () => {
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
   expect(await loadPart("the list", () => Promise.resolve(1))).toEqual({ data: 1, explanation: null });
   expect(await loadPart("the list", () => Promise.reject(new ApiError("UNREACHABLE", "no answer")))).toEqual({
     data: null, explanation: { text: CANNOT_LOAD, action: "retry" },
   });
   await expect(loadPart("the list", () => Promise.reject(new TypeError("a mistake")))).rejects.toThrow("a mistake");
+  expect(log).toHaveBeenCalledOnce();
+  expect((await loadPart("the list", () => Promise.reject(new ApiError("EPOCH_NOT_FOUND", "none")))).data).toBeNull();
+  expect(log).toHaveBeenCalledOnce();
 });
