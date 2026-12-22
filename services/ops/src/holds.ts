@@ -27,7 +27,7 @@ export async function releaseHold(db: Db, distributor: Address): Promise<Release
     const named = tx
       .select({ token: sql<string>`${policies.body} ->> 'token'` })
       .from(policies)
-      .innerJoin(distributors, or(eq(policies.hash, distributors.policyHash), eq(policies.hash, sql`${distributors.pendingPolicy} ->> 'hash'`)))
+      .innerJoin(distributors, or(eq(policies.hash, distributors.policyHash), eq(policies.hash, sql`${distributors.pendingPolicy} ->> 'policyHash'`)))
       .where(eq(distributors.address, distributor));
     await tx.update(tokens).set({ status: "ok" }).where(inArray(tokens.address, named));
     return { periodStart, code, reason };
