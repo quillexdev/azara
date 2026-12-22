@@ -1,7 +1,9 @@
 // What the scenarios of the API look at. On the test networks the suite makes it, and in
 // production it takes what is there, because nothing may change there.
+import { readSetting } from "@azara/db";
 import type { Address, Hex } from "@azara/protocol";
-import { distributorsResponse, epochResponse, payoutsResponse } from "@azara/protocol/api";
+import { distributorsResponse, epochResponse, epochsResponse, payoutsResponse } from "@azara/protocol/api";
+import type { EpochState } from "@azara/protocol/api";
 import type { z } from "zod";
 import { must, mustEqual, present } from "../check.ts";
 import { createDistributor, fixedRules, HOUR, payIn, POOL, publishRules, startSoon, untilOpen } from "../distributors.ts";
@@ -34,6 +36,10 @@ export type ApiScenario = Scenario<ApiWorld>;
 
 export const page = (address: Address) => `/v1/distributors/${address}`;
 
+const HAS_OPENED: readonly EpochState[] = ["open", "ended", "closed"];
+/** A few requests of the minute have to be left for the scenarios. */
+const MOST_TO_ASK = 25;
+
 /** `world` is null where nothing may be created. */
 export function shareSite(site: Site, settings: Settings, world: World | null): ApiWorld {
   const own = once(async () => {
@@ -60,18 +66,24 @@ async function readSample(world: World, { paying }: Own): Promise<Sample> {
   return await describeEpoch(world, paying, 1);
 }
 
-/** The first epoch in the public directory. */
+/**
+ * An epoch that everybody could claim from. The first one of production belongs to its canary, which
+ * is in no public list, although its pages are as public as all others.
+ */
 async function findSample(site: Site): Promise<Sample> {
   const { items } = await site.api.get("/v1/distributors?limit=100", distributorsResponse);
-  for (const { address, lastEpoch } of items) {
-    if (lastEpoch !== null && lastEpoch.status !== "cancelled") return await describeEpoch(site, address, lastEpoch.id);
+  const hidden = (await readSetting(site.database.db, "hidden_distributors"))?.addresses ?? [];
+  for (const distributor of [...items.map(({ address }) => address), ...hidden].slice(0, MOST_TO_ASK)) {
+    const { items: epochs } = await site.api.get(`${page(distributor)}/epochs?limit=100`, epochsResponse);
+    const epoch = epochs.find(({ status }) => HAS_OPENED.includes(status));
+    if (epoch !== undefined) return await describeEpoch(site, distributor, epoch.id);
   }
-  throw new Skipped("no distributor here has had an epoch yet");
+  throw new Skipped("no epoch here has opened yet");
 }
 
 async function describeEpoch({ api }: Site, distributor: Address, id: number): Promise<Sample> {
   const path = `${page(distributor)}/epochs/${id}`;
-  const { root, dataHash, policyHash } = await api.until(path, epochResponse, "the epoch can be claimed from", (answer) => answer.status === "open" && answer);
+  const { root, dataHash, policyHash } = await api.until(path, epochResponse, "everybody can claim from the epoch", (answer) => HAS_OPENED.includes(answer.status) && answer);
   const { items: [largest] } = await api.get(`${path}/payouts?limit=1`, payoutsResponse);
   return { distributor, id, account: present(largest, "the epoch has no payouts").account, root, dataHash, policyHash };
 }

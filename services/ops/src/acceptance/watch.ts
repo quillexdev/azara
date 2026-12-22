@@ -5,7 +5,7 @@ import type { DistributorState } from "@azara/chain/distributor";
 import type { Address } from "@azara/protocol";
 import { pause } from "@azara/shared";
 import type { Logger } from "@azara/shared";
-import { newestBlock } from "./wallets.ts";
+import { newestBlock, patiently } from "./wallets.ts";
 import type { Link } from "./wallets.ts";
 
 type Waiter = {
@@ -47,9 +47,10 @@ export class Watch {
 
   /** Waits for a block of this time or later, and returns its time. */
   async untilTime(time: bigint): Promise<bigint> {
-    const { timestamp } = await this.#options.link.client.getBlock();
+    const { link, patienceSeconds } = this.#options;
+    const { timestamp } = await patiently(link.signal, () => newestBlock(link));
     if (timestamp >= time) return timestamp;
-    return await this.#wait(null, `the time is ${time}`, Number(time - timestamp) + this.#options.patienceSeconds, (now) => now >= time && now);
+    return await this.#wait(null, `the time is ${time}`, Number(time - timestamp) + patienceSeconds, (now) => now >= time && now);
   }
 
   #wait<Found>(
