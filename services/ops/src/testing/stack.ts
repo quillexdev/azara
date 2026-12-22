@@ -1,6 +1,6 @@
 // A complete Azara on one machine, for the workbench: Postgres, the private chain, and
-// every service with the settings of the rehearsal. The suites can be tried on it before
-// anything is deployed.
+// every service with the settings of the rehearsal or of staging. The suites can be tried
+// on it before anything is deployed.
 import { execFile, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -23,11 +23,20 @@ const READY_WITHIN_MS = 60_000;
 const START_AGAIN_MS = 1_000;
 const STOP_WITHIN_MS = 3_000;
 const HUNDRED_ETHER = 100n * 10n ** 18n;
+const OFFICIAL_WETH = "0x7943e237c7f95da44e0301572d358911207852fa";
+
+/** The clocks of both test networks. The safe block of the public one is about this far behind. */
+const CLOCKS = {
+  rehearsal: { ALLOWED_PERIODS: "60,600", SAFE_MODE: "age", SAFE_LAG_SECONDS: "5", RPC_REQUESTS_PER_SECOND: "200" },
+  staging: { ALLOWED_PERIODS: "600,86400,604800,2592000", SAFE_MODE: "age", SAFE_LAG_SECONDS: "900", RPC_REQUESTS_PER_SECOND: "5" },
+};
 
 type Env = Record<string, string>;
 type Program = { stop: () => Promise<void>; signal: () => void };
 
 export type StackOptions = {
+  /** Staging is just as patient here as on the public network, but it runs on the private chain, too. */
+  appEnv?: keyof typeof CLOCKS;
   /** Leaves everything as it is after `rehearsal-reset`: no contracts, and a Treasury without a balance. */
   isEmpty?: boolean;
   /** Also builds and serves the website. The build writes into `apps/web`, so only one at a time for each checkout. */
@@ -37,7 +46,7 @@ export type StackOptions = {
 };
 
 export type Stack = {
-  /** Everything that a command of `ops` needs, the same as in the real rehearsal. */
+  /** Everything that a command of `ops` needs, the same as in the real environment. */
   env: Env;
   /** The same variables, for a shell. Only the owner can read the file. */
   envFile: string;
@@ -79,7 +88,8 @@ function keepRunning(args: string[], env: Env, logFile: string, cwd: string): Pr
   };
 }
 
-export async function startStack({ isEmpty = false, hasWebsite = false, logs }: StackOptions = {}): Promise<Stack> {
+export async function startStack({ appEnv = "rehearsal", isEmpty = false, hasWebsite = false, logs }: StackOptions = {}): Promise<Stack> {
+  const isRehearsal = appEnv === "rehearsal";
   const folder = mkdtempSync(path.join(tmpdir(), "azara-stack-"));
   const programs: Program[] = [];
   /** What has to be undone, also when this process ends in the middle. */
@@ -132,7 +142,7 @@ export async function startStack({ isEmpty = false, hasWebsite = false, logs }: 
     const postgres = await startPostgres();
     undo.push(postgres.stop);
     const { output: commit } = await run("git", ["rev-parse", "HEAD"]);
-    buildContracts();
+    const { contracts } = buildContracts();
     await Promise.all([
       succeed("building the services", run("pnpm", [...SERVICES.map((name) => `--filter=@azara/${name}`), "run", "build"])),
       succeed("fetching the engine", run(process.execPath, ["services/attester/fetch-engine.mjs"])),
@@ -146,6 +156,7 @@ export async function startStack({ isEmpty = false, hasWebsite = false, logs }: 
     }, chainPort, "/");
     const chain = openRehearsalChain(chainUrl, chainSecret);
     await chain.reset(AbortSignal.timeout(READY_WITHIN_MS));
+    if (!isRehearsal) await chain.client.setCode({ address: OFFICIAL_WETH, bytecode: contracts.RehearsalWETH.runtimeCode });
 
     const databaseUrl = (user: string, password: string) => `postgres://${user}:${password}@127.0.0.1:${postgres.port}/azara`;
     const passwords = { APP_DB_PASSWORD: secret(), ATTESTER_DB_PASSWORD: secret(), MIGRATOR_DB_PASSWORD: secret() };
@@ -153,15 +164,14 @@ export async function startStack({ isEmpty = false, hasWebsite = false, logs }: 
     await admin.connect();
     await admin.query("create database azara").finally(() => admin.end());
 
-    const { secrets, addresses } = createWallets("rehearsal");
+    const { secrets, addresses } = createWallets(appEnv);
     const { Treasury, Publisher, Attester, AzaraFactory = "", StagingUSD = "", RehearsalWETH = "" } = addresses;
     const secretsOf = (service: string) => Object.fromEntries(secrets.filter((item) => item.service === service).map(({ name, value }) => [name, value]));
-    // From here on, everything is as scripts/set-environment.mjs sets it for the rehearsal.
+    // From here on, everything is as scripts/set-environment.mjs sets it.
     const shared = {
-      APP_ENV: "rehearsal", APP_COMMIT: commit.trim(), CHAIN_ID: "46630", FACTORY_ADDRESS: AzaraFactory,
-      SUPPORTED_ASSETS: `ETH,WETH:${RehearsalWETH}:18:Wrapped Ether,StagingUSD:${StagingUSD}:6:Staging USD`,
-      MAX_POOL: "ETH=2,WETH=2,StagingUSD=5000", ALLOWED_PERIODS: "60,600", EXPLORER_URL: "", EXPLORER_API_URL: "",
-      SAFE_MODE: "age", SAFE_LAG_SECONDS: "5", RPC_REQUESTS_PER_SECOND: "200",
+      APP_ENV: appEnv, APP_COMMIT: commit.trim(), CHAIN_ID: "46630", FACTORY_ADDRESS: AzaraFactory,
+      SUPPORTED_ASSETS: `ETH,${isRehearsal ? `WETH:${RehearsalWETH}:18:Wrapped Ether` : "WETH"},StagingUSD:${StagingUSD}:6:Staging USD`,
+      MAX_POOL: "ETH=2,WETH=2,StagingUSD=5000", EXPLORER_URL: "", EXPLORER_API_URL: "", ...CLOCKS[appEnv],
     };
     const apiPort = await somePort();
     const app = { ...shared, DATABASE_URL: databaseUrl("azara_app", passwords.APP_DB_PASSWORD) };
@@ -176,7 +186,7 @@ export async function startStack({ isEmpty = false, hasWebsite = false, logs }: 
       ...app, ...site, ...passwords, ...secretsOf("ops"), PORT: await somePort(),
       RPC_URLS_A: `${chainUrl}/ops`, RPC_URLS_B: rpcB, DATABASE_ADMIN_URL: databaseUrl("postgres", ""),
       PUBLISHER_ADDRESS: Publisher, ATTESTER_ADDRESS: Attester, WEB_URL: site.WEB_ORIGIN,
-      SITE_PREVIEW_SECRET: previewSecret, INTERNAL_HMAC_SECRET: peerSecret, CHAIN_ADMIN_SECRET: chainSecret,
+      SITE_PREVIEW_SECRET: previewSecret, INTERNAL_HMAC_SECRET: peerSecret, ...(isRehearsal ? { CHAIN_ADMIN_SECRET: chainSecret } : {}),
     };
     const ops = (...command: string[]) => run(process.execPath, ["services/ops/src/main.ts", ...command], env);
     await succeed("database-setup", ops("database-setup"));
@@ -200,13 +210,13 @@ export async function startStack({ isEmpty = false, hasWebsite = false, logs }: 
       await start(program, ["--enable-source-maps", `services/${name}/dist/main.js`], variables[name], port, "/readyz");
     };
     // The rehearsal has two publishers, of which only one works at a time. See D-48.
-    await Promise.all([...SERVICES.map((name) => startService(name)), startService("publisher", "publisher-2")]);
+    await Promise.all([...SERVICES.map((name) => startService(name)), ...(isRehearsal ? [startService("publisher", "publisher-2")] : [])]);
 
     if (hasWebsite) {
       const folderOfWeb = path.join(ROOT, "apps/web"); // it reads its own files from the folder it is started in
       const next = path.join(folderOfWeb, "node_modules/next/dist/bin/next");
       const settings = {
-        NEXT_PUBLIC_APP_ENV: "rehearsal", NEXT_PUBLIC_CHAIN_ID: shared.CHAIN_ID, NEXT_PUBLIC_API_URL: site.PUBLIC_API_URL,
+        NEXT_PUBLIC_APP_ENV: appEnv, NEXT_PUBLIC_CHAIN_ID: shared.CHAIN_ID, NEXT_PUBLIC_API_URL: site.PUBLIC_API_URL,
         NEXT_PUBLIC_RPC_URL: `${chainUrl}/web`, NEXT_PUBLIC_EXPLORER_URL: "", NEXT_PUBLIC_FACTORY_ADDRESS: AzaraFactory,
         NEXT_PUBLIC_SITE_URL: site.WEB_ORIGIN, NEXT_PUBLIC_REPO_URL: "https://github.com/quillexdev/azara", SITE_PREVIEW_SECRET: previewSecret,
       };
