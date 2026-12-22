@@ -6,9 +6,10 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 
 ## Now
 
-- **Active step:** S5, database and indexer. S4 runs next to it: a helper agent writes
-  `engine/rust` and `packages/protocol/src/testing/large.ts`
-- **Next action:** `packages/db`, then the rest of `packages/chain`, then `services/indexer`
+- **Active step:** S5, database and indexer. Done and green: `packages/db`,
+  `packages/chain`, `services/_shared` and `services/indexer` at `5663adf`
+- **Next action:** the rehearsal chain on Railway and `ops contracts-deploy`, then the
+  gate of S5. S6, S7 and S8 are written in parallel by helper agents, one folder each
 
 ## Steps
 
@@ -18,7 +19,7 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | S1 Workbench | done, Rattle not possible on this plan | [S1](reports/run-1/S1.md) |
 | S2 Protocol | done | [S2](reports/run-1/S2.md) |
 | S3 Contracts | done | [S3](reports/run-1/S3.md) |
-| S4 Second engine | in progress | |
+| S4 Second engine | done, Rust | [S4](reports/run-1/S4.md), release [`engine-v1`](https://github.com/quillexdev/azara/releases/tag/engine-v1) |
 | S5 Database and indexer | in progress | |
 | S6 Publisher and attester | not started | |
 | S7 API | not started | |
