@@ -4,6 +4,7 @@ import path from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { z } from "zod";
+import { expect } from "./pages.ts";
 
 /** Some pages never fall silent, so this is how long to wait for it. */
 const SETTLE_MS = 3_000;
@@ -11,6 +12,8 @@ const SETTLE_MS = 3_000;
 const DRAWING_MS = 250;
 /** A taller picture gets shrunk by whatever shows it, until nobody can read it. */
 const PART_HEIGHT = 2_400;
+/** What the site shows in the place of something that is still on its way. */
+const PLACEHOLDER = ".animate-pulse:visible";
 const RULES = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
 
 const HEIGHT_OF_PAGE = "document.documentElement.scrollHeight";
@@ -26,6 +29,7 @@ const FIND_OVERFLOW = `(() => {
 /** Waits until the page has everything and has drawn it. */
 export async function settle(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle", { timeout: SETTLE_MS }).catch(() => undefined);
+  await expect(page.locator(PLACEHOLDER), "parts of the page are still loading").toHaveCount(0);
   await page.waitForTimeout(DRAWING_MS);
   await page.evaluate(FONTS_ARE_HERE);
 }

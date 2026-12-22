@@ -20,6 +20,7 @@ import { NOWHERE } from "../runner.ts";
 import type { Scenario } from "../runner.ts";
 import { readNow, Wallet } from "../wallets.ts";
 import type { Site } from "../world.ts";
+import type { Examples } from "./epochs.ts";
 import type { Tour } from "./tour.ts";
 import type { Visit } from "./visits.ts";
 import { BrowserWallet } from "./wallet.ts";
@@ -78,6 +79,8 @@ export type Web = Site & {
   folder: string;
   /** An epoch that everybody could claim from, and the account with the largest payout. */
   sample: () => Promise<Sample>;
+  /** Epochs in every state that lasts. */
+  examples: () => Promise<Examples>;
   /** One look at every page. Several flows judge what it has found. */
   tour: () => Promise<Tour>;
   /** The wallets of the first payout of production. Elsewhere there are none. */

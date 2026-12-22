@@ -9,11 +9,11 @@ import type { Outcome, Run } from "../../command.ts";
 import { canaryWallets, testWallets } from "../../context.ts";
 import { shareWorld } from "../chain/shared.ts";
 import { describeEpoch, findSample } from "../endpoints/shared.ts";
-import { EVERYWHERE, once, runScenarios, Skipped, stageOf, TEST_NETWORKS } from "../runner.ts";
+import { EVERYWHERE, runScenarios, Skipped, stageOf, TEST_NETWORKS } from "../runner.ts";
 import { openSite, withWorld, worldVariables } from "../world.ts";
 import type { Site } from "../world.ts";
 import { claimPayouts, claimWhatWorks, declineEverything } from "./claims.ts";
-import { showEveryStatus } from "./epochs.ts";
+import { prepareExamples, showEveryStatus } from "./epochs.ts";
 import { findDistributors } from "./explore.ts";
 import { compareNumbers, meetHome } from "./home.ts";
 import { useKeyboardAlone } from "./keyboard.ts";
@@ -21,7 +21,7 @@ import { beFast } from "./lighthouse.ts";
 import { manageDistributor } from "./manage.ts";
 import { surviveOutage } from "./outage.ts";
 import { noticeDamage, recomputeFromChain } from "./recompute.ts";
-import { keep, shareLab } from "./shared.ts";
+import { keep, labOf, shareLab } from "./shared.ts";
 import type { Flow, Lab, Web } from "./shared.ts";
 import { breakNoRule, fitEveryScreen, planTour, takeTour } from "./tour.ts";
 import { withVisits } from "./visits.ts";
@@ -89,7 +89,8 @@ export const webSuite = {
     const play = (site: Site, lab: Lab | null) => withVisits({ url, secret, api: site.api, folder: FOLDER, log, signal }, async (visit) => {
       const web: Web = {
         ...site, url, visit, folder: FOLDER, canary, lab,
-        sample: once(async () => (lab === null ? await findSample(site) : await describeEpoch(site, (await lab.payday()).ether.address, 1))),
+        sample: keep(async () => (lab === null ? await findSample(site) : await describeEpoch(site, (await lab.payday()).ether.address, 1))),
+        examples: keep(() => prepareExamples(labOf(web))),
         tour: keep(async () => await takeTour(web, await planTour(web))),
       };
       return await runScenarios(FLOWS, { world: web, ...stageOf(run) });

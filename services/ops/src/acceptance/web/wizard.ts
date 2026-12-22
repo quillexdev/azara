@@ -12,7 +12,9 @@ import { mustEqual, present } from "../check.ts";
 import { fixedRules, gained, holderRules, HOUR, mintAbi, MIN_POOL, NOBODY, POOL, readPayouts, splitPool, untilOpen } from "../distributors.ts";
 import type { Notes } from "../runner.ts";
 import { readNow } from "../wallets.ts";
-import { CONFIRMED_WITHIN_MS, connect, dateText, ETH, exactText, expect, inUnits, lengthText, mustExplain, readAmounts, readRows, rowsOf, sectionOf, sendBy, untilShown } from "./pages.ts";
+import {
+  CONFIRMED_WITHIN_MS, connect, dateText, ETH, exactText, expect, inUnits, lengthText, mustExplain, readAmounts, readRows, rowsOf, sectionOf, sendBy, untilShown,
+} from "./pages.ts";
 import { labOf, newAddress, walletOf } from "./shared.ts";
 import type { Lab, Web } from "./shared.ts";
 import { untilAlive } from "./visits.ts";

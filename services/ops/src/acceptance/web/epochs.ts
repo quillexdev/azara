@@ -17,7 +17,7 @@ import { patiently, readNow } from "../wallets.ts";
 import type { Wallet } from "../wallets.ts";
 import { chooseFile, ETH, exactText, expect, readAmounts, readRows, rowsOf, sectionOf, untilShown } from "./pages.ts";
 import { recompute } from "./recompute.ts";
-import { labOf, newAddress } from "./shared.ts";
+import { labOf, nameDistributor, newAddress } from "./shared.ts";
 import type { Lab, Web } from "./shared.ts";
 
 /** Three quarters of it are a whole number, so the page shows a whole percent. */
@@ -31,6 +31,18 @@ const ROWS = 25;
 type Rules = { policy: FixedPolicy; hash: Hex };
 type Operated = Rules & { address: Address; publisher: Wallet; attester: Wallet; startAt: bigint };
 type Computed = EpochResult & { ledger: Uint8Array };
+
+/** Distributors that stay as they are for as long as the suite runs. */
+export type Examples = {
+  /** Epoch 1 is closed after one claim, epoch 2 has ended without any, and epoch 3 was cancelled. */
+  ends: { address: Address; ledger: Uint8Array; claimed: bigint };
+  /** Epoch 1 waits for the end of a long review. */
+  review: Operated & { recipient: Address };
+  /** One of two recipients was too late. */
+  missed: { address: Address; late: Address; amount: bigint };
+  /** Everything that an issuer can schedule is scheduled, and an epoch is in review. */
+  busy: { address: Address; issuer: Wallet };
+};
 
 const OPENED = ["Period closed", "Proposed", "Attested", "Claims open", "Claims end"];
 const LOOKS = {
@@ -71,12 +83,22 @@ export async function mustShowEpoch(page: Page, { id, look, claimed, timeline }:
 /** W7 */
 export async function showEveryStatus(web: Web, { evidence }: Notes): Promise<void> {
   const lab = labOf(web);
+  const rules = await publishTwoShares(lab);
+  const [{ ends, review, missed }, proposal] = await Promise.all([web.examples(), showProposal(web, lab, rules), listPayouts(web, lab)]);
+  await Promise.all([showEnds(web, lab, ends), showReview(web, review), showMissed(web, lab, missed)]);
+  evidence({ closedEndedCancelled: ends.address, inReview: review.address, expiredPayout: missed.address, proposedStale: proposal });
+}
+
+/** For three quarters and one quarter. */
+async function publishTwoShares(lab: Lab): Promise<Rules> {
   const policy = fixedRules(lab, [{ account: newAddress(), share: 3n }, { account: newAddress(), share: 1n }]);
-  const rules = { policy, hash: await publishRules(lab, policy) };
-  const [ends, review, proposal, missed] = await Promise.all([
-    showEnds(web, lab, rules), showReview(web, lab, rules), showProposal(web, lab, rules), missWindow(web, lab), listPayouts(web, lab),
-  ]);
-  evidence({ closedEndedCancelled: ends, inReview: review, proposedStale: proposal, expiredPayout: missed });
+  return { policy, hash: await publishRules(lab, policy) };
+}
+
+export async function prepareExamples(lab: Lab): Promise<Examples> {
+  const rules = await publishTwoShares(lab);
+  const [ends, review, missed, busy] = await Promise.all([endEpochs(lab, rules), startReview(lab, rules), missWindow(lab), scheduleEverything(lab, rules)]);
+  return { ends, review, missed, busy };
 }
 
 /** A distributor that somebody else serves. It has funds for three epochs, and as many periods are over. */
@@ -129,8 +151,7 @@ async function review(lab: Lab, place: Operated, id: bigint): Promise<Computed> 
   return computed;
 }
 
-/** The three ends of an epoch, on one page: closed after a claim, ended without one, and cancelled. */
-async function showEnds(web: Web, lab: Lab, rules: Rules): Promise<Address> {
+async function endEpochs(lab: Lab, rules: Rules): Promise<Examples["ends"]> {
   const { limits: { minClaimWindow: claimWindow }, stranger, watch } = lab;
   const place = await createOperated(lab, rules, { claimWindow });
   const { address, publisher } = place;
@@ -146,10 +167,14 @@ async function showEnds(web: Web, lab: Lab, rules: Rules): Promise<Address> {
   await publisher.send({ to: address, data: encodeFunctionData({ abi: distributorAbi, functionName: "cancel", args: [3n] }) });
   await watch.untilTime(claimableAt + claimWindow);
   await stranger.send({ to: address, data: encodeFunctionData({ abi: distributorAbi, functionName: "close", args: [1n] }) });
+  return { address, ledger, claimed: amount };
+}
 
+/** The three ends of an epoch, on one page. */
+async function showEnds(web: Web, lab: Lab, { address, ledger, claimed }: Examples["ends"]): Promise<void> {
   const link = `/d/${address}`;
   await web.visit("W7", link, async (page) => {
-    await mustShowFunds(page, lab, address, EPOCHS * SHARED, amount);
+    await mustShowFunds(page, lab, address, EPOCHS * SHARED, claimed);
     await mustShowEpoch(page, { id: 3, look: "cancelled", claimed: "Never opened", timeline: ["Period closed", "Proposed", "Cancelled by the publisher"] });
     await page.goto(link);
     await mustShowEpoch(page, { id: 2, look: "ended", claimed: "0%" });
@@ -165,7 +190,6 @@ async function showEnds(web: Web, lab: Lab, rules: Rules): Promise<Address> {
     await chooseFile(page, "Ledger file (optional)", "epoch-1.ledger", ledger);
     mustEqual("the verdict about the ledger of another publisher", await recompute(page), "Match");
   });
-  return address;
 }
 
 /** Compares where all the money is with what the contract says. */
@@ -177,11 +201,14 @@ async function mustShowFunds(page: Page, { client, link }: Lab, address: Address
   await untilShown(page, "where the funds are", () => readAmounts(sectionOf(page, "Funds")), [received, paid, reserved, available].map((value) => exactText(value, ETH)));
 }
 
-/** A review that is longer than any run. */
-async function showReview(web: Web, lab: Lab, rules: Rules): Promise<Address> {
+/** The review is longer than any run. */
+async function startReview(lab: Lab, rules: Rules): Promise<Examples["review"]> {
   const place = await createOperated(lab, rules, { reviewPeriod: HOUR });
-  const { address, publisher, attester } = place;
   await review(lab, place, 1n);
+  return { ...place, recipient: present(rules.policy.shares[0], "the rules pay nobody").account };
+}
+
+async function showReview(web: Web, { address, publisher, attester }: Examples["review"]): Promise<void> {
   await web.visit("W7", `/d/${address}`, async (page) => {
     await expect(page.getByText("Uses a custom publisher", { exact: true })).toBeVisible();
     const control = sectionOf(page, "Who controls this");
@@ -190,7 +217,6 @@ async function showReview(web: Web, lab: Lab, rules: Rules): Promise<Address> {
     await expect(page.getByText(/^Every .+, 2 addresses split the pool by fixed shares\.$/)).toBeVisible();
     await mustShowEpoch(page, { id: 1, look: "review", claimed: "Not open yet" });
   });
-  return address;
 }
 
 /** Nobody confirms this one. Whoever has the page open sees it come, without loading it again. */
@@ -212,7 +238,7 @@ async function showProposal(web: Web, lab: Lab, rules: Rules): Promise<Address> 
 }
 
 /** Azara serves this one. One of two recipients is too late, and that half goes back to the pool. */
-async function missWindow(web: Web, lab: Lab): Promise<Address> {
+async function missWindow(lab: Lab): Promise<Examples["missed"]> {
   const [quick, late] = [newAddress(), newAddress()];
   // Half of the pool is not enough for another epoch, so nothing changes anymore.
   const policy = fixedRules(lab, [quick, late].map((account) => ({ account, share: 1n })), { minPool: (POOL * 3n) / 4n });
@@ -221,6 +247,10 @@ async function missWindow(web: Web, lab: Lab): Promise<Address> {
   const { amount, call } = await prepareClaim(lab, address, 1n, quick);
   await lab.stranger.send(call);
   await lab.watch.until(address, "Azara closes epoch 1", ({ last }) => last?.status === "Closed");
+  return { address, late, amount };
+}
+
+async function showMissed(web: Web, lab: Lab, { address, late, amount }: Examples["missed"]): Promise<void> {
   await web.visit("W7", `/d/${address}`, async (page) => {
     await mustShowFunds(page, lab, address, POOL, amount);
     await expect(page.getByText(/^The pool is below this distributor's minimum of /)).toBeVisible();
@@ -230,7 +260,23 @@ async function missWindow(web: Web, lab: Lab): Promise<Address> {
     await untilShown(page, "the payout that nobody claimed", () => readAmounts(rowsOf(page, "Expired")), [exactText(amount, ETH)]);
     await expect(page.getByRole("main").getByText("Nothing to claim right now.")).toBeVisible();
   });
-  return address;
+}
+
+/** Azara serves this one as well. Revenue reaches it through a splitter, too. */
+async function scheduleEverything(lab: Lab, rules: Rules): Promise<Examples["busy"]> {
+  const next = fixedRules(lab, [...rules.policy.shares.map(({ account, share }) => ({ account, share: BigInt(share) })), { account: newAddress(), share: 2n }]);
+  const hash = await publishRules(lab, next);
+  const { address, issuer } = await startPaying(lab, NOWHERE, rules.hash, {
+    reviewPeriod: HOUR, splitter: { beneficiary: newAddress(), shareBps: 2_500 },
+  });
+  await issuer.send({ to: address, data: encodeFunctionData({ abi: distributorAbi, functionName: "schedulePolicy", args: [hash] }) });
+  await issuer.send({
+    to: address, data: encodeFunctionData({ abi: distributorAbi, functionName: "scheduleRoles", args: [newAddress(), newAddress()] }),
+  });
+  // Nothing is wider than this, and it has no place for a new line.
+  await nameDistributor(lab, issuer, address, "W".repeat(40));
+  await lab.watch.until(address, "epoch 1 is in review", ({ last }) => last?.status === "Review");
+  return { address, issuer };
 }
 
 /** Everybody can find any payout: page by page, by address, and in a file. */

@@ -173,6 +173,7 @@ that can't show anything in this environment is skipped, and says why.
 | `pre-contract` | Everywhere, before the contracts exist. The rehearsal practises it | PRE1 to PRE8: everything is ready, and only the money is missing |
 | `chain` | Rehearsal, staging | C1 to C17 |
 | `api` | Everywhere. Production only reads, and its limit is reached once | API1 to API11: every endpoint, what it refuses, and to whom |
+| `web` | Everywhere. Production plays only W1 to W3, W8, W11, W15 and W16, and signs nothing but claims of the canary's own wallets | W1 to W18: the website as people use it, in a real browser, and compared with the chain |
 | `content` | Everywhere | CONTENT1 to CONTENT6: every page and every link, what they say, and what they must not say |
 | `contracts`, `engine` | Rehearsal | The tests of the contracts with the compiler of this image, and both engines against each other |
 | `launch` | Rehearsal | F10: the whole launch from an empty environment, with an autopilot that is killed at 15 places |
@@ -188,6 +189,10 @@ that can't show anything in this environment is skipped, and says why.
   failed or was stopped. Whatever a killed run has left in the directory goes with the next run.
 - **What a run needs.** The Treasury fills up every one of the 25 test wallets to what a whole run may
   need. They keep what is left, so the next run costs less.
+- **Pictures.** `web` leaves the page of every failure in `/tmp/azara-web`, and all pages and their
+  states in four widths and both themes in `/tmp/azara-web/pages`. W16 only finds pages that scroll
+  sideways, so somebody has to look at them. The next run removes them. A flow of `web` that fails is
+  played once more, and its evidence says `repeatedAfter` with the first reason.
 - **On the workbench** everything runs on one machine, with the same commands. Without `--web` the
   scenarios that need a page fail. The website is built inside of the checkout, so two builds for the
   same commit at the same time break each other:
@@ -196,6 +201,14 @@ that can't show anything in this environment is skipped, and says why.
 node services/ops/scripts/stack.mjs [--web] -- node services/ops/src/main.ts acceptance chain
 node services/ops/scripts/stack.mjs --empty --web -- node services/ops/src/main.ts acceptance all
 node services/ops/scripts/stack.mjs --staging -- <command>
+```
+
+`TMPDIR` moves the pictures into a folder of your own, for example `/tmp/w/azara-web`:
+
+```
+node services/workbench/call.mjs --on workbench-web --detach --timeout 3600 \
+  "mkdir -p /tmp/w && TMPDIR=/tmp/w node services/ops/scripts/stack.mjs --web -- node services/ops/src/main.ts acceptance web"
+node services/workbench/call.mjs --on workbench-web get tmp/w/azara-web .run/web
 ```
 
 A new suite is an object with its environments, its variables and a function, and a line in

@@ -27,7 +27,7 @@ const LOST_WITHIN_MS = 240_000;
 type Api = { is: "gone" | "silent" | "back" };
 
 /** Stands between one browser and the API. */
-const between = ({ api: { url } }: Web, api: Api): Pick<VisitOptions, "prepare" | "expected"> => ({
+export const between = ({ api: { url } }: Web, api: Api): Pick<VisitOptions, "prepare" | "expected"> => ({
   prepare: (context) => context.route(`${url}/**`, async (route) => {
     if (api.is === "gone") await route.abort();
     else if (api.is === "back") await route.continue();
