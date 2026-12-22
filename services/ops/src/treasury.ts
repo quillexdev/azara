@@ -1,0 +1,124 @@
+// The Treasury pays for everything, and it has only one door: this one. Whatever is sent
+// passes the same check right before it is signed. Its first transactions belong to the
+// contracts whose addresses were announced, and its ETH only goes to wallets of Azara.
+import { Outbox } from "@azara/chain/tx";
+import type { OutboxTx, TxIntent } from "@azara/chain/tx";
+import type { ChainConfig } from "@azara/chain/config";
+import { createOutboxStore } from "@azara/db";
+import type { Database } from "@azara/db";
+import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
+import type { Address, Hex } from "@azara/protocol";
+import { pause } from "@azara/shared";
+import type { Logger } from "@azara/shared";
+import type { LocalAccount, PublicClient } from "viem";
+import { lowercase } from "./context.ts";
+import type { Operators } from "./context.ts";
+import { planContracts } from "./contracts/plan.ts";
+import type { ContractPlan } from "./contracts/plan.ts";
+import { operatorNeeds, readGasPrices } from "./gas.ts";
+
+const SETTLE_WITHIN_MS = 5 * 60_000;
+const TRY_AGAIN_MS = 3_000;
+
+export type Treasury = {
+  address: Address;
+  plan: ContractPlan;
+  find(purpose: string): Promise<OutboxTx | null>;
+  /**
+   * Sends a transaction and waits until it is on chain. When it was sent before, also by a
+   * process that died, that one counts. Throws when it failed.
+   */
+  send(intent: TxIntent): Promise<Hex>;
+};
+
+export type TreasuryOptions = {
+  account: LocalAccount;
+  operators: Operators;
+  /** Test or canary wallets of this environment that may receive ETH too. */
+  wallets?: readonly Address[];
+  config: ChainConfig;
+  client: PublicClient;
+  database: Database;
+  /** The most one transaction may cost, in wei. */
+  maxFee: bigint;
+  log: Logger;
+  signal: AbortSignal;
+};
+
+/** Opens the Treasury for `use`. Only one process has it open at a time, others wait. */
+export async function withTreasury<T>(options: TreasuryOptions, use: (treasury: Treasury) => Promise<T>): Promise<T> {
+  const { account, client, config, database, log, maxFee } = options;
+  const address = lowercase(account.address);
+  const plan = planContracts(config.appEnv, address);
+  return await database.withSingleton(
+    "treasury",
+    async (signal) => {
+      const held = new Map<string, string>();
+      const outbox = new Outbox({
+        store: createOutboxStore(database.db),
+        client, account, maxFee,
+        refuse: (tx, nonce) => whyNot(options, plan, tx, nonce),
+        onEvent: (event) => {
+          // One that is too expensive right now is tried again and again. Saying so once is enough.
+          if (event.type !== "held" || !held.has(event.purpose)) log.info(event, `transaction ${event.type}`);
+          if (event.type === "held") held.set(event.purpose, event.error);
+          else held.delete(event.purpose);
+        },
+      });
+      const send = async (intent: TxIntent): Promise<Hex> => {
+        await outbox.enqueue(intent);
+        const deadline = Date.now() + SETTLE_WITHIN_MS;
+        for (;;) {
+          await outbox.pump(signal);
+          const tx = await outbox.find(intent.purpose);
+          if (tx?.status === "confirmed" && tx.hash !== null) return tx.hash;
+          if (tx?.status === "failed") throw new Error(`${intent.purpose} failed: ${tx.error ?? "no reason given"}`);
+          signal.throwIfAborted();
+          if (Date.now() > deadline) {
+            throw new Error(`${intent.purpose} is not on chain yet: ${held.get(intent.purpose) ?? "there is no receipt"}`);
+          }
+          await pause(TRY_AGAIN_MS, signal);
+        }
+      };
+      return await use({ address, plan, find: (purpose) => outbox.find(purpose), send });
+    },
+    {
+      signal: options.signal,
+      onWaiting: () => {
+        log.info("another process uses the Treasury, waiting for it");
+      },
+    },
+  );
+}
+
+/** Why the Treasury may not sign this transaction with this nonce. Null when it may. */
+async function whyNot(options: TreasuryOptions, plan: ContractPlan, tx: OutboxTx, nonce: number): Promise<string | null> {
+  const { client, operators, wallets = [] } = options;
+  const [factory] = plan;
+  const planned = plan.find(({ purpose }) => purpose === tx.purpose);
+  const owner = plan[nonce];
+  if (planned !== owner) {
+    return owner === undefined
+      ? `transaction ${planned?.nonce ?? 0} of the Treasury was used for something else`
+      : `transaction ${nonce} of the Treasury has to create ${owner.name}`;
+  }
+  if (planned === factory) return null;
+  // A transaction that failed uses up its nonce as well, so the nonce alone proves nothing.
+  if ((await client.getCode({ address: factory.address })) === undefined) return "the factory has to exist first";
+  if (tx.value === 0n) return null;
+  if (tx.to === null) return "a contract is created without ETH";
+
+  const to = lowercase(tx.to);
+  if (wallets.includes(to)) return null;
+  if (to === operators.publisher || to === operators.attester) {
+    const { publisher, attester } = operatorNeeds(await readGasPrices(client));
+    const limit = 30n * (to === operators.publisher ? publisher : attester);
+    const balance = await client.getBalance({ address: to });
+    return balance + tx.value <= limit ? null : `${to} would hold more than it needs in 30 days`;
+  }
+  // The first payout of production comes from a distributor that the Treasury created.
+  const isDistributor = await client.readContract({ abi: factoryAbi, address: factory.address, functionName: "isDistributor", args: [to] });
+  if (!isDistributor) return `${to} is not a wallet of this environment`;
+  const issuer = await client.readContract({ abi: distributorAbi, address: to, functionName: "owner" });
+  return lowercase(issuer) === lowercase(options.account.address) ? null : `${to} belongs to somebody else`;
+}

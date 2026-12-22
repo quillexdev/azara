@@ -1,0 +1,40 @@
+// Compares what is on chain with what was built. It reads everything through the RPC and
+// trusts nothing that `ops` remembers about the deployment. See docs/11 section 8.
+import { factoryAbi } from "@azara/protocol/abi";
+import type { Address } from "@azara/protocol";
+import { getContractAddress } from "viem";
+import { lowercase } from "../context.ts";
+import { expectedCode } from "./build.ts";
+import { constructionOf } from "./deploy.ts";
+import type { DeployContext } from "./deploy.ts";
+
+export type Check = { name: string; passed: boolean; detail: string };
+
+const VALUES = [
+  "publisher", "attester", "roleDelay", "staleAfter", "minReviewPeriod", "maxReviewPeriod", "minClaimWindow", "maxClaimWindow",
+] as const;
+
+export type FactoryContext = Pick<DeployContext, "config" | "client" | "builds" | "operators"> & { treasury: Address };
+
+/** Checks the address, every value that is fixed for good, and the code itself. */
+export async function checkFactory({ config, client, builds, operators, treasury }: FactoryContext): Promise<Check[]> {
+  const address = config.factory;
+  const { immutables } = constructionOf("AzaraFactory", { appEnv: config.appEnv, operators, minter: null });
+  const compare = (name: string, found: Address | bigint | string, wanted: Address | bigint | string | undefined): Check =>
+    found === wanted
+      ? { name, passed: true, detail: String(found) }
+      : { name, passed: false, detail: `it is ${String(found)}, not ${String(wanted)}` };
+
+  const code = await client.getCode({ address });
+  const checks = [compare("address", address, lowercase(getContractAddress({ from: treasury, nonce: 0n })))];
+  if (code === undefined) return [...checks, { name: "code", passed: false, detail: `there is no contract at ${address}` }];
+
+  const values = await Promise.all(VALUES.map((functionName) => client.readContract({ abi: factoryAbi, address, functionName })));
+  values.forEach((value, i) => {
+    const name = VALUES[i] ?? "";
+    checks.push(compare(name, typeof value === "string" ? lowercase(value) : value, immutables[name]));
+  });
+  const isSame = code === expectedCode(builds.contracts.AzaraFactory, immutables);
+  checks.push({ name: "code", passed: isSame, detail: isSame ? `${(code.length - 2) / 2} bytes, as built` : "it differs from the build" });
+  return checks;
+}

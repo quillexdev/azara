@@ -5,6 +5,7 @@ import { firstBlockAtOrAfter } from "@azara/chain/blocks";
 import { pacedHttp, PUBLIC_RPC_PACE } from "@azara/chain/clients";
 import { BaseError, createPublicClient, erc20Abi, keccak256, parseAbiItem, stringToHex } from "viem";
 import type { PublicClient } from "viem";
+import type { Command } from "../command.ts";
 
 type Hex = `0x${string}`;
 type Token = { address: Hex; symbol: string; decimals: number };
@@ -204,7 +205,7 @@ function toMarkdown(network: Network, reports: Report[]): string {
 }
 
 /** Prints one table per network. Extra URLs come from RPC_CANDIDATES_<chainId>, separated by commas. */
-export async function preflightRpc(): Promise<void> {
+const preflightRpc: Command = async () => {
   const tables = await Promise.all(
     NETWORKS.map(async (network) => {
       const extra = (process.env[`RPC_CANDIDATES_${network.chainId}`] ?? "").split(",").filter((url) => url !== "");
@@ -232,4 +233,7 @@ export async function preflightRpc(): Promise<void> {
     }),
   );
   console.log(tables.join("\n"));
-}
+  return true;
+};
+
+export default preflightRpc;

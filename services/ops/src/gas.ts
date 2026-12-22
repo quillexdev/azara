@@ -1,0 +1,118 @@
+// What Azara's transactions cost. The measured gas is in one table, and every amount of
+// money that `ops` asks for or hands out is computed from it. See docs/10 section 6.
+import type { Hex } from "@azara/protocol";
+import { concatHex, keccak256, toHex } from "viem";
+import type { PublicClient } from "viem";
+
+type Usage = {
+  gas: bigint;
+  /** The size of the calldata, which is what the L1 share depends on. */
+  bytes: bigint;
+};
+
+/**
+ * Measured on the private chain, which has no L1 share, by `gas.live.test.ts`. The test
+ * measures again whenever it runs, and fails when a number here is more than 5% off.
+ */
+export const MEASURED = {
+  createDistributor: { gas: 2_600_000n, bytes: 260n },
+  createDistributorWithSplitter: { gas: 3_600_000n, bytes: 324n },
+  /** ETH sent to a distributor. */
+  fund: { gas: 30_000n, bytes: 0n },
+  propose: { gas: 250_000n, bytes: 580n },
+  attest: { gas: 60_000n, bytes: 100n },
+  /** With 25 recipients, so the proof has five hashes. */
+  claim: { gas: 80_000n, bytes: 324n },
+  close: { gas: 60_000n, bytes: 36n },
+  release: { gas: 60_000n, bytes: 4n },
+  /** A transfer to an account that had none of the token. */
+  transferToken: { gas: 52_000n, bytes: 68n },
+} as const satisfies Record<string, Usage>;
+
+export type Action = keyof typeof MEASURED;
+
+/** One run of every suite that sends transactions, counted from the scenarios in docs/12 sections 2 and 5. */
+const ACCEPTANCE: Record<Action, bigint> = {
+  createDistributor: 17n,
+  createDistributorWithSplitter: 1n,
+  fund: 60n,
+  propose: 30n,
+  attest: 30n,
+  claim: 100n,
+  close: 5n,
+  release: 3n,
+  transferToken: 200n,
+};
+
+/** Production's shortest period is a day, and it is meant to serve this many distributors. */
+const EPOCHS_PER_DAY = 20n;
+const RESERVE_DAYS = 90n;
+const RUNS = 3n;
+/** Shared by the three wallets that get the first payout of production. */
+export const CANARY_VALUE = 3_000_000_000_000_000n;
+
+/** Both public networks never charge less. The private chain does, which would make every estimate useless. */
+const LOWEST_PRICE = 10_000_000n;
+const SAMPLE_WORDS = 32;
+const SAMPLE_BYTES = BigInt(32 * SAMPLE_WORDS);
+const NOBODY: Hex = "0x000000000000000000000000000000000000dead";
+
+/** Bytes that don't compress, and just as many that do. Neither has a zero, which would be cheaper. */
+const RANDOM = concatHex(
+  Array.from({ length: SAMPLE_WORDS }, (_, i) => toHex(keccak256(toHex(i), "bytes").map((byte) => Math.max(byte, 1)))),
+);
+const REPEATED: Hex = `0x${"01".repeat(32 * SAMPLE_WORDS)}`;
+
+export type GasPrices = {
+  /** In wei. */
+  price: bigint;
+  /** Gas on top for each byte of calldata, which pays for storing it on L1. */
+  l1GasPerByte: bigint;
+};
+
+/** Asks the network what gas costs. The L1 share comes from two estimates that differ in nothing else. */
+export async function readGasPrices(client: PublicClient): Promise<GasPrices> {
+  const estimate = (data: Hex) => client.estimateGas({ account: NOBODY, to: NOBODY, data });
+  const [price, random, repeated] = await Promise.all([client.getGasPrice(), estimate(RANDOM), estimate(REPEATED)]);
+  const share = random > repeated ? random - repeated : 0n;
+  return { price: price > LOWEST_PRICE ? price : LOWEST_PRICE, l1GasPerByte: (share + SAMPLE_BYTES - 1n) / SAMPLE_BYTES };
+}
+
+function costOf(action: Action, { price, l1GasPerByte }: GasPrices): bigint {
+  const { gas, bytes } = MEASURED[action];
+  return (gas + bytes * l1GasPerByte) * price;
+}
+
+/** What each operator spends in one day, in wei. */
+export function operatorNeeds(prices: GasPrices): { publisher: bigint; attester: bigint } {
+  const publisher = costOf("propose", prices) + costOf("close", prices) + costOf("release", prices);
+  return { publisher: EPOCHS_PER_DAY * publisher, attester: EPOCHS_PER_DAY * costOf("attest", prices) };
+}
+
+export type Funding = {
+  prices: GasPrices;
+  /** Everything below is in wei. */
+  deploy: bigint;
+  tests: bigint;
+  /** The operators' gas for 90 days. */
+  reserve: bigint;
+  canary: bigint;
+  /** All of it, rounded up. */
+  required: bigint;
+};
+
+/** Rounds up to two digits, which is easier to type and to compare. */
+function roundUp(value: bigint): bigint {
+  const unit = 10n ** BigInt(Math.max(0, value.toString().length - 2));
+  return ((value + unit - 1n) / unit) * unit;
+}
+
+/** `deployGas` is what the target network estimates for creating the contracts, L1 share included. */
+export function fundingFor(prices: GasPrices, deployGas: bigint): Funding {
+  const deploy = RUNS * deployGas * prices.price;
+  const run = Object.entries(ACCEPTANCE).reduce((sum, [action, times]) => sum + times * costOf(action as Action, prices), 0n);
+  const { publisher, attester } = operatorNeeds(prices);
+  const reserve = RESERVE_DAYS * (publisher + attester);
+  const tests = RUNS * run;
+  return { prices, deploy, tests, reserve, canary: CANARY_VALUE, required: roundUp(deploy + tests + reserve + CANARY_VALUE) };
+}
