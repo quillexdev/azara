@@ -1,9 +1,9 @@
 // Measures RPC endpoints before Azara depends on them. See docs/10 section 4.
 // Every endpoint is measured at the same time, so a run takes a little over the
 // minute that the steady load needs.
-import { setTimeout as sleep } from "node:timers/promises";
 import { firstBlockAtOrAfter } from "@azara/chain/blocks";
-import { BaseError, createPublicClient, erc20Abi, http, keccak256, parseAbiItem, stringToHex } from "viem";
+import { pacedHttp, PUBLIC_RPC_PACE } from "@azara/chain/clients";
+import { BaseError, createPublicClient, erc20Abi, keccak256, parseAbiItem, stringToHex } from "viem";
 import type { PublicClient } from "viem";
 
 type Hex = `0x${string}`;
@@ -17,7 +17,7 @@ const NETWORKS: Network[] = [
   {
     chainId: 4663,
     name: "Robinhood Chain",
-    urls: ["https://rpc.mainnet.chain.robinhood.com", "https://rpc.ordofi.network"],
+    urls: ["https://rpc.mainnet.chain.robinhood.com"],
     multicall: MULTICALL3,
     tokens: [
       { address: "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73", symbol: "WETH", decimals: 18 },
@@ -35,8 +35,13 @@ const NETWORKS: Network[] = [
 
 const TRANSFER = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
 const DIRECTORY = "https://chainid.network/chains.json";
-const REQUESTS_PER_SECOND = 5;
 const LOAD_SECONDS = 60;
+
+/**
+ * Creation code that uses the newest opcodes our contracts are compiled to: it
+ * stores 42 with TSTORE, loads it with TLOAD, copies it with MCOPY and returns it.
+ */
+const CANCUN_PROBE: Hex = "0x602a5f5d5f5c5f5260205f60205e60206020f3";
 
 type Check = { name: string; ok: boolean; detail: string; ms: number };
 type Report = { chainId: number; host: string; checks: Check[] };
@@ -79,7 +84,7 @@ async function readHistory(network: Network): Promise<History | null> {
   const [url] = network.urls;
   const token = network.tokens[0]?.address;
   if (url === undefined || token === undefined) return null;
-  const client: PublicClient = createPublicClient({ transport: http(url, { retryCount: 2, timeout: 20_000 }) });
+  const client: PublicClient = createPublicClient({ transport: pacedHttp(url, PUBLIC_RPC_PACE, 2) });
   const { timestamp } = await client.getBlock({ blockTag: "latest" });
   const fromBlock = await firstBlockAtOrAfter(client, timestamp - 30n * 86_400n);
   return { host: new URL(url).host, fromBlock, digest: (await digestHistory(client, token, fromBlock)).digest };
@@ -89,16 +94,17 @@ async function steadyLoad(client: PublicClient): Promise<string> {
   const latencies: number[] = [];
   const failures: unknown[] = [];
   const pending: Promise<void>[] = [];
-  const count = REQUESTS_PER_SECOND * LOAD_SECONDS;
+  const count = PUBLIC_RPC_PACE * LOAD_SECONDS;
+  const startedAt = performance.now();
   for (let i = 0; i < count; i++) {
-    const startedAt = performance.now();
+    // The client spreads the requests itself, so each one's time counts from its turn.
+    const turn = startedAt + (i * 1000) / PUBLIC_RPC_PACE;
     pending.push(
       client.getBlock({ blockTag: "latest" }).then(
-        () => void latencies.push(performance.now() - startedAt),
+        () => void latencies.push(performance.now() - turn),
         (error: unknown) => void failures.push(error),
       ),
     );
-    await sleep(1000 / REQUESTS_PER_SECOND);
   }
   await Promise.all(pending);
   if (failures.length > 0) throw new Error(`${failures.length} of ${count} requests failed, first: ${String(failures[0])}`);
@@ -108,7 +114,7 @@ async function steadyLoad(client: PublicClient): Promise<string> {
 }
 
 async function measure(network: Network, url: string, history: History | null): Promise<Report | null> {
-  const client: PublicClient = createPublicClient({ transport: http(url, { retryCount: 0, timeout: 20_000 }) });
+  const client: PublicClient = createPublicClient({ transport: pacedHttp(url, PUBLIC_RPC_PACE) });
   const report: Report = { chainId: network.chainId, host: new URL(url).host, checks: [] };
   const check = async (name: string, run: () => Promise<string>): Promise<void> => {
     const startedAt = performance.now();
@@ -150,6 +156,11 @@ async function measure(network: Network, url: string, history: History | null): 
     await client.readContract({ abi: erc20Abi, address: busyToken, blockNumber, functionName: "totalSupply" });
     return "state available";
   });
+  await check("TSTORE and MCOPY", async () => {
+    const { data } = await client.call({ data: CANCUN_PROBE });
+    if (data === undefined || BigInt(data) !== 42n) throw new Error(`the probe returned ${data ?? "nothing"}`);
+    return "supported";
+  });
   await check("Multicall3", async () => {
     const code = await client.getCode({ address: network.multicall });
     if (code === undefined) throw new Error("no code at this address");
@@ -172,7 +183,7 @@ async function measure(network: Network, url: string, history: History | null): 
     });
   }
   // Last, so that nothing else adds to the measured rate.
-  await check(`${REQUESTS_PER_SECOND} requests per second for ${LOAD_SECONDS} s`, () => steadyLoad(client));
+  await check(`${PUBLIC_RPC_PACE} requests per second for ${LOAD_SECONDS} s`, () => steadyLoad(client));
   return report;
 }
 
