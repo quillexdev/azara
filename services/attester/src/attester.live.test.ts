@@ -433,7 +433,7 @@ describe("a false proposal", () => {
 });
 
 describe("trouble of its own", () => {
-  const broken = (change: Partial<PublicClient>) => ({ ...chain.reader, ...change }) as PublicClient;
+  const broken = (change: Partial<PublicClient>): PublicClient => ({ ...chain.reader, ...change });
   const fail = () => Promise.reject(new Error("the connection broke"));
 
   it("with the RPC leads to no verdict at all", async () => {

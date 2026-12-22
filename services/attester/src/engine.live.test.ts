@@ -57,7 +57,7 @@ describe("the published engine", () => {
 
   it("names what is wrong with a ledger", async () => {
     const engine = await loadEngine({ directory: ENGINE, url: NOWHERE, sha256: release.engineSha256 });
-    expect(await engine.run(new TextEncoder().encode("nonsense\n"))).toEqual({ ok: false, code: "MALFORMED_LEDGER" });
+    expect(await engine.run(new TextEncoder().encode("nonsense\n"))).toEqual({ ok: false, code: "BAD_HEADER" });
   });
 
   it("is downloaded when it is missing", async () => {
@@ -67,7 +67,7 @@ describe("the published engine", () => {
   });
 
   it("comes with the verdict of its own build, and with none for another engine", async () => {
-    expect(await readVerdict(ENGINE, release.engineSha256)).toMatchObject({ engineSha256: release.engineSha256, level: "L0" });
+    expect(await readVerdict(ENGINE, release.engineSha256)).toMatchObject({ engineSha256: release.engineSha256, level: "rust" });
     expect(await readVerdict(ENGINE, "0".repeat(64))).toBeNull();
   });
 });

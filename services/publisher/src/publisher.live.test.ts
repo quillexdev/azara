@@ -86,7 +86,7 @@ async function start(azara: Azara, options: { db?: Db; client?: PublicClient; as
 }
 
 const shares = (count: number) =>
-  Array.from({ length: count }, (_, i) => ({ account: `0x${(i + 1).toString(16).padStart(40, "0")}`, share: String(i + 1) }));
+  Array.from({ length: count }, (_, i): FixedPolicy["shares"][number] => ({ account: `0x${(i + 1).toString(16).padStart(40, "0")}`, share: String(i + 1) }));
 
 const fixed = (change: Partial<FixedPolicy> = {}): Policy => ({
   version: "azara-policy-1", chainId: "46630", asset: ZERO_ADDRESS, mode: "fixed-split", shares: shares(5),
@@ -286,7 +286,7 @@ describe("a cancelled epoch", () => {
 
 describe("a crash", () => {
   /** The chain through an RPC that fails in one way. */
-  const broken = (change: Partial<PublicClient>) => ({ ...chain.reader, ...change }) as PublicClient;
+  const broken = (change: Partial<PublicClient>): PublicClient => ({ ...chain.reader, ...change });
 
   it("before the transaction went out leads to one proposal", async () => {
     const azara = await deployAzara(chain);
