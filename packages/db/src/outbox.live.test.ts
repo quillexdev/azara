@@ -1,0 +1,189 @@
+import { Outbox } from "@azara/chain/tx";
+import type { OutboxEvent } from "@azara/chain/tx";
+import { artifact, startChain } from "@azara/chain/testing/anvil";
+import type { TestChain } from "@azara/chain/testing/anvil";
+import { distributorAbi } from "@azara/protocol/abi";
+import type { Address } from "@azara/protocol";
+import { eq } from "drizzle-orm";
+import { concatHex, encodeAbiParameters, encodeFunctionData, erc20Abi } from "viem";
+import type { PublicClient } from "viem";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { createOutboxStore } from "./outbox.ts";
+import { outboxTxs } from "./schema.ts";
+import { createTestDatabase } from "./testing/index.ts";
+import type { TestDatabase } from "./testing/index.ts";
+
+const SENDER = 3;
+const ONE_ETHER = 10n ** 18n;
+const tokenAbi = [
+  ...erc20Abi,
+  { type: "function", name: "mint", stateMutability: "nonpayable", inputs: [{ name: "to", type: "address" }, { name: "amount", type: "uint256" }], outputs: [] },
+] as const;
+
+let database: TestDatabase;
+let chain: TestChain;
+let token: Address;
+beforeAll(async () => {
+  [database, chain] = await Promise.all([createTestDatabase(inject("postgresPort")), startChain()]);
+  const { bytecode } = artifact("StagingUSD", "Tokens");
+  token = await chain.deploy(0, concatHex([bytecode, encodeAbiParameters([{ type: "address" }], [chain.address(SENDER)])]));
+});
+afterAll(async () => {
+  chain.stop();
+  await database.drop();
+});
+
+/** A fresh outbox, as after a restart. `client` can misbehave to act out a crash. */
+function open(options: { client?: PublicClient; maxFee?: bigint; receiptWaitMs?: number } = {}) {
+  const events: OutboxEvent[] = [];
+  const outbox = new Outbox({
+    store: createOutboxStore(database.app.db),
+    client: options.client ?? chain.reader,
+    account: chain.account(SENDER),
+    maxFee: options.maxFee ?? ONE_ETHER,
+    receiptWaitMs: options.receiptWaitMs ?? 1_000,
+    onEvent: (event) => events.push(event),
+  });
+  return { outbox, events };
+}
+
+const mint = (to: Address, amount: bigint) => encodeFunctionData({ abi: tokenAbi, functionName: "mint", args: [to, amount] });
+const balance = (account: Address) => chain.client.readContract({ abi: tokenAbi, address: token, functionName: "balanceOf", args: [account] });
+const nonce = () => chain.client.getTransactionCount({ address: chain.address(SENDER) });
+
+describe("Outbox", () => {
+  it("sends once, however often the same purpose is asked for", async () => {
+    const to: Address = `0x${"01".repeat(20)}`;
+    const { outbox, events } = open();
+    for (let i = 0; i < 3; i++) {
+      await outbox.enqueue({ purpose: "mint:1", to: token, data: mint(to, 7n) });
+      await outbox.pump();
+    }
+    expect(await balance(to)).toBe(7n);
+    expect(events.map(({ type }) => type)).toEqual(["sent", "confirmed"]);
+    const [row] = await database.app.db.select().from(outboxTxs).where(eq(outboxTxs.purpose, "mint:1"));
+    expect(row).toMatchObject({ status: "confirmed" });
+    expect(row?.gasUsed).toBeGreaterThan(21_000n);
+    expect(row?.feePaid).toBeGreaterThan(0n);
+  });
+
+  it("sends the same bytes again when it stopped before they went out", async () => {
+    const to: Address = `0x${"02".repeat(20)}`;
+    const before = await nonce();
+    // The transaction is stored as sent, but the process dies before the network has it.
+    const silent = { ...chain.reader, sendRawTransaction: () => Promise.reject(new Error("the connection broke")) } as unknown as PublicClient;
+    const { outbox } = open({ client: silent, receiptWaitMs: 50 });
+    await outbox.enqueue({ purpose: "mint:2", to: token, data: mint(to, 5n) });
+    await outbox.pump();
+    expect(await outbox.find("mint:2")).toMatchObject({ status: "sent" });
+    expect(await balance(to)).toBe(0n);
+
+    const hash = (await outbox.find("mint:2"))?.hash;
+    const restarted = open({ receiptWaitMs: 50 });
+    await restarted.outbox.pump(); // finds no receipt and sends the stored bytes
+    await restarted.outbox.pump();
+    expect(await restarted.outbox.find("mint:2")).toMatchObject({ status: "confirmed", hash });
+    expect(await balance(to)).toBe(5n);
+    expect(await nonce()).toBe(before + 1);
+  });
+
+  it("does not send again when it stopped right after sending", async () => {
+    const to: Address = `0x${"03".repeat(20)}`;
+    const before = await nonce();
+    // The transaction goes out and is mined, but the process dies before it sees the receipt.
+    const crash = { ...chain.reader, getTransactionReceipt: () => Promise.reject(new Error("killed")) } as unknown as PublicClient;
+    const first = open({ client: crash });
+    await first.outbox.enqueue({ purpose: "mint:3", to: token, data: mint(to, 9n) });
+    await expect(first.outbox.pump()).rejects.toThrow("killed");
+
+    const restarted = open();
+    await restarted.outbox.enqueue({ purpose: "mint:3", to: token, data: mint(to, 9n) });
+    await restarted.outbox.pump();
+    expect(restarted.events.map(({ type }) => type)).toEqual(["confirmed"]);
+    expect(await balance(to)).toBe(9n);
+    expect(await nonce()).toBe(before + 1);
+  });
+
+  it("starts over when something else took its nonce", async () => {
+    const to: Address = `0x${"04".repeat(20)}`;
+    const silent = { ...chain.reader, sendRawTransaction: () => Promise.reject(new Error("the connection broke")) } as unknown as PublicClient;
+    const { outbox } = open({ client: silent, receiptWaitMs: 50 });
+    await outbox.enqueue({ purpose: "mint:4", to: token, data: mint(to, 3n) });
+    await outbox.pump();
+    await chain.send(SENDER, chain.address(0), "0x", 1n); // the same key used elsewhere
+    await database.app.db.update(outboxTxs).set({ sentAt: new Date(Date.now() - 120_000) }).where(eq(outboxTxs.purpose, "mint:4"));
+
+    const restarted = open({ receiptWaitMs: 50 });
+    await restarted.outbox.pump();
+    expect(await restarted.outbox.find("mint:4")).toMatchObject({ status: "queued", nonce: null });
+    await restarted.outbox.pump();
+    expect(await restarted.outbox.find("mint:4")).toMatchObject({ status: "confirmed" });
+    expect(await balance(to)).toBe(3n);
+  });
+
+  it("names the contract error, sends nothing and goes on with the next one", async () => {
+    const to: Address = `0x${"05".repeat(20)}`;
+    const { bytecode } = artifact("AzaraDistributor");
+    const config = {
+      type: "tuple",
+      components: [
+        { name: "owner", type: "address" }, { name: "asset", type: "address" }, { name: "publisher", type: "address" },
+        { name: "attester", type: "address" }, { name: "reviewPeriod", type: "uint64" }, { name: "claimWindow", type: "uint64" },
+        { name: "roleDelay", type: "uint64" }, { name: "staleAfter", type: "uint64" }, { name: "startAt", type: "uint64" },
+        { name: "policyHash", type: "bytes32" },
+      ],
+    } as const;
+    const distributor = await chain.deploy(0, concatHex([bytecode, encodeAbiParameters([config], [{
+      owner: chain.address(0), asset: `0x${"00".repeat(20)}`, publisher: chain.address(1), attester: chain.address(2),
+      reviewPeriod: 60n, claimWindow: 600n, roleDelay: 120n, staleAfter: 120n, startAt: await chain.now(), policyHash: `0x${"11".repeat(32)}`,
+    }])]));
+    const before = await nonce();
+    const { outbox, events } = open();
+    await outbox.enqueue({
+      purpose: "attest:0", to: distributor,
+      data: encodeFunctionData({ abi: distributorAbi, functionName: "attest", args: [1n, `0x${"22".repeat(32)}`, `0x${"33".repeat(32)}`] }),
+    });
+    await outbox.enqueue({ purpose: "mint:5", to: token, data: mint(to, 1n) });
+    await outbox.pump();
+    expect(events[0]).toEqual({ type: "failed", purpose: "attest:0", error: "NotAttester" });
+    expect(await outbox.find("attest:0")).toMatchObject({ status: "failed", error: "NotAttester", hash: null });
+    expect(await balance(to)).toBe(1n);
+    expect(await nonce()).toBe(before + 1);
+  });
+
+  it("queues a failed purpose again when it is asked for again", async () => {
+    const to: Address = `0x${"06".repeat(20)}`;
+    const { outbox } = open();
+    const early = encodeFunctionData({ abi: tokenAbi, functionName: "transfer", args: [to, 50n] });
+    await outbox.enqueue({ purpose: "transfer", to: token, data: early });
+    await outbox.pump();
+    expect(await outbox.find("transfer")).toMatchObject({ status: "failed" });
+    await outbox.enqueue({ purpose: "mint:6", to: token, data: mint(chain.address(SENDER), 50n) });
+    await outbox.pump();
+    await outbox.enqueue({ purpose: "transfer", to: token, data: early });
+    await outbox.pump();
+    expect(await balance(to)).toBe(50n);
+  });
+
+  it("holds back a transaction that would cost too much", async () => {
+    const to: Address = `0x${"07".repeat(20)}`;
+    const { outbox, events } = open({ maxFee: 1n });
+    await outbox.enqueue({ purpose: "mint:7", to: token, data: mint(to, 1n) });
+    await outbox.pump();
+    expect(events.map(({ type }) => type)).toEqual(["held"]);
+    expect(await outbox.find("mint:7")).toMatchObject({ status: "queued" });
+    await open().outbox.pump();
+    expect(await balance(to)).toBe(1n);
+  });
+
+  it("reports an RPC failure as such and tries again later", async () => {
+    const to: Address = `0x${"08".repeat(20)}`;
+    const down = { ...chain.reader, call: () => Promise.reject(new Error("no answer")) } as unknown as PublicClient;
+    const { outbox } = open({ client: down });
+    await outbox.enqueue({ purpose: "mint:8", to: token, data: mint(to, 1n) });
+    await expect(outbox.pump()).rejects.toThrow("no answer");
+    expect(await outbox.find("mint:8")).toMatchObject({ status: "queued" });
+    await open().outbox.pump();
+    expect(await balance(to)).toBe(1n);
+  });
+});

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@azara/protocol": "workspace:*",
-    "viem": "catalog:"
+    "viem": "catalog:",
+    "zod": "catalog:"
   }
 }

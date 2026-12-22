@@ -1,0 +1,122 @@
+// Settings that every service reads the same way from its variables. See docs/11 section 7.
+import { isAddress, isDecimal, parseAmount, ZERO_ADDRESS } from "@azara/protocol";
+import type { Address } from "@azara/protocol";
+import { z } from "zod";
+import type { SafeMode } from "./blocks.ts";
+
+export type AppEnv = "rehearsal" | "staging" | "production";
+
+export type Asset = {
+  /** The zero address stands for ETH. */
+  address: Address;
+  symbol: string;
+  name: string;
+  decimals: number;
+  /** The most one epoch pays out, in the smallest unit. */
+  maxPool: bigint;
+};
+
+export type ChainConfig = {
+  appEnv: AppEnv;
+  chainId: number;
+  factory: Address;
+  assets: Asset[];
+  allowedPeriods: bigint[];
+  safeMode: SafeMode;
+  explorerUrl: string | null;
+  explorerApiUrl: string | null;
+  requestsPerSecond: number;
+};
+
+const CHAIN_IDS = { rehearsal: 46630, staging: 46630, production: 4663 } as const;
+
+/** Addresses that S1 checked on chain. Assets with an address of their own come from SUPPORTED_ASSETS. */
+const KNOWN_ASSETS: Record<number, Record<string, Omit<Asset, "maxPool">>> = {
+  4663: {
+    ETH: { address: ZERO_ADDRESS, symbol: "ETH", name: "Ether", decimals: 18 },
+    WETH: { address: "0x0bd7d308f8e1639fab988df18a8011f41eacad73", symbol: "WETH", name: "Wrapped Ether", decimals: 18 },
+    USDG: { address: "0x5fc5360d0400a0fd4f2af552add042d716f1d168", symbol: "USDG", name: "Global Dollar", decimals: 6 },
+  },
+  46630: {
+    ETH: { address: ZERO_ADDRESS, symbol: "ETH", name: "Ether", decimals: 18 },
+    WETH: { address: "0x7943e237c7f95da44e0301572d358911207852fa", symbol: "WETH", name: "Wrapped Ether", decimals: 18 },
+  },
+};
+
+const lowercaseAddress = z.string().transform((value, context) => {
+  const address = value.toLowerCase();
+  if (isAddress(address)) return address;
+  context.addIssue({ code: "custom", message: "must be an address" });
+  return z.NEVER;
+});
+
+/** An empty variable means the same as a missing one. */
+export const optionalUrl = z
+  .union([z.literal(""), z.url()])
+  .optional()
+  .transform((value) => (value === undefined || value === "" ? null : value));
+
+export const urlList = z
+  .string()
+  .transform((value) => value.split(",").map((url) => url.trim()).filter((url) => url !== ""))
+  .pipe(z.array(z.url()).min(1));
+
+export const chainVariables = {
+  APP_ENV: z.enum(["rehearsal", "staging", "production"]),
+  CHAIN_ID: z.coerce.number().int(),
+  FACTORY_ADDRESS: lowercaseAddress,
+  /** Symbols of known assets, or `symbol:address:decimals:name` for the test assets. */
+  SUPPORTED_ASSETS: z.string().min(1),
+  /** The most one epoch pays out per asset, for example `ETH=2,USDG=5000`. */
+  MAX_POOL: z.string().min(1),
+  ALLOWED_PERIODS: z.string().regex(/^\d+(,\d+)*$/, "must be seconds separated by commas"),
+  SAFE_MODE: z.enum(["tag", "age"]),
+  SAFE_LAG_SECONDS: z.string().refine(isDecimal, "must be a number of seconds").default("1200"),
+  EXPLORER_URL: optionalUrl,
+  EXPLORER_API_URL: optionalUrl,
+  RPC_REQUESTS_PER_SECOND: z.coerce.number().positive().default(5),
+};
+
+function parseAssets(chainId: number, list: string, limits: string): Asset[] {
+  const maxPools = new Map(limits.split(",").map((entry) => entry.split("=").map((part) => part.trim()) as [string, string]));
+  return list.split(",").map((entry) => {
+    const [symbol = "", address, decimals, name] = entry.trim().split(":");
+    const known = KNOWN_ASSETS[chainId]?.[symbol];
+    const custom = address?.toLowerCase();
+    const asset =
+      custom === undefined
+        ? known
+        : isAddress(custom) && name !== undefined && isDecimal(decimals ?? "")
+          ? { address: custom, symbol, name, decimals: Number(decimals) }
+          : undefined;
+    if (asset === undefined) throw new Error(`SUPPORTED_ASSETS: "${entry}" is not known on chain ${chainId}`);
+    const maxPool = maxPools.get(symbol);
+    if (maxPool === undefined) throw new Error(`MAX_POOL has no limit for ${symbol}`);
+    return { ...asset, maxPool: parseAmount(maxPool, asset.decimals) };
+  });
+}
+
+export function readChainConfig(variables: z.infer<z.ZodObject<typeof chainVariables>>): ChainConfig {
+  const { APP_ENV: appEnv, CHAIN_ID: chainId } = variables;
+  if (CHAIN_IDS[appEnv] !== chainId) throw new Error(`CHAIN_ID ${chainId} does not belong to ${appEnv}`);
+  if (appEnv === "production" && variables.SUPPORTED_ASSETS.includes(":")) {
+    throw new Error("SUPPORTED_ASSETS: production accepts only the assets that were checked on chain");
+  }
+  return {
+    appEnv,
+    chainId,
+    factory: variables.FACTORY_ADDRESS,
+    assets: parseAssets(chainId, variables.SUPPORTED_ASSETS, variables.MAX_POOL),
+    allowedPeriods: variables.ALLOWED_PERIODS.split(",").map(BigInt),
+    safeMode:
+      variables.SAFE_MODE === "tag" ? { kind: "tag" } : { kind: "age", seconds: BigInt(variables.SAFE_LAG_SECONDS) },
+    explorerUrl: variables.EXPLORER_URL,
+    explorerApiUrl: variables.EXPLORER_API_URL,
+    requestsPerSecond: variables.RPC_REQUESTS_PER_SECOND,
+  };
+}
+
+/** The value limit from docs/13 section 5. Assets without a limit are not paid out at all. */
+export function maxPoolOf(config: ChainConfig, asset: Address): bigint {
+  return config.assets.find(({ address }) => address === asset)?.maxPool ?? 0n;
+}

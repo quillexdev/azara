@@ -1,0 +1,135 @@
+import type { Hex } from "@azara/protocol";
+import type { PublicClient } from "viem";
+import { describe, expect, it } from "vitest";
+import { addressToTopic, parseTransfer, readLogs, transferTopics } from "./logs.ts";
+import type { Log } from "./logs.ts";
+
+type Filter = { fromBlock: Hex; toBlock: Hex };
+
+const [TRANSFER] = transferTopics() as [Hex];
+const ALICE = `0x${"a1".repeat(20)}` as const;
+const BOB = `0x${"b0".repeat(20)}` as const;
+
+/** A chain with one log in every block that `step` divides, served by an RPC with limits. */
+function fakeClient(limits: { blocks?: bigint; logs?: number; step?: bigint; broken?: (from: bigint) => boolean }) {
+  const { step = 1n } = limits;
+  const queries: { from: bigint; to: bigint; refused: boolean }[] = [];
+  const request = ({ params }: { params: [Filter] }) => {
+    const from = BigInt(params[0].fromBlock);
+    const to = BigInt(params[0].toBlock);
+    const first = ((from + step - 1n) / step) * step;
+    const count = first > to ? 0 : Number((to - first) / step) + 1;
+    const refused =
+      (limits.blocks !== undefined && to - from + 1n > limits.blocks) ||
+      (limits.logs !== undefined && count > limits.logs) ||
+      limits.broken?.(from) === true;
+    queries.push({ from, to, refused });
+    if (refused) return Promise.reject(new Error("range too large"));
+    const logs = Array.from({ length: count }, (_, i) => ({
+      address: ALICE, blockNumber: `0x${(first + BigInt(i) * step).toString(16)}`, blockHash: "0x00", logIndex: "0x0",
+      transactionHash: "0x00", topics: [], data: "0x",
+    }));
+    return Promise.resolve(logs.reverse()); // an RPC may answer in any order
+  };
+  return { client: { request } as unknown as PublicClient, queries };
+}
+
+async function collect(client: PublicClient, fromBlock: bigint, toBlock: bigint) {
+  const blocks: bigint[] = [];
+  const progress: bigint[] = [];
+  await readLogs(client, { fromBlock, toBlock }, (logs, upTo) => {
+    blocks.push(...logs.map(({ blockNumber }) => blockNumber));
+    progress.push(upTo);
+    return Promise.resolve();
+  });
+  return { blocks, progress };
+}
+
+const range = (from: bigint, to: bigint, step = 1n) =>
+  Array.from({ length: Number((to - from) / step) + 1 }, (_, i) => from + BigInt(i) * step);
+
+describe("readLogs", () => {
+  it.each([
+    ["no limit", {}],
+    ["100 blocks per query", { blocks: 100n }],
+    ["2,000 blocks per query", { blocks: 2_000n }],
+    ["1,500 logs per query", { logs: 1_500 }],
+  ])("delivers every log once and in order with %s", async (_, limits) => {
+    const { client } = fakeClient({ ...limits, step: 5n });
+    const { blocks, progress } = await collect(client, 10n, 60_000n);
+    expect(blocks).toEqual(range(10n, 60_000n, 5n));
+    expect(progress.at(-1)).toBe(60_000n);
+    expect(progress).toEqual([...progress].sort((a, b) => (a < b ? -1 : 1)));
+  });
+
+  it("learns the limit instead of running into it again and again", async () => {
+    const { client, queries } = fakeClient({ blocks: 2_000n, step: 1_000n });
+    await collect(client, 0n, 2_000_000n);
+    const refused = queries.filter((query) => query.refused).length;
+    expect(refused / queries.length).toBeLessThan(0.05);
+    // At best 1,000 queries are needed. Staying close to the limit keeps it near that.
+    expect(queries.length).toBeLessThan(1_300);
+  });
+
+  it("remembers what it learned for the next call", async () => {
+    const { client, queries } = fakeClient({ blocks: 100n, step: 50n });
+    await collect(client, 0n, 5_000n);
+    queries.length = 0;
+    await collect(client, 5_001n, 6_000n);
+    expect(queries.filter((query) => query.refused).length).toBeLessThanOrEqual(1);
+  });
+
+  it("does not trust an answer that may have been cut off", async () => {
+    const { client, queries } = fakeClient({});
+    const { blocks } = await collect(client, 0n, 29_999n);
+    expect(blocks).toHaveLength(30_000);
+    expect(queries.filter(({ from, to }) => to - from + 1n >= 10_000n).length).toBeGreaterThan(0);
+  });
+
+  it("gives up when even one block cannot be read, and keeps what came before", async () => {
+    const { client } = fakeClient({ step: 10n, broken: (from) => from >= 100n });
+    const seen: bigint[] = [];
+    await expect(
+      readLogs(client, { fromBlock: 0n, toBlock: 200n }, (_, upTo) => {
+        seen.push(upTo);
+        return Promise.resolve();
+      }),
+    ).rejects.toThrow("range too large");
+    expect(seen.at(-1)).toBe(99n);
+  });
+
+  it("asks nothing for an empty range", async () => {
+    const { client, queries } = fakeClient({});
+    await collect(client, 5n, 4n);
+    expect(queries).toEqual([]);
+  });
+
+  it("stops when it is told to", async () => {
+    const { client } = fakeClient({});
+    const query = { fromBlock: 0n, toBlock: 10n, signal: AbortSignal.abort() };
+    await expect(readLogs(client, query, () => Promise.resolve())).rejects.toThrow();
+  });
+});
+
+describe("parseTransfer", () => {
+  const log = (from: Hex, to: Hex, amount: bigint): Log => ({
+    address: ALICE, blockNumber: 7n, blockHash: "0x00", logIndex: 3, transactionHash: "0x00",
+    topics: [TRANSFER, addressToTopic(from), addressToTopic(to)],
+    data: `0x${amount.toString(16).padStart(64, "0")}`,
+  });
+
+  it("reads an ERC-20 transfer", () => {
+    expect(parseTransfer(log(ALICE, BOB, 12n))).toEqual({ block: 7n, logIndex: 3, from: ALICE, to: BOB, amount: 12n });
+  });
+
+  it("leaves out what doesn't change a balance", () => {
+    expect(parseTransfer(log(ALICE, BOB, 0n))).toBeNull();
+    expect(parseTransfer(log(ALICE, ALICE, 5n))).toBeNull();
+  });
+
+  it("leaves out events with the same name and other fields", () => {
+    const transfer = log(ALICE, BOB, 1n);
+    expect(parseTransfer({ ...transfer, topics: [...transfer.topics, "0x01"] })).toBeNull();
+    expect(parseTransfer({ ...transfer, topics: [TRANSFER], data: "0x" })).toBeNull();
+  });
+});

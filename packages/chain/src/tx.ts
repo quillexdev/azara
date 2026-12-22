@@ -1,0 +1,200 @@
+// Sends transactions so that a crash at any moment never sends one twice. The signed
+// bytes are stored before they are sent, and only those same bytes are sent again.
+// See docs/06 section 9.
+import { setTimeout as sleep } from "node:timers/promises";
+import { distributorAbi, factoryAbi, splitterAbi } from "@azara/protocol/abi";
+import type { Address, Hex } from "@azara/protocol";
+import {
+  BaseError, decodeErrorResult, keccak256, TransactionNotFoundError, TransactionReceiptNotFoundError,
+} from "viem";
+import type { LocalAccount, PublicClient } from "viem";
+
+export type TxIntent = {
+  /** Unique text that says what this is for, for example `propose:0x…:7:0x…`. */
+  purpose: string;
+  to: Address;
+  data: Hex;
+  value?: bigint;
+};
+
+export type OutboxTx = {
+  id: bigint;
+  purpose: string;
+  to: Address;
+  data: Hex;
+  value: bigint;
+  status: "queued" | "sent" | "confirmed" | "failed";
+  nonce: number | null;
+  hash: Hex | null;
+  raw: Hex | null;
+  sentAt: Date | null;
+  error: string | null;
+};
+
+export type OutboxStore = {
+  /** Adds an intent. One that failed before is queued again, any other stays as it is. */
+  enqueue(sender: Address, intent: TxIntent): Promise<bigint>;
+  /** Everything queued or sent, oldest first. */
+  open(sender: Address): Promise<OutboxTx[]>;
+  find(purpose: string): Promise<OutboxTx | null>;
+  /** The highest nonce of a confirmed transaction. */
+  lastNonce(sender: Address): Promise<number | null>;
+  markQueued(id: bigint): Promise<void>;
+  markSent(id: bigint, sent: { nonce: number; hash: Hex; raw: Hex }): Promise<void>;
+  markConfirmed(id: bigint, cost: { gasUsed: bigint; feePaid: bigint }): Promise<void>;
+  markFailed(id: bigint, error: string): Promise<void>;
+};
+
+export type OutboxEvent =
+  | { type: "sent" | "confirmed"; purpose: string; hash: Hex }
+  | { type: "failed" | "held"; purpose: string; error: string };
+
+export type OutboxOptions = {
+  store: OutboxStore;
+  client: PublicClient;
+  account: LocalAccount;
+  /** The most one transaction may cost, in wei. */
+  maxFee: bigint;
+  /** How long one round waits for a receipt. */
+  receiptWaitMs?: number;
+  onEvent?: (event: OutboxEvent) => void;
+};
+
+const GAS_MARGIN_PERCENT = 130n;
+const RECEIPT_POLL_MS = 250;
+const RECEIPT_WAIT_MS = 20_000;
+const SEND_AGAIN_AFTER_MS = 60_000;
+
+const knownErrors = [...distributorAbi, ...factoryAbi, ...splitterAbi].filter((item) => item.type === "error");
+
+/** The name of the contract error behind a failed call, or null when the call failed for another reason. */
+export function revertName(error: unknown): string | null {
+  if (!(error instanceof BaseError)) return null;
+  const cause = error.walk((inner) => typeof (inner as { data?: unknown } | null)?.data !== "undefined");
+  const found = (cause as { data?: Hex | { data?: Hex } } | null)?.data;
+  const data = typeof found === "object" ? found.data : found;
+  if (typeof data === "string" && data.length >= 10) {
+    try {
+      return decodeErrorResult({ abi: knownErrors, data }).errorName;
+    } catch {
+      return `unknown error ${data.slice(0, 10)}`;
+    }
+  }
+  return error.walk((inner) => /revert/i.test(String((inner as Error | null)?.message))) === null ? null : "reverted without a reason";
+}
+
+export class Outbox {
+  readonly #options: OutboxOptions;
+
+  constructor(options: OutboxOptions) {
+    this.#options = options;
+  }
+
+  get sender(): Address {
+    return this.#options.account.address.toLowerCase() as Address;
+  }
+
+  enqueue(intent: TxIntent): Promise<bigint> {
+    return this.#options.store.enqueue(this.sender, intent);
+  }
+
+  find(purpose: string): Promise<OutboxTx | null> {
+    return this.#options.store.find(purpose);
+  }
+
+  /** Works through everything that is waiting, one transaction at a time. */
+  async pump(signal?: AbortSignal): Promise<void> {
+    for (const tx of await this.#options.store.open(this.sender)) {
+      signal?.throwIfAborted();
+      const sent = tx.status === "sent" ? tx : await this.#send(tx);
+      // The next transaction needs the next nonce, so an unsettled one blocks the rest.
+      if (sent !== null && !(await this.#settle(sent, signal))) return;
+    }
+  }
+
+  /** Signs, stores and sends. Returns null when the transaction would fail or cost too much. */
+  async #send(tx: OutboxTx): Promise<OutboxTx | null> {
+    const { store, client, account, maxFee, onEvent } = this.#options;
+    const call = { account: account.address, to: tx.to, data: tx.data, value: tx.value };
+    let gas: bigint;
+    try {
+      await client.call({ ...call, batch: false });
+      gas = ((await client.estimateGas(call)) * GAS_MARGIN_PERCENT) / 100n;
+    } catch (error) {
+      const reason = revertName(error);
+      if (reason === null) throw error; // the RPC failed, not the transaction
+      await store.markFailed(tx.id, reason);
+      onEvent?.({ type: "failed", purpose: tx.purpose, error: reason });
+      return null;
+    }
+    const { baseFeePerGas } = await client.getBlock({ blockTag: "latest" });
+    // Only the current base fee is charged. The double leaves room for it to rise.
+    const maxFeePerGas = (baseFeePerGas ?? (await client.getGasPrice())) * 2n;
+    if (gas * maxFeePerGas > maxFee) {
+      onEvent?.({ type: "held", purpose: tx.purpose, error: `it could cost ${gas * maxFeePerGas} wei, the limit is ${maxFee}` });
+      return null;
+    }
+    const [onChain, last] = await Promise.all([
+      client.getTransactionCount({ address: account.address, blockTag: "latest" }),
+      store.lastNonce(this.sender),
+    ]);
+    const nonce = Math.max(onChain, last === null ? 0 : last + 1);
+    const chainId = client.chain?.id ?? (await client.getChainId());
+    const raw = await account.signTransaction({
+      type: "eip1559", chainId, nonce, gas, maxFeePerGas, maxPriorityFeePerGas: 0n, to: tx.to, data: tx.data, value: tx.value,
+    });
+    const hash = keccak256(raw);
+    await store.markSent(tx.id, { nonce, hash, raw });
+    await this.#broadcast(raw);
+    onEvent?.({ type: "sent", purpose: tx.purpose, hash });
+    return { ...tx, status: "sent", nonce, hash, raw, sentAt: new Date() };
+  }
+
+  /** An error here says little: the same bytes may already be on their way. The receipt decides. */
+  async #broadcast(raw: Hex): Promise<void> {
+    await this.#options.client.sendRawTransaction({ serializedTransaction: raw }).catch(() => undefined);
+  }
+
+  /** Waits for the receipt. Returns false when it isn't there yet. */
+  async #settle(tx: OutboxTx, signal?: AbortSignal): Promise<boolean> {
+    const { store, client, onEvent } = this.#options;
+    if (tx.hash === null || tx.raw === null || tx.nonce === null) throw new Error(`transaction ${tx.id} was sent without a hash`);
+    const deadline = Date.now() + (this.#options.receiptWaitMs ?? RECEIPT_WAIT_MS);
+    do {
+      const receipt = await client.getTransactionReceipt({ hash: tx.hash }).catch((error: unknown) => {
+        if (error instanceof TransactionReceiptNotFoundError || error instanceof TransactionNotFoundError) return null;
+        throw error;
+      });
+      if (receipt?.status === "success") {
+        await store.markConfirmed(tx.id, { gasUsed: receipt.gasUsed, feePaid: receipt.gasUsed * receipt.effectiveGasPrice });
+        onEvent?.({ type: "confirmed", purpose: tx.purpose, hash: tx.hash });
+        return true;
+      }
+      if (receipt !== null) {
+        await store.markFailed(tx.id, "reverted on chain");
+        onEvent?.({ type: "failed", purpose: tx.purpose, error: "reverted on chain" });
+        return true;
+      }
+      await sleep(RECEIPT_POLL_MS, undefined, signal === undefined ? {} : { signal });
+    } while (Date.now() < deadline);
+
+    if (Date.now() - (tx.sentAt?.getTime() ?? 0) > SEND_AGAIN_AFTER_MS) {
+      const used = await client.getTransactionCount({ address: this.#options.account.address, blockTag: "latest" });
+      // Another transaction took the nonce, or the fee is too low by now. Starting over is
+      // safe, because the simulation fails if the contract already has what we want.
+      if (used > tx.nonce || (await this.#isUnderpriced(tx.raw))) await store.markQueued(tx.id);
+    } else {
+      await this.#broadcast(tx.raw);
+    }
+    return false;
+  }
+
+  async #isUnderpriced(raw: Hex): Promise<boolean> {
+    try {
+      await this.#options.client.sendRawTransaction({ serializedTransaction: raw });
+      return false;
+    } catch (error) {
+      return /less than block base fee|underpriced|fee ?cap|too low/i.test(String(error));
+    }
+  }
+}
