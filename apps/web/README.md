@@ -1,0 +1,198 @@
+# Web app
+
+The public website of Azara: Next.js 16 with the App Router, React 19 and Tailwind 4. What it has to do is in
+`docs/08-WEB-APP.md`, how it looks in `docs/09-DESIGN-SYSTEM.md`. This file says how it is built, and what to know
+before adding a page.
+
+| Folder | Holds |
+|---|---|
+| `app/(site)/` | The pages. Its layout puts the shell around them: header, footer, wallet dialog, toasts |
+| `components/ui/` | Everything that knows nothing about Azara: buttons, fields, tables, dialogs, states |
+| `components/domain/` | What knows epochs, payouts and policies, such as `EpochStatus` and `PolicySentence` |
+| `components/branch/` | The drawing of an epoch |
+| `components/shell/` | Header, footer, wallet button and what every page shares |
+| `components/mdx/` | How the plain Markdown of `content/` looks |
+| `content/` | The texts of Docs, Security, Terms and Privacy, with a README of their own |
+| `lib/` | Settings, the API, texts for errors, formats, wallet and transactions |
+| `workers/` | The engine, away from the page |
+| `test/` | A made-up API, chain and wallet for checks. Nothing of it is ever deployed |
+
+## Checks
+
+```sh
+pnpm --filter @azara/web run typecheck
+pnpm exec eslint apps/web
+pnpm exec vitest run --project unit apps/web
+pnpm --filter @azara/web run check:browser
+pnpm --filter @azara/web run pictures --out /tmp/explore /explore "/explore?q=rose"
+```
+
+`check:browser` goes through wallet, transactions, keyboard, themes and a recompute in a real browser. It has to stay
+green.
+
+`pictures` builds the app against a server with made-up answers, starts both, and opens every given path at 360, 768,
+1280 and 1920 px in both themes. It saves the pictures and a `report.json`, and prints what a picture can't show:
+sideways scrolling, errors in the console, failed requests and violations of accessibility rules. It fails when there
+is any.
+
+For a site that is already deployed, call the tool underneath:
+`node services/ops/scripts/shots.mjs https://… --out <folder> <path>…`
+
+| Option | Effect |
+|---|---|
+| `--out <folder>` | Where the pictures go, in one folder per scenario |
+| `--scenarios live,empty` | What the API answers, see below. Without it, `live` |
+| `--wallet` | Puts a test wallet into the browser. Connect it with `--click "text=Connect wallet" --click "text=Fixture Wallet"` |
+| `--click <selector>` | Pressed before the picture, which then shows the window instead of the whole page. Can be repeated |
+| `--widths 360`, `--themes dark` | Fewer pictures |
+| `--gallery` | Adds `/gallery`, a page with every component in all of its states. Only for `live` and `mismatch` |
+| `--then "<command>"` | Runs this in `services/ops`, where Playwright is, instead of taking pictures. It gets `SITE_URL`, `SCENARIO` and `WALLET_SCRIPT` |
+| `--skip-build` | Takes the last build of the same commit |
+
+| Scenario | The API answers with |
+|---|---|
+| `live` | Distributors, epochs and payouts in every state: held, cancelled, expired, long names, huge and tiny amounts |
+| `empty` | Contracts, but no distributor yet |
+| `waiting` | No contracts yet |
+| `closed` | Production before its opening |
+| `mismatch` | Like `live`, but for another factory than the one of the site |
+| `down` | Nothing at all |
+
+`VISITOR` in `test/fixture-world.mjs` is the address with payouts in every state, and the account of the test wallet.
+`UNUSABLE_TOKENS` holds one address for every reason to refuse a token. A new endpoint needs an answer in
+`test/fixture-api.mjs`; its test compares every answer with the schemas.
+
+A build puts the gallery into `app/` for a moment and writes to `.next`. So on one checkout, run a build and the other
+checks one after the other.
+
+## Adding a page
+
+- It goes into `app/(site)/`, and its address into `lib/pages.ts`. Links use `PAGES`, `distributorPage()` and
+  `epochPage()`, never a string.
+- `export const metadata = { title: "Explore" }` becomes `Explore · Azara`. A page with an address of its own also sets
+  `alternates.canonical`.
+- The outer element is usually `<div className="page-width …">`, 1,120 px wide with a margin on both sides. Texts to
+  read use `max-w-reading`.
+- **Every page renders on request**, because its scripts carry a nonce that changes every time. What gets cached is
+  data: `api.distributors(query, { revalidate: 10 })`. Never set `dynamic = "force-dynamic"`, it also switches off that
+  cache.
+- **A missing thing answers 404**: call `notFound()` when `api` fails with `DISTRIBUTOR_NOT_FOUND` or
+  `EPOCH_NOT_FOUND`. This only works before anything has been sent. A `loading.tsx` sends at once, so there is none for
+  the whole site. A route that wants one checks in its `layout.tsx` that the thing exists, or wraps slow parts of the
+  page in `Suspense` instead.
+- **Every part that loads has four states**: `Skeleton` in the size of what will come, `EmptyState`, `ErrorState` with
+  `explainError(error)`, and the data. A silent API takes away the part that needs it, not the page.
+- A page that loads its data in the browser gets `<Queries>` in its `layout.tsx`. Then
+  `useQuery({ queryKey: ["status"], queryFn: ({ signal }) => api.status({ signal }), refetchInterval: 15_000 })`.
+- Public pages stay below 180 KB of JavaScript. Whatever needs viem comes with `await import("@/lib/chain.ts")`, after
+  somebody has asked for it.
+
+## Look
+
+- Colours, sizes, radii and widths are the tokens in `app/globals.css`. Those of Tailwind are switched off, so
+  `text-sm`, `max-w-md` or `bg-gray-100` do nothing. `test/classes.test.ts` names every class that doesn't exist.
+- Yellow (`blossom`) marks money that can be claimed now, and nothing else. It is never the colour of a text.
+- Lines and space separate things. There are no cards, except for the sheet around a drawing.
+- **No `style` attribute**: the Content-Security-Policy blocks it, and eslint refuses it. A bar with a variable length is
+  an SVG with a `width` attribute.
+- **Every `<svg>` is in a file with `"use client"`.** React may send a server component in pieces, and hides a late piece
+  of an SVG with a `style` attribute. eslint checks this as well.
+- Whatever can be pressed is at least 44 px high.
+
+| For | There is |
+|---|---|
+| Something to press | `Button`, `ButtonLink`, `ExternalLink`. `disabledReason` says below the button why it can't be used |
+| Money | `Amount`, never a bare number. It shortens to six digits and shows all of them on focus |
+| An address | `AddressChip`. `isFull` where the address is the subject of the page |
+| Two hashes | `HashCompare` |
+| Rows | `DataTable`, a list on phones. `DiffTable` and `PolicyDiff` for before and after |
+| Steps in time | `Timeline`, `Countdown` |
+| A state | `EpochStatus`, `PayoutStatusTag`, both made of `StatusTag` |
+| A form | `Field` with `Input`, `Textarea` or `Select`; `Checkbox`, `RadioGroup`, `StepWizard`. After a failed check call `focusFirstError(form)` |
+| Extra details | `Disclosure`, `Dialog`, `CodeBlock` |
+| The rules of a distributor | `PolicySentence`, and `recipientsText()` for a cell |
+| A message that outlives the page | `showToast()` |
+
+`/gallery` shows them all, and `test/gallery/` how they are used.
+
+## Words, amounts and times
+
+- The texts are final and come from `docs/08`. What the site says about an error is in `lib/errors.ts` and nowhere else:
+  `explainError()` takes whatever `api`, the wallet or a contract threw.
+- Amounts stay `bigint` or the text that the API sends. Only `lib/format.ts` turns them into words, and it never shows
+  `0` for a small amount.
+- Dates are in UTC and look the same on the server and in the browser. `useNow()` gives the time in the browser. It is
+  null in the first render.
+
+## Wallet and transactions
+
+wagmi and viem load once somebody needs a wallet. Pages use `useWallet()`, `openWalletDialog()` and `signTyped()` of
+`lib/wallet.ts`, and send with a hook:
+
+```tsx
+const { state, isBusy, send } = useTransaction();
+const { transactionsOff } = useSite();
+
+const claim = () => send(
+  { to: distributor, abi: distributorAbi, functionName: "claim", args: [id, account, amount, proof] },
+  { done: "Claimed 1 payout" },
+);
+
+<Button disabledReason={transactionsOff} isLoading={isBusy} onClick={() => void claim()}>Claim 1 payout</Button>
+<TransactionStatus state={state} />
+```
+
+`send` simulates the call, asks the wallet, waits for the receipt and returns it, or null after a failure that
+`TransactionStatus` explains. A contract error becomes the text in `REVERT_TEXT`, or a better one from `texts`.
+
+`transactionsOff` is the reason why nothing may be sent: there are no contracts yet, the API is silent, or it names
+another factory than this build. `send` refuses by itself. Whatever else could lead funds to a wrong address, such as
+copying a funding address, has to look at it too.
+
+What is meant to catch a wrong answer of Azara's own server reads the chain with `publicClient` of `lib/chain.ts`, never
+the API.
+
+## An epoch as a branch
+
+The server lays the leaves out, the browser draws them:
+
+```tsx
+const [epoch, payouts] = await Promise.all([
+  api.epoch(address, id, CACHED),
+  api.payouts(address, id, { limit: DRAWN_PAYOUTS }, CACHED),
+]);
+const branch = branchOf(epoch, payouts.items);
+```
+
+`<BranchView branch={branch} visitor={address} recompute={shown} />` marks the leaf of the visitor and follows a
+recompute. `recompute()` of `lib/recompute.ts` runs the engine in a worker, and `recomputeOf()` turns its progress into
+what the drawing needs. A page with a branch also shows the table of payouts, because that is the drawing in words.
+
+## Texts in MDX
+
+`content/README.md` lists the components that a text may use. `mdx-components.tsx` is where they are added; so far it
+has the elements of plain Markdown. A page loads a text with ``await import(`@/content/docs/${slug}.mdx`)``, after it has
+looked up the slug in `content/docs/index.ts`.
+
+## Images for social networks
+
+Every page shares `app/opengraph-image.tsx`. A page with something of its own to show adds an `opengraph-image.tsx` that
+calls `drawOgImage()` of `lib/og.tsx`, which explains how.
+
+## Settings
+
+`lib/config.ts` checks the `NEXT_PUBLIC_…` variables of `docs/11` section 7 during the build, and names each one that is
+wrong. `SITE_PREVIEW_SECRET` is the only secret, and only the server reads it.
+
+`proxy.ts` runs before every page. It sets the security headers, asks search engines to stay away from rehearsal and
+staging, and keeps the production site closed until `GET /v1/config` says `siteOpen`. Until then only the opening page,
+Docs, Security, Terms and Privacy open.
+
+A signed cookie opens the closed site for the test suite. It works for one hour:
+
+```
+azara_preview = <expiry in Unix seconds>.<HMAC-SHA256 of "azara-preview:<expiry>" in hex>
+```
+
+The key is `SITE_PREVIEW_SECRET`, with at least 32 characters. `signPreview()` of `lib/preview.ts` makes the value, and
+any Node script can import it.

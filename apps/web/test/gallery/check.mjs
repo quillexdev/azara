@@ -150,6 +150,17 @@ const live = {
     expect(await colour()).toBe("rgb(242, 246, 243)");
     return page;
   },
+  async "answers 404 and 500 with a page of the site"() {
+    const page = await open();
+    for (const [show, status, title] of [["missing", 404, "We couldn't find that page."], ["broken", 500, "Something went wrong."]]) {
+      const response = await page.goto(`/gallery?show=${show}`);
+      expect(response.status()).toBe(status);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+      await expect(page.getByRole("contentinfo")).toBeVisible();
+    }
+    page.problems.length = 0; // the browser logs both, as it should
+    return page;
+  },
   async "recomputes an epoch in a worker, and draws the result"() {
     const page = await open();
     const figure = page.locator("figure", { has: page.getByRole("slider") }).last();

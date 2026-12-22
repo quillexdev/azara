@@ -64,7 +64,7 @@ describe("recompute", () => {
 
   test("names the rule that a ledger breaks", async () => {
     await expect(recompute(ledger.slice(0, -1))).rejects.toMatchObject({ name: "AzaraError", code: "BAD_ENCODING" });
-    await expect(recompute(new TextEncoder().encode("a photo\n"))).rejects.toMatchObject({ name: "AzaraError", code: "BAD_VERSION" });
+    await expect(recompute(new TextEncoder().encode("a photo\n"))).rejects.toMatchObject({ name: "AzaraError", code: "BAD_HEADER" });
     expect(LocalWorker.all.every(({ isTerminated }) => isTerminated)).toBe(true);
   });
 

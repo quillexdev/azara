@@ -1,6 +1,7 @@
 // Only for checks on the workbench: every component in all of its states, with the made-up data of
 // the fixture. `pictures.mjs --gallery` adds it to the app for one build. It is never deployed.
 import type { EpochResponse } from "@azara/protocol/api";
+import { notFound } from "next/navigation";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
 import { branchOf, DRAWN_PAYOUTS } from "@/components/branch/branch.ts";
@@ -73,7 +74,10 @@ async function load() {
   };
 }
 
-export default async function Gallery() {
+export default async function Gallery({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
+  const { show } = await searchParams;
+  if (show === "missing") notFound();
+  if (show === "broken") throw new Error("a page that breaks");
   const { items, rose, fern, sage, epochs, branches, claimable, claimed } = await load();
   const [roseEpoch, , fernEpoch] = epochs;
   const [full, review, medium, small, single] = branches;
