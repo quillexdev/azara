@@ -102,7 +102,7 @@ export async function startService<Shape extends z.ZodRawShape, Prepared>(
     },
   });
   const alerts = new Alerts({ log, webhook: base.ALERT_WEBHOOK_URL || null, origin: `${base.APP_ENV} ${name}` });
-  const detail: HeartbeatDetail = { state: "working", startedAt: new Date().toISOString() };
+  const detail: HeartbeatDetail = { state: "working" };
   /** Answers whether there was no heartbeat of this service yet. */
   const beat = async (): Promise<boolean> => {
     const values = { version: base.APP_COMMIT, detail: { ...detail, alerts: alerts.recent }, at: sql`now()` };
@@ -126,6 +126,7 @@ export async function startService<Shape extends z.ZodRawShape, Prepared>(
       const signal = AbortSignal.any([mayWork, rebuilt.signal]);
       signal.addEventListener("abort", leaveSoon, { once: true });
       const report = (change: Partial<HeartbeatDetail>) => void Object.assign(detail, change);
+      report({ startedAt: new Date().toISOString() }); // not earlier, because it may have waited until now
       let hasBeaten = false;
       const send = () => {
         beat().then((isNew) => {
