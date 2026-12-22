@@ -26,7 +26,7 @@ async function open(path, { hasClock = false, ...options } = {}) {
       console.error(`${effectiveDirective} blocks ${blockedURI}`);
     });
     window.shift = 0;
-    new PerformanceObserver((list) => {
+    new window.PerformanceObserver((list) => {
       for (const { value } of list.getEntries()) window.shift += value;
     }).observe({ type: "layout-shift", buffered: true });
   });
@@ -103,7 +103,7 @@ const openFlows = {
     const block = page.getByRole("figure").filter({ hasText: "Ask the factory" });
     await block.getByRole("button", { name: "Copy" }).click();
     await expect(block.getByRole("button", { name: "Copied" })).toBeVisible();
-    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    const copied = await page.evaluate(() => window.navigator.clipboard.readText());
     expect(copied).toBe(await block.getByRole("group").innerText());
     expect(copied).toContain(`cast call ${FACTORY} `);
     expect(copied).not.toContain("{{");
@@ -165,7 +165,7 @@ const openFlows = {
     await says(page, treasury);
     await page.getByRole("button", { name: "Copy address" }).click();
     await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(treasury);
+    expect(await page.evaluate(() => window.navigator.clipboard.readText())).toBe(treasury);
     await expect(page.getByRole("img", { name: "Funding address as a QR code" })).toBeVisible();
     // Nothing on this page may change anything.
     expect(await page.getByRole("main").getByRole("button").count()).toBe(1);
@@ -213,7 +213,7 @@ const closedFlows = {
     const page = await open("/");
     for (const path of TEXTS) {
       expect([path, (await page.goto(path)).status(), new URL(page.url()).pathname]).toEqual([path, 200, path]);
-      const links = await page.evaluate(() => [...document.querySelectorAll("a[href]")].filter(({ origin }) => origin === location.origin).map(({ pathname }) => pathname));
+      const links = await page.evaluate(() => [...document.querySelectorAll("a[href]")].filter(({ origin }) => origin === window.location.origin).map(({ pathname }) => pathname));
       expect([path, links.filter((link) => link !== "/" && !opensWhileClosed(link))]).toEqual([path, []]);
     }
     await page.goto("/status");
