@@ -1,0 +1,96 @@
+// Runs commands on the Railway workbench and exits with their real exit code.
+//
+//   node services/workbench/call.mjs "<command>" ["<command>" ...] [--timeout 600] [--tail 40] [--detach]
+//   node services/workbench/call.mjs status <job> | wait <job> [--for 540] | jobs
+//
+// Commands given together run at the same time. The pushed HEAD commit is used
+// unless --commit is given. Full output goes to .run/workbench/, and only the end
+// of each command's output is printed here.
+import { execFileSync, spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const LOST_CONNECTION = 255;
+
+function takeValue(args, name) {
+  const at = args.indexOf(name);
+  if (at === -1) return undefined;
+  const [, value] = args.splice(at, 2);
+  if (value === undefined) throw new Error(`${name} needs a value`);
+  return value;
+}
+
+function git(...args) {
+  return execFileSync("git", args, { cwd: ROOT, encoding: "utf8" }).trim();
+}
+
+function pushedCommit(wanted) {
+  const commit = git("rev-parse", "--verify", `${wanted ?? "HEAD"}^{commit}`);
+  if (git("branch", "--remotes", "--contains", commit) === "") {
+    throw new Error(`commit ${commit.slice(0, 7)} is not pushed, so the workbench cannot fetch it`);
+  }
+  return commit;
+}
+
+const args = process.argv.slice(2);
+const tail = Number(takeValue(args, "--tail") ?? 40);
+const commit = takeValue(args, "--commit");
+const isQuery = ["status", "wait", "jobs"].includes(args[0] ?? "");
+
+const remote = [];
+if (isQuery) {
+  remote.push(...args);
+  if (args[0] !== "jobs") remote.push("--tail", String(tail));
+} else {
+  remote.push(pushedCommit(commit));
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--detach") remote.push(arg);
+    else if (arg === "--timeout") remote.push(arg, args[++i] ?? "");
+    else remote.push(`b64:${Buffer.from(arg, "utf8").toString("base64url")}`);
+  }
+}
+
+const logDir = path.join(ROOT, ".run", "workbench");
+fs.mkdirSync(logDir, { recursive: true });
+const logFile = path.join(logDir, `${new Date().toISOString().replace(/[:.]/g, "-")}.log`);
+const log = fs.createWriteStream(logFile);
+
+const child = spawn(
+  "railway",
+  ["ssh", "--service", "workbench", "--environment", "rehearsal", "--", "node", "/opt/run.mjs", ...remote],
+  { cwd: ROOT, shell: process.platform === "win32", stdio: ["ignore", "pipe", "pipe"] },
+);
+
+let output = "";
+const receive = (chunk) => {
+  log.write(chunk);
+  output += chunk.toString("utf8");
+};
+child.stdout.on("data", receive);
+child.stderr.on("data", receive);
+child.on("error", (error) => receive(Buffer.from(`${error.message}\n`)));
+child.on("close", () => {
+  log.end();
+  const lines = output.replaceAll("\r", "").split("\n").filter((line) => line !== "");
+  const exitLine = lines.findLast((line) => line.startsWith("EXIT:"));
+  const groups = new Map();
+  for (const line of lines) {
+    if (line === exitLine) continue;
+    const key = /^\[(\d+)\] /.exec(line)?.[1] ?? "";
+    groups.set(key, [...(groups.get(key) ?? []), line]);
+  }
+  for (const [, group] of [...groups].sort(([a], [b]) => Number(a) - Number(b))) {
+    if (group.length > tail) console.log(`… ${group.length - tail} earlier lines in ${path.relative(ROOT, logFile)}`);
+    console.log(group.slice(-tail).join("\n"));
+  }
+  if (exitLine === undefined) {
+    console.log("The connection ended before the result arrived. Run `call.mjs jobs` to find the job.");
+    process.exitCode = LOST_CONNECTION;
+    return;
+  }
+  console.log(exitLine);
+  process.exitCode = Number(exitLine.slice("EXIT:".length));
+});
