@@ -2,6 +2,7 @@
 import { safeBlock, blockTime } from "@azara/chain/blocks";
 import { chainVariables, readChainConfig, urlList } from "@azara/chain/config";
 import { Explorer } from "@azara/chain/explorer";
+import { createTransferStore } from "@azara/db";
 import { connect, repeat, startService, waitForFactory } from "@azara/shared";
 import { storeHead, syncContracts } from "./contracts.ts";
 import { noteWaiting, registerFactory } from "./factory.ts";
@@ -29,6 +30,7 @@ await startService({
     await registerFactory({ db, client, explorer }, config.chainId, config.factory);
     log.info({ factory: config.factory }, "following the contracts");
 
+    const store = createTransferStore(db);
     // One RPC serves all of these, so together they stay within its limit.
     const everyMs = config.appEnv === "rehearsal" ? 1_000 : 4_000;
     await Promise.all([
@@ -39,10 +41,10 @@ await startService({
         if (behind > LATE_SECONDS) alert("INDEXER_LAG", "the newest block that the RPC knows is more than five minutes old");
       }),
       repeat({ name: "tokens", everyMs: 2 * everyMs, limitMs: 30 * MINUTE, signal, log }, async (round) => {
-        await syncTokens({ db, client, explorer, log, signal: round }, await safeBlock(client, config.safeMode));
+        await syncTokens({ db, client, explorer, log, signal: round }, store, await safeBlock(client, config.safeMode));
       }),
-      repeat({ name: "prune", everyMs: 24 * 60 * MINUTE, limitMs: 10 * MINUTE, signal, log }, async () => {
-        await prune({ db, client }, await safeBlock(client, config.safeMode));
+      repeat({ name: "prune", everyMs: 60 * MINUTE, limitMs: 10 * MINUTE, signal, log }, async () => {
+        await prune({ db, client, store }, await safeBlock(client, config.safeMode));
       }),
       explorer === null
         ? Promise.resolve()

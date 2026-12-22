@@ -143,6 +143,7 @@ export const epochs = pgTable("epochs", {
   attestTx: hash(),
   cancelTx: hash(),
   cancelledBy: address(),
+  cancelledAt: int64(),
   closeTx: hash(),
 }, (table) => [primaryKey({ columns: [table.distributor, table.id] })]);
 
@@ -174,7 +175,7 @@ export const tokens = pgTable("tokens", {
   symbol: text().notNull(),
   name: text().notNull(),
   decimals: integer().notNull(),
-  status: text({ enum: ["ok", "unreliable"] }).notNull().default("ok"),
+  status: text({ enum: ["ok", "unreliable", "over_capacity"] }).notNull().default("ok"),
   checkedAt: time().notNull().defaultNow(),
 });
 
@@ -225,6 +226,8 @@ export const payouts = pgTable("payouts", {
 export const epochJobs = pgTable("epoch_jobs", {
   distributor: address().notNull(),
   periodStart: int64().notNull(),
+  /** The end that was last computed or rolled over. */
+  periodEnd: int64(),
   state: text({ enum: ["building", "built", "proposed", "held", "rolled_over", "done"] }).notNull(),
   attempt: integer().notNull().default(0),
   epochId: integer(),

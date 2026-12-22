@@ -273,22 +273,22 @@ describe("tokens", () => {
       const { number, timestamp } = await chain.client.getBlock();
       return { number, timestamp };
     };
-    await syncTokens(context, await safe());
+    await syncTokens(context, store, await safe());
     expect(await store.nextBlock(token)).toBeNull(); // nobody has published the policy yet
 
     await db.insert(policies).values({ hash: policyHash, body: policy, canonical: canonicalizePolicy(policy) });
-    await syncTokens(context, await safe());
+    await syncTokens(context, store, await safe());
     for (let i = 5; i < 10; i++) await azara.transfer(4, token, chain.address(i), BigInt(i));
     await azara.transfer(5, token, chain.address(9), 5n);
     const now = await safe();
-    await syncTokens(context, now);
+    await syncTokens(context, store, now);
     const balances = await balancesAt(store, token, now.number + 1n);
     for (let i = 4; i < 10; i++) {
       const expected = await chain.client.readContract({ abi: erc20Abi, address: token, functionName: "balanceOf", args: [chain.address(i)] });
       expect(balances.get(chain.address(i)) ?? 0n).toBe(expected);
     }
     expect(await db.select().from(tokens).where(eq(tokens.address, token))).toMatchObject([{ symbol: "StagingToken", decimals: 18, status: "ok" }]);
-    await prune({ db, client: chain.reader }, now);
+    await prune({ db, client: chain.reader, store }, now);
     expect(await balancesAt(store, token, now.number + 1n)).toEqual(balances);
     expect(await db.select().from(policies)).toHaveLength(1);
   });

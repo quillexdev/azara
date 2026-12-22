@@ -7,9 +7,10 @@ import { balancesAt } from "./balances.ts";
 import type { TransferStore } from "./balances.ts";
 import { firstBlockAtOrAfter } from "./blocks.ts";
 import type { BlockTime } from "./blocks.ts";
+import { MAX_TRANSFERS } from "./transfers.ts";
 
 /** Limits from docs/02 section 7. */
-export const MAX_TRANSFERS = 500_000;
+export { MAX_TRANSFERS } from "./transfers.ts";
 export const MAX_RECIPIENTS = 100_000;
 
 /** The blocks in [startBlock, endBlock). */

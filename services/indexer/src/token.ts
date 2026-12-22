@@ -1,11 +1,11 @@
 // Reads the history of every token whose holders get paid.
+import type { TransferStore } from "@azara/chain/balances";
 import { firstBlockAtOrAfter } from "@azara/chain/blocks";
 import type { BlockTime } from "@azara/chain/blocks";
 import { creationBlock } from "@azara/chain/explorer";
 import type { Explorer } from "@azara/chain/explorer";
 import { readToken } from "@azara/chain/token";
 import { syncTransfers } from "@azara/chain/transfers";
-import { createTransferStore } from "@azara/db";
 import type { Db } from "@azara/db";
 import { distributors, epochs, factories, ledgers, policies, tokens } from "@azara/db/schema";
 import { AzaraError, ZERO_ADDRESS } from "@azara/protocol";
@@ -16,14 +16,22 @@ import type { PublicClient } from "viem";
 
 export type TokenContext = { db: Db; client: PublicClient; explorer: Explorer | null; log: Logger; signal: AbortSignal };
 
-/** Tokens in the current or the next policy of a distributor that Azara's publisher serves. */
+/** How long one token may keep the others waiting. The next round goes on from where it stopped. */
+const TURN_MS = 30_000;
+
+/**
+ * Tokens in the current or the next policy of a distributor that Azara's publisher serves.
+ * One that was too busy to follow is left out.
+ */
 export async function followedTokens(db: Db): Promise<Address[]> {
   const { rows } = await db.execute<{ token: Address }>(sql`
     select distinct ${policies.body} ->> 'token' as token
     from ${distributors}
     join ${factories} on ${factories.address} = ${distributors.factory} and ${factories.publisher} = ${distributors.publisher}
     join ${policies} on ${policies.hash} in (${distributors.policyHash}, ${distributors.pendingPolicy} ->> 'policyHash')
-    where ${policies.body} ->> 'mode' = 'holders-twab'
+    where ${policies.body} ->> 'mode' = 'holders-twab' and ${policies.body} ->> 'token' not in (
+      select ${tokens.address} from ${tokens} where ${tokens.status} = 'over_capacity'
+    )
     order by 1`);
   return rows.map(({ token }) => token);
 }
@@ -59,27 +67,40 @@ export async function neededFrom(db: Db, client: PublicClient, token: Address, s
 }
 
 /** Reads every followed token up to the safe block. A token that fails doesn't stop the others. */
-export async function syncTokens(context: TokenContext, safe: BlockTime): Promise<void> {
+export async function syncTokens(context: TokenContext, store: TransferStore, safe: BlockTime): Promise<void> {
   const { db, client, explorer, log, signal } = context;
-  const store = createTransferStore(db);
   await describeTokens(db, client);
   for (const token of await followedTokens(db)) {
     signal.throwIfAborted();
+    const turn = AbortSignal.timeout(TURN_MS);
     try {
       await syncTransfers(client, store, token, {
         toBlock: safe.number,
         creationBlock: () => creationBlock(client, token, explorer),
         neededFrom: () => neededFrom(db, client, token, safe),
-        signal,
+        signal: AbortSignal.any([signal, turn]),
       });
     } catch (error) {
       if (signal.aborted) throw error;
-      if (error instanceof AzaraError && error.code === "RECONCILIATION_FAILED") {
-        await db.update(tokens).set({ status: "unreliable", checkedAt: sql`now()` }).where(eq(tokens.address, token));
-      }
+      if (turn.aborted) continue;
+      await giveUpOn(db, store, token, error);
       log.warn({ err: error, token }, "could not read the transfers of a token");
     }
   }
+}
+
+/** Marks a token whose problem another attempt would not solve. */
+export async function giveUpOn(db: Db, store: TransferStore, token: Address, error: unknown): Promise<void> {
+  const status = !(error instanceof AzaraError)
+    ? null
+    : error.code === "CAPACITY_EXCEEDED"
+      ? "over_capacity"
+      : error.code === "RECONCILIATION_FAILED"
+        ? "unreliable"
+        : null;
+  if (status === null) return;
+  await db.update(tokens).set({ status, checkedAt: sql`now()` }).where(eq(tokens.address, token));
+  if (status === "over_capacity") await store.forget(token);
 }
 
 /** Stores the names of tokens that appear for the first time, as payout asset or in a policy. */

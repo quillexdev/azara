@@ -107,6 +107,7 @@ create table epochs (
   attest_tx text,
   cancel_tx text,
   cancelled_by text,
+  cancelled_at bigint,
   close_tx text,
   primary key (distributor, id)
 );
@@ -144,7 +145,7 @@ create table tokens (
   symbol text not null,
   name text not null,
   decimals integer not null,
-  status text not null default 'ok' check (status in ('ok', 'unreliable')),
+  status text not null default 'ok' check (status in ('ok', 'unreliable', 'over_capacity')),
   checked_at timestamptz not null default now()
 );
 
@@ -202,6 +203,7 @@ create index on payouts (account);
 create table epoch_jobs (
   distributor text not null,
   period_start bigint not null,
+  period_end bigint,                            -- the end that was last computed or rolled over
   state text not null check (state in ('building', 'built', 'proposed', 'held', 'rolled_over', 'done')),
   attempt integer not null default 0,
   epoch_id integer,

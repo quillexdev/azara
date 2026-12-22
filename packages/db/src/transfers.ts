@@ -1,6 +1,6 @@
 import type { Address, Transfer } from "@azara/protocol";
 import type { Balances, Checkpoint, TransferStore } from "@azara/chain/balances";
-import { and, asc, desc, eq, lt, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, lt, lte, sql } from "drizzle-orm";
 import type { Db, Tx } from "./client.ts";
 import { balanceCheckpoints, chainCursors, tokenTransfers } from "./schema.ts";
 
@@ -21,6 +21,15 @@ export function createTransferStore(db: Db): TransferStore {
   const nextBlock = async (token: Address, at: Db | Tx = db) => {
     const [row] = await at.select().from(chainCursors).where(eq(chainCursors.stream, tokenStream(token)));
     return row?.nextBlock ?? null;
+  };
+  const checkpointBlock = async (token: Address, block: bigint) => {
+    const [newest] = await db
+      .select({ block: balanceCheckpoints.blockNumber })
+      .from(balanceCheckpoints)
+      .where(and(eq(balanceCheckpoints.token, token), lte(balanceCheckpoints.blockNumber, block)))
+      .orderBy(desc(balanceCheckpoints.blockNumber))
+      .limit(1);
+    return newest?.block ?? null;
   };
 
   return {
@@ -74,20 +83,31 @@ export function createTransferStore(db: Db): TransferStore {
       }
     },
 
+    async count(token, from, to) {
+      const [row] = await db
+        .select({ count: count() })
+        .from(tokenTransfers)
+        .where(
+          and(
+            token === undefined ? undefined : eq(tokenTransfers.token, token),
+            from === undefined ? undefined : gte(tokenTransfers.blockNumber, from),
+            to === undefined ? undefined : lt(tokenTransfers.blockNumber, to),
+          ),
+        );
+      return row?.count ?? 0;
+    },
+
+    checkpointBlock,
+
     async checkpoint(token, block): Promise<Checkpoint | null> {
-      const [newest] = await db
-        .select({ block: balanceCheckpoints.blockNumber })
-        .from(balanceCheckpoints)
-        .where(and(eq(balanceCheckpoints.token, token), lte(balanceCheckpoints.blockNumber, block)))
-        .orderBy(desc(balanceCheckpoints.blockNumber))
-        .limit(1);
-      if (newest === undefined) return null;
+      const newest = await checkpointBlock(token, block);
+      if (newest === null) return null;
       const rows = await db
         .select({ account: balanceCheckpoints.account, balance: balanceCheckpoints.balance })
         .from(balanceCheckpoints)
-        .where(and(eq(balanceCheckpoints.token, token), eq(balanceCheckpoints.blockNumber, newest.block)));
+        .where(and(eq(balanceCheckpoints.token, token), eq(balanceCheckpoints.blockNumber, newest)));
       const balances: Balances = new Map(rows.map(({ account, balance }) => [account, balance]));
-      return { block: newest.block, balances };
+      return { block: newest, balances };
     },
 
     async saveCheckpoint(token, { block, balances }) {

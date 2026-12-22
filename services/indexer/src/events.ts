@@ -240,7 +240,7 @@ async function applyDistributorEvent(tx: Tx, event: ChainEvent, collected: Colle
     }
     case "EpochCancelled": {
       const { periodStart } = await changeEpoch(args.epochId, {
-        status: "cancelled", cancelTx: txHash, cancelledBy: lower(args.by),
+        status: "cancelled", cancelTx: txHash, cancelledBy: lower(args.by), cancelledAt: blockTime,
       });
       // The period opens again and gets a new epoch.
       await change({ nextPeriodStart: periodStart });

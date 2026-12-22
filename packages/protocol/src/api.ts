@@ -235,6 +235,7 @@ export const epochResponse = z.object({
     close: hash.nullable(),
   }),
   cancelledBy: z.enum(["issuer", "publisher", "attester", "anyone"]).nullable(),
+  cancelledAt: seconds.nullable(),
   /** What the attester checked. Null until it has looked, and for other operators. */
   review: z
     .object({

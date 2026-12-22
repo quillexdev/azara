@@ -18,8 +18,11 @@ export type TransferStore = {
   append(token: Address, transfers: readonly Transfer[], nextBlock: bigint): Promise<void>;
   /** Transfers in [from, to) in chain order, in batches. */
   transfers(token: Address, from: bigint, to: bigint): AsyncIterable<Transfer[]>;
+  /** How many transfers are stored, for all tokens or for one, or for one in [from, to). */
+  count(token?: Address, from?: bigint, to?: bigint): Promise<number>;
   /** The newest checkpoint at or before `block`. */
   checkpoint(token: Address, block: bigint): Promise<Checkpoint | null>;
+  checkpointBlock(token: Address, block: bigint): Promise<bigint | null>;
   saveCheckpoint(token: Address, checkpoint: Checkpoint): Promise<void>;
   /** Deletes what a checkpoint already sums up, if nobody asks about blocks before `needed`. */
   prune(token: Address, needed: bigint): Promise<void>;
