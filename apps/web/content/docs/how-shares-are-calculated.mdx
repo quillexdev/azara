@@ -1,0 +1,104 @@
+Your share depends on how many tokens you held, and for how long. Azara looks at your balance over the whole period, not at a single moment. This is called a time-weighted balance.
+
+## The formula
+
+First, every address gets a weight. It is the balance at the end of each block of the period, added up over all blocks:
+
+```text
+weight = balance in the first block + ... + balance in the last block
+```
+
+So 100 tokens held for 1,000 blocks weigh as much as 1,000 tokens held for 100 blocks. Divided by the number of blocks, the weight is your average balance.
+
+Then the pool, which is what the epoch pays out, is split in proportion to the weights:
+
+```text
+amount = pool * weight / total weight, rounded down
+```
+
+The total weight is the sum over all addresses that count. All numbers are whole numbers in the smallest unit of the asset or token, so both engines get the same result down to the last unit.
+
+## Worked example
+
+A period covers the blocks from 1000 to 1999, and the pool is 1,000,000,000 units. For an asset with 6 decimals, that is 1,000 of it. The issuer has excluded `0x9999`, which could be a liquidity pool. Addresses are shortened here: `0x1111` is the address that repeats the digit 1.
+
+| Block | What happens |
+|---|---|
+| Before 1000 | `0x1111` holds 600, `0x2222` holds 300 and `0x9999` holds 5,000 |
+| 1000 | `0x9999` sends 100 to `0x3333` |
+| 1250 | `0x1111` sends 600 to `0x2222` |
+| 1500 | 400 new tokens are created for `0x4444`, and `0x2222` burns 900 |
+| 1999 | `0x9999` sends 1 to `0x5555` |
+
+This gives the following weights and amounts:
+
+| Address | What it held | Weight | Amount |
+|---|---|---|---|
+| `0x1111` | 600 for 250 blocks | 150,000 | 199,999,733 |
+| `0x2222` | 300 for 250 blocks, then 900 for 250 blocks | 300,000 | 399,999,466 |
+| `0x3333` | 100 for 1,000 blocks | 100,000 | 133,333,155 |
+| `0x4444` | 400 for 500 blocks | 200,000 | 266,666,311 |
+| `0x5555` | 1 for 1 block | 1 | 1,333 |
+| Total | | 750,001 | 999,999,998 |
+
+For `0x1111`, the formula says `1,000,000,000 * 150,000 / 750,001`. That is 199,999,733.33, rounded down to 199,999,733.
+
+- `0x2222` has nothing left at the end of the period. It still gets the largest amount, because it held 900 tokens for a quarter of the time.
+- `0x5555` received its token in the last block, so it counts for one block only.
+- Rounding leaves 2 units over. This rest is called dust. It stays in the distributor and joins a later epoch.
+
+The same example is a test case that both engines have to solve. Its <RepoLink path="/blob/main/engine/vectors/V2.ledger">ledger</RepoLink> and its <RepoLink path="/blob/main/engine/vectors/V2.result">result</RepoLink> are files in the repository.
+
+### Run the example
+
+After you have [installed the command line tool](/docs/recompute-from-the-command-line#install-it), this command computes it on your computer:
+
+```sh
+node packages/cli/src/main.ts result --ledger engine/vectors/V2.ledger
+```
+
+It prints the hash of the input, the root, the totals, and one line for each payout with address, weight and amount:
+
+```text
+azara-result,1
+ledger,0x2ff1e0f8458b402d659729abda943f5c5bd81b22c8fcfb7cf8fefccf6ee65eb9
+root,0x85b4dce3d3a0fde2870d51abaf8d499b11338b4d58e90b6efce77d97e5a7a7e8
+weight,750001
+total,999999998
+dust,2
+count,5
+a,0x1111111111111111111111111111111111111111,150000,199999733
+a,0x2222222222222222222222222222222222222222,300000,399999466
+a,0x3333333333333333333333333333333333333333,100000,133333155
+a,0x4444444444444444444444444444444444444444,200000,266666311
+a,0x5555555555555555555555555555555555555555,1,1333
+end,5
+```
+
+## Who doesn't count
+
+- **Excluded addresses.** The issuer can exclude up to 200 addresses, such as liquidity pools or its own treasury. The list is part of the rules, and everyone can read it on the distributor's page.
+- **The distributor itself and the zero address.** They never count, whatever the rules say.
+- **Payouts below the minimum.** The rules can set a minimum payout. Smaller amounts are left out. The others don't get more because of it: what is left out stays in the distributor and joins a later epoch.
+
+## Tokens inside contracts and exchanges
+
+Azara sees addresses, not people. Tokens in a liquidity pool, a vault or an exchange account belong to the address of that contract or exchange. Unless the issuer excludes that address, the share goes there, and not to the people whose tokens it holds. A contract that has no way to pass on what it receives will simply keep it.
+
+If you want your tokens to count for you, hold them at an address of your own.
+
+## Which blocks count
+
+- The period starts with the first block at or after its start time. It ends right before the first block at or after its end time.
+- A transfer counts for the whole block it is in. Tokens that you receive in block 1250 count for you from block 1250 on.
+- If a period had too little to pay out, or nobody to pay, it joins the next one. That epoch then covers all blocks of both periods.
+
+## How large the pool is
+
+The pool is what the distributor has available when the publisher makes the ledger, up to the [limit for one epoch](/docs/roles-and-limits#limits-of-one-epoch). Available means that the funds are there and no earlier epoch has reserved them.
+
+The publisher makes the ledger soon after the period ends, usually within half an hour. Funds that arrive in between are included on purpose, so that they don't wait for another whole period.
+
+## Fixed lists
+
+A distributor can also pay a fixed list of up to 500 addresses. Then no token is involved. Each address has a share, which is a whole number, and this number is its weight. The rest of the formula is the same: with shares of 250 and 750, the first address gets a quarter of the pool.

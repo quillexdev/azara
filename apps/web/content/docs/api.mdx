@@ -1,0 +1,98 @@
+Everything that this website shows about distributors and payouts comes from a public API. You can use it too, without a key or an account. The base URL is <ApiUrl/>, and every path starts with `/v1`.
+
+<CodeBlock language="sh" title="A first request">{`curl {{API_URL}}/v1/status`}</CodeBlock>
+
+The API makes the chain easier to read. It decides nothing. The contract checks every claim by itself, and you can [compare a payout with the chain](/docs/recompute-from-the-command-line) at any time.
+
+## Conventions
+
+- Answers are JSON. Only ledgers and their results are plain text.
+- Token amounts, weights and block numbers are strings of decimal digits. They can be too large for a JavaScript number, so read them with `BigInt`. Amounts are in the smallest unit of the asset.
+- Times are numbers, in seconds since 1970. Addresses are in lowercase letters.
+- `asOfBlock` and `asOfTime` name the block that an answer describes.
+- A list has 25 items, or up to 100 with `?limit=100`. If `nextCursor` isn't `null`, repeat the request with `?cursor=` and that value to get the next ones.
+- Any website can call the `GET` paths. The `POST` paths are for this website.
+- One IP address can make 120 `GET` and 10 `POST` requests per minute. Above that, the answer has the status 429, and its header `Retry-After` says how many seconds to wait.
+
+## Endpoints
+
+<Endpoints/>
+
+The full description of every parameter and every answer is an OpenAPI document at `/v1/openapi.json`.
+
+## Examples
+
+### What an address can claim
+
+<CodeBlock language="sh" title="Payouts of an address">{`curl "{{API_URL}}/v1/accounts/0xADDRESS/payouts?status=claimable"`}</CodeBlock>
+
+Each item names the distributor, the epoch and the amount, and includes the proof. Other values for the status are `upcoming`, `claimed` and `expired`. Without a status you get all payouts of the address.
+
+### The state of an epoch
+
+<CodeBlock language="sh" title="One epoch">{`curl {{API_URL}}/v1/distributors/0xDISTRIBUTOR/epochs/1`}</CodeBlock>
+
+The answer has the root, the hash of the ledger, the transactions and the result of the attester's checks. Its status is `proposed`, `review`, `open`, `ended`, `cancelled`, `closed` or `stale`. This website calls the last one an expired proposal.
+
+### One payout with its proof
+
+<CodeBlock language="sh" title="Amount and proof">{`curl {{API_URL}}/v1/distributors/0xDISTRIBUTOR/epochs/1/proof/0xADDRESS`}</CodeBlock>
+
+With the numbers of the [worked example](/docs/how-shares-are-calculated#worked-example), the answer looks like this:
+
+```json
+{
+  "account": "0x1111111111111111111111111111111111111111",
+  "amount": "199999733",
+  "proof": [
+    "0x349e4d1ed5956fd8a01a1613543486946a990dc91a5e0ac7c9cf613e357a689c",
+    "0xf6ab6a8379f42fc6e78d933c6158cf4806dd5fd72b85d3db27a491e72c537715",
+    "0xe829952e24a492e52e627dd36832cc40fe42fa8d33e1ea581de1d80f17406eb7"
+  ]
+}
+```
+
+### The ledger of an epoch
+
+<CodeBlock language="sh" title="Ledger and result">{`curl --compressed --output epoch.ledger {{API_URL}}/v1/ledgers/0xLEDGER_HASH
+curl {{API_URL}}/v1/ledgers/0xLEDGER_HASH/result`}</CodeBlock>
+
+A ledger never changes, because its address is its hash. You can keep it as long as you like.
+
+## Claim from your own app
+
+1. Get the payouts of the address with `status=claimable`.
+2. For each item, call `claim(epochId, account, amount, proof)` on its distributor. Any wallet can send this transaction. The funds go to `account`.
+3. To claim several at once, put the calls into one `aggregate3` call of Multicall3, <MulticallAddress/>. Set `allowFailure` for each of them. Otherwise a single payout that somebody has claimed in the meantime stops all the others.
+
+This website puts at most 40 claims into one transaction.
+
+## Errors
+
+Every error has the same form:
+
+```json
+{
+  "error": {
+    "code": "EPOCH_NOT_FOUND",
+    "message": "This epoch doesn't exist.",
+    "requestId": "..."
+  }
+}
+```
+
+Decide by the `code`, because the `message` is written for people and can change. If you report a problem, include the `requestId`.
+
+| Code | Meaning |
+|---|---|
+| `BAD_REQUEST` | A parameter is missing or has the wrong form |
+| `NOT_FOUND` | There is nothing at this path |
+| `DISTRIBUTOR_NOT_FOUND` | Azara's factory didn't create a distributor at this address |
+| `EPOCH_NOT_FOUND` | The distributor has no epoch with this number |
+| `PAYOUT_NOT_FOUND` | The address has no payout in this epoch |
+| `LEDGER_NOT_FOUND` | Azara has no ledger with this hash |
+| `RATE_LIMITED` | Too many requests. Wait as long as `Retry-After` says |
+| `UPSTREAM_UNAVAILABLE` | The network's RPC endpoint doesn't answer. Try again |
+| `INTERNAL` | Something went wrong on Azara's side |
+
+The other codes belong to the `POST` paths: `POLICY_INVALID`, `TOKEN_NOT_ELIGIBLE`, `SIGNATURE_INVALID`, `SIGNATURE_EXPIRED`, `NOT_OWNER` and `RETRY_NOT_ALLOWED`.

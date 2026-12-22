@@ -25,7 +25,7 @@ They render plain inline text, or a link where the table says so.
 | `<ChainName/>` | The name of the network |
 | `<ChainId/>` | Its chain ID, digits only |
 | `<RpcUrl/>` | The public RPC endpoint |
-| `<ExplorerUrl/>` | The block explorer, as a link |
+| `<ExplorerUrl/>` | The block explorer, as a link. On a network without one, "not available" |
 | `<ApiUrl/>` | The base URL of the API, without `/v1` and without a slash at the end |
 | `<SiteUrl/>` | The base URL of this website, without a slash at the end |
 | `<RepoUrl/>` | The repository, as a link |
@@ -36,7 +36,7 @@ They render plain inline text, or a link where the table says so.
 | `<StaleAfter/>` | How long a proposal can wait for its attestation, in words |
 | `<ReviewRange/>` | The shortest and the longest review period, in words, such as "2 hours to 5 days" |
 | `<ClaimWindowRange/>` | The shortest and the longest claim window, in the same form |
-| `<EngineStatement/>` | One or two full sentences about the second engine that runs, from `docs/05` section 3 |
+| `<EngineStatement/>` | One or two full sentences about the second engine that runs, from `docs/05` section 3. More text follows in the same paragraph |
 
 ## Addresses
 
@@ -55,7 +55,7 @@ An address in full, with a copy button and a link to the block explorer. Both al
 | `<EngineProperties/>` | Table: property of the second engine, proved or tested |
 | `<Contracts/>` | Table: contract, address, verified source. While there are none, one sentence that says so |
 | `<Endpoints/>` | Table of all API endpoints |
-| `<CodeBlock language="..." title="...">...</CodeBlock>` | Code that contains values of the network. Its only child is a template literal |
+| `<CodeBlock language="..." title="...">...</CodeBlock>` | Code that contains values of the network. Its only child is a template literal, and it always has a title |
 
 `CodeBlock` replaces these placeholders in its text. Code without them uses a normal fenced block.
 
@@ -64,6 +64,6 @@ An address in full, with a copy button and a link to the block explorer. Both al
 | `{{CHAIN_ID}}` | Same as `<ChainId/>` |
 | `{{RPC_URL}}` | Same as `<RpcUrl/>` |
 | `{{API_URL}}` | Same as `<ApiUrl/>` |
-| `{{EXPLORER_URL}}` | The base URL of the block explorer, without a slash at the end |
+| `{{EXPLORER_URL}}` | The base URL of the block explorer, without a slash at the end. While there is none, `EXPLORER_URL` |
 | `{{FACTORY}}` | The address of the factory. While there is none, `FACTORY_ADDRESS` |
 | `{{REPO_URL}}` | The base URL of the repository, without a slash at the end |

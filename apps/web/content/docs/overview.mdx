@@ -1,0 +1,59 @@
+Azara splits a project's revenue among the holders of a token, or among a fixed list of addresses, on <ChainName/>. The project sends the revenue to a contract that pays out only by published rules. When a period ends, two separate engines compute who gets what. Recipients can claim only after both have reached the same result.
+
+Every payout round also publishes the exact file it was computed from. Anyone can download that file and repeat the calculation, in a browser or on the command line.
+
+## How a payout happens
+
+1. **Revenue arrives.** Send <Assets/> to the distributor's address. Any wallet or contract can fund it.
+2. **The period closes.** Each holder's share is based on their average balance across the whole period, so buying just before the count doesn't help.
+3. **Two engines compute it.** The publisher proposes a result. The attester rebuilds the inputs from its own data source and must reach the same one.
+4. **The issuer reviews.** The project has a fixed time to stop a wrong payout. It can't change who gets paid in that epoch.
+5. **Recipients claim.** Claim every payout in one transaction, or let someone else pay the gas for you.
+
+## The words used here
+
+| Word | Meaning |
+|---|---|
+| Issuer | The project that owns a distributor |
+| Distributor | The contract that holds one project's payout funds and pays the claims |
+| Payout asset | What recipients receive: <Assets/>. Every distributor has exactly one |
+| Policy | The rules of a distributor: who gets paid, who is excluded and how long a period is |
+| Epoch | One payout round, for one stretch of time |
+| Pool | The funds that one epoch splits |
+| Publisher | The service that computes an epoch and proposes the result |
+| Attester | The service that computes it again, then confirms or cancels it |
+| Ledger | The file with every input of one epoch |
+| Hash | A fingerprint of some data. If one character changes, the hash changes too |
+| Root | One hash that stands for the whole list of payouts of an epoch |
+| Proof | The few hashes that show that one payout belongs to a root |
+| Splitter | An optional contract that sends a fixed percentage of what it receives to a distributor |
+
+## What the issuer can and can't do
+
+| Can | Can't |
+|---|---|
+| Stop an epoch during its review period | Withdraw the payout asset |
+| Schedule new rules, visible to everyone for <RoleDelay/> first | Change rules without that delay |
+| Schedule new operators, with the same delay | Pause or block claims that are open |
+
+If an issuer replaces both operators, they control future payouts after the delay. Pending changes appear at the top of the distributor's page.
+
+## What Azara doesn't do
+
+- **It doesn't vouch for projects.** Anyone can create a distributor and give it any name. Compare the address with one that the project itself has published.
+- **It doesn't know where revenue comes from**, and it can't tell you whether more will arrive.
+- **It doesn't send payouts by itself.** You claim them, or somebody claims them for you, before the claim window ends.
+- **It doesn't take a fee.** You only pay the network for gas.
+- **It can't undo a transaction.** After a claim is paid, nobody can take it back.
+
+[Security](/security) lists what can go wrong and what you have to rely on.
+
+## Where to go next
+
+| You want to | Start here |
+|---|---|
+| Claim a payout | [Claim](/claim), or [Claim without this website](/docs/claim-without-this-website) |
+| Check a payout | [Verify](/verify), or [Recompute from the command line](/docs/recompute-from-the-command-line) |
+| Pay out revenue | [Create](/create), then [Fund from a contract or launchpad](/docs/fund-from-a-contract-or-launchpad) |
+| Know the rules | [How shares are calculated](/docs/how-shares-are-calculated), [Lifecycle of an epoch](/docs/lifecycle-of-an-epoch), and [Roles and limits](/docs/roles-and-limits) |
+| Build with Azara | [API](/docs/api), and [Contracts and addresses](/docs/contracts-and-addresses) |

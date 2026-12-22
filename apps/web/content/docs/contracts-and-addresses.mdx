@@ -1,0 +1,80 @@
+Azara consists of three contracts. None of them can be upgraded, paused or switched off.
+
+<Contracts/>
+
+## What each contract does
+
+- **Factory.** Creates distributors and splitters and remembers which ones it created. It has no owner and holds no funds. Its operators and its limits can't be changed.
+- **Distributor.** Every project has its own. It holds the payout funds, stores the root of every epoch and pays the claims.
+- **Splitter.** Optional. It sends a fixed percentage of what it receives to one distributor and credits the rest to a beneficiary.
+
+The explorer shows the source code that belongs to each address. The same code is in the <RepoLink path="/tree/main/contracts/src">repository</RepoLink>.
+
+## Check that a distributor is genuine
+
+Anyone can deploy a contract that looks like a distributor. Ask the factory, <FactoryAddress/>, whether it created it:
+
+<CodeBlock language="sh" title="Ask the factory">{`cast call {{FACTORY}} "isDistributor(address)(bool)" 0xDISTRIBUTOR --rpc-url {{RPC_URL}}`}</CodeBlock>
+
+`true` means that the contract has the code and the limits described here. For a splitter, use `isSplitter`. `cast` is part of [Foundry](https://getfoundry.sh). In the block explorer you find the same functions on the page of the factory.
+
+This tells you nothing about the project that owns the distributor. Its name is chosen by the issuer and isn't checked.
+
+## Read a distributor
+
+| Function | Returns |
+|---|---|
+| `asset()` | The payout asset. The zero address means ETH |
+| `owner()` | The issuer |
+| `publisher()`, `attester()` | The operators |
+| `policyHash()` | The hash of the rules |
+| `pendingPolicy()`, `pendingRoles()` | Scheduled changes, with the time from which they count. A time of 0 means that nothing is scheduled |
+| `available()` | Funds that no epoch has reserved |
+| `reserved()` | Funds that epochs still owe |
+| `epochCount()` | The number of the latest epoch |
+| `epoch(id)` | The root, the hash of the ledger, the total, what is claimed, and all times |
+| `statusOf(id)` | The status: 1 Proposed, 2 Expired proposal, 3 In review, 4 Open, 5 Ended, 6 Cancelled, 7 Closed |
+| `hasClaimed(id, account)` | Whether this payout has been claimed |
+
+For example, this shows which epoch is the latest:
+
+<CodeBlock language="sh" title="Read a value">{`cast call 0xDISTRIBUTOR "epochCount()(uint256)" --rpc-url {{RPC_URL}}`}</CodeBlock>
+
+## Events of a distributor
+
+| Event | Meaning |
+|---|---|
+| `Funded` | ETH arrived. A token doesn't cause this event, only its own `Transfer` event |
+| `EpochProposed`, `EpochContext` | The publisher proposed an epoch. The second event has the period, the blocks and the address of the ledger |
+| `EpochAttested` | The attester confirmed it. The event says when claims open and when they end |
+| `EpochCancelled` | Somebody stopped it. The event says who |
+| `Claimed` | A payout was paid |
+| `EpochClosed` | The claim window is over. The event says how much nobody claimed |
+| `PolicyScheduled`, `PolicyApplied`, `PolicyScheduleCancelled` | New rules were announced, came into force, or were taken back |
+| `RolesScheduled`, `RolesApplied`, `RolesScheduleCancelled` | The same for new operators |
+
+All functions, events and errors are in one file of the repository, <RepoLink path="/blob/main/packages/protocol/src/abi.ts">abi.ts</RepoLink>.
+
+## Create a distributor from your own code
+
+The factory works for everyone, so you can also call `createDistributor` yourself. The contract accepts more than Azara's operators can serve, so take care of two things:
+
+- **Use a payout asset that Azara supports:** <Assets/>. The factory accepts any token. For other tokens Azara's operators do nothing, and the funds wait until you schedule operators of your own.
+- **Publish the rules.** The contract only stores a hash of them. Until Azara has the matching file, the first epoch stays on hold. The [create page](/create) publishes the file before you sign anything.
+
+## The network
+
+These are the values that a wallet or a program needs to connect:
+
+| Setting | Value |
+|---|---|
+| Network | <ChainName/> |
+| Chain ID | <ChainId/> |
+| Currency | ETH |
+| RPC endpoint | <RpcUrl/> |
+| Block explorer | <ExplorerUrl/> |
+
+## Other addresses
+
+- Multicall3, <MulticallAddress/>, combines several claims in one transaction. It isn't part of Azara.
+- The payout assets and their addresses are in the answer of `GET /v1/config`, see [API](/docs/api).

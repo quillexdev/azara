@@ -1,0 +1,91 @@
+## Payouts
+
+### Why is my share different from my current balance?
+
+Your share depends on your average balance over the whole period, not on what you hold now. If you bought in the middle of the period, you get about half of what you would have received for holding the same amount the whole time. Tokens that you received after the period ended count for the next one. [How shares are calculated](/docs/how-shares-are-calculated) has the formula and an example.
+
+### Why do I have no payout?
+
+These are the usual reasons:
+
+- You didn't hold the token during the period, only before or after it.
+- Your tokens were in a liquidity pool, a vault or an exchange account. Then the share went to that address.
+- The issuer has excluded your address. The list is on the distributor's page.
+- Your amount was below the minimum that the issuer set, or it rounded down to zero.
+- The epoch is still in review, so claims haven't opened yet.
+
+The epoch's page lists every payout. If your address isn't there although it should be, [check the ledger](/docs/recompute-from-the-command-line#what-a-match-tells-you-and-what-it-doesnt) and <RepoLink path="/issues">report it</RepoLink>.
+
+### Would I get more if I split my tokens over several addresses?
+
+No. The weights of the addresses add up to the same number. Rounding and the minimum payout can only make the sum smaller.
+
+### Does it help to buy right before the period ends?
+
+Hardly. A balance counts for as many blocks as you hold it. Held for the last hour of a month only, it counts about 1/720 of what it would for the whole month.
+
+### What is dust?
+
+Every amount is rounded down to a whole unit of the payout asset. The few units that are left over are called dust. They stay in the distributor and join a later epoch.
+
+### Who can see my payout?
+
+Everyone. The ledger, the list of payouts and every claim are public, like all transactions on the network. They show addresses, not names.
+
+## Claims
+
+### How long can I claim?
+
+Until the claim window of the epoch ends. The issuer chose its length when it created the distributor, and the [Claim](/claim) page shows the date for every payout. After that, the claim no longer works, and the amount goes into a later epoch. Nobody can pay it to you afterwards.
+
+You don't have to claim every epoch by itself. You can collect several and claim them together.
+
+### Do I need ETH to claim?
+
+A transaction costs gas, which is paid in ETH. If you have none, somebody else can send the claim for you.
+
+### Can somebody else claim for me?
+
+Yes, and that can't hurt you. The funds always go to the address that is in the ledger, no matter who sends the transaction. Only your own address can direct a payout somewhere else.
+
+### My claim failed. Is my payout lost?
+
+No. A transaction that fails changes nothing apart from the gas it used, and you can claim again until the window ends. [Claim without this website](/docs/claim-without-this-website#if-a-claim-fails) explains the errors.
+
+## Projects
+
+### Does Azara check the projects?
+
+No. Anyone can create a distributor, and its name is whatever the issuer typed. Check that the project itself has published the distributor's address, on its own website for example.
+
+### Can a project take its funds back?
+
+Not directly. No function lets the issuer withdraw the payout asset. But the issuer can replace both operators, and this takes effect after <RoleDelay/>. If it controls the new ones, it decides who gets the funds that no epoch has reserved. The distributor's page announces such a change for the whole time.
+
+### Can a project change the rules?
+
+Yes, for later periods. New rules are visible for <RoleDelay/> before they count, and they never change a period that has already started.
+
+### Can a project stop my payout?
+
+It can cancel an epoch until claims open. The funds then return to the pool, and the project can ask for a new proposal. It can't change who gets how much, and it can't stop an epoch once claims are open.
+
+## Azara
+
+### Who runs the publisher and the attester?
+
+Azara runs both for every distributor that is created on this website. They are separate services. Each has its own key and its own engine, and reads the chain for itself. So one stolen key, or a mistake in one of the engines, isn't enough for a wrong payout. But the same people run both. [Security](/security) says what this means.
+
+### What happens if Azara stops operating?
+
+Funds stay in each distributor. The issuer can schedule new operators, which take over after the delay. Open epochs can still be claimed [without this website](/docs/claim-without-this-website).
+
+We would announce it at least 60 days in advance. We would also publish an archive of all ledgers and the command line tool on <RepoLink path="/releases">GitHub</RepoLink>, and keep the guides online for as long as possible.
+
+### What does Azara cost?
+
+Azara doesn't take a fee. You pay the network for the gas of your own transactions, and Azara pays for those of the publisher and the attester.
+
+### Is Azara part of Robinhood?
+
+No. Azara is an independent project. It is not affiliated with Robinhood.

@@ -1,0 +1,73 @@
+An epoch is one payout round. It covers one stretch of time, splits one pool, and pays one list of recipients. A distributor prepares one epoch at a time. Older epochs can stay open for claims while the next one is prepared.
+
+## Statuses
+
+| Status | What it means | What comes next |
+|---|---|---|
+| Proposed | The publisher has stored the root, the hash of the ledger and the total. The attester hasn't confirmed it yet | In review, Cancelled or Expired proposal |
+| In review | The attester reached the same result. The issuer can still stop the epoch | Open or Cancelled |
+| Open | Recipients can claim. Nobody can stop the epoch anymore | Ended |
+| Ended | The claim window is over, so claims no longer work | Closed |
+| Closed | What nobody claimed has been released for a later epoch | |
+| Cancelled | The epoch was stopped before claims opened, and its funds were released | |
+| Expired proposal | The attester didn't confirm it within <StaleAfter/> | Cancelled |
+
+An epoch keeps its number, also when it is cancelled. If the same period is proposed again, it gets the next number.
+
+## A normal epoch
+
+1. **The period ends.** Azara waits until its last block is safe. That means the network has posted the block to Ethereum and can't reorder it anymore. This usually takes less than half an hour.
+2. **The publisher proposes.** It writes the ledger, computes every payout, and stores the root, the hash of the ledger and the total in the distributor. From now on, this total is reserved for the epoch.
+3. **The attester checks.** It builds the same ledger again from its own data source and computes it with its own engine. If everything matches, it confirms the epoch.
+4. **The issuer reviews.** The review period starts when the attester confirms. The issuer chose its length when creating the distributor, from <ReviewRange/>.
+5. **Claims open.** This happens by itself when the review period is over.
+6. **Claims end.** The issuer chose the length of the claim window in the same way, from <ClaimWindowRange/>. After it, anyone can close the epoch, and Azara does it if nobody else has. What nobody claimed stays in the distributor and joins a later epoch.
+
+## What the attester checks
+
+The attester confirms an epoch only if all of this is true:
+
+- The distributor comes from Azara's factory and names this attester.
+- The ledger has the hash that is stored on chain. It names the right network, distributor, epoch, rules and period.
+- The rules are the ones that apply to this period.
+- The first and the last block are right, and the last one is safe.
+- Every opening balance, every transfer and every excluded address is the same as in the attester's own ledger.
+- The pool isn't larger than the limit or than what the distributor holds. It also isn't more than 0.5% below what was there, apart from funds that arrived in the last ten minutes before the proposal.
+- The attester's engine reaches the same root, the same total and the same number of recipients.
+- For token holders, the balances match the token contract. Together they are equal to the total supply. Those of the 200 largest holders and of up to 100 others are compared one by one. The hash of the ledger decides which others.
+
+If the ledger or the rules are wrong, the attester cancels the epoch at once. If another check fails, it waits two minutes, reads the transfers of the token again and checks a second time. If something still doesn't match, it cancels the epoch. While it can't read the chain or the ledger, it decides nothing and keeps trying until the proposal expires.
+
+## When an epoch is stopped
+
+- **The issuer cancels it.** The funds return to the pool. Azara doesn't propose this period again until the issuer asks for it on the [Manage](/manage) page.
+- **The attester cancels it.** The publisher deletes its copy of the transfers, reads them again and proposes a second time. If the attester refuses that too, the period stays on hold until Azara has found the reason.
+- **The proposal expires.** After <StaleAfter/> without an answer from the attester, anyone can cancel it. Azara does so by itself and proposes the period again.
+
+## Periods on hold
+
+Sometimes a period can't be paid out yet. The distributor's page then shows one of these reasons. The funds stay in the distributor in the meantime.
+
+| Reason | What helps |
+|---|---|
+| The rules for this period haven't been published. The issuer needs to upload the policy file. | The issuer uploads the file. Azara goes on by itself |
+| The rules for this period name a different asset or network than this distributor, so it can't be computed. The issuer can schedule other operators to settle it. | Other operators, see below |
+| Balances computed from transfers don't match the token contract. The payout is on hold. | Azara keeps trying, because its data source may have been incomplete. If the token really changes balances without a transfer, only other operators can help |
+| The two engines didn't agree, so nothing was paid. The pool is still in the distributor. | Azara has to find the reason and then propose the period again |
+| The issuer stopped this epoch. | The issuer asks for a new proposal on the [Manage](/manage) page |
+| This period has more transfers than one epoch can hold. | Other operators, see below |
+
+New rules don't solve a period that is on hold. They only apply to a period that starts after the delay, and the next period can't start before this one is settled. The issuer can [schedule other operators](/docs/roles-and-limits#new-operators) instead. They take over after the delay and decide how the period is paid out.
+
+## Periods without an epoch
+
+Two things make a period join the next one instead of getting an epoch of its own:
+
+- The pool is smaller than the minimum that the issuer set.
+- Nobody would get a payout, for example because all amounts are below the minimum payout.
+
+Nothing is lost. The next epoch covers both periods and splits everything that has arrived until then.
+
+## Late epochs
+
+An epoch can be late when the network, a data provider or Azara's own services have trouble. The [status page](/status) shows how they are doing. The funds stay where they are, and the period keeps its start. If more periods have ended by the time the epoch is made, it covers all of them.

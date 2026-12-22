@@ -1,0 +1,86 @@
+Three roles run a distributor: the issuer owns it, the publisher proposes payouts, and the attester confirms them. The contract decides what each of them can do. Nobody, not even Azara, has a key that can do more.
+
+## Issuer
+
+The issuer is the address that owns the distributor. It can:
+
+- cancel an epoch until claims open
+- schedule new rules
+- schedule a new publisher and a new attester
+- return tokens other than the payout asset that somebody sent to the distributor by mistake
+- hand the distributor over to a new owner, who has to accept it
+
+It can't withdraw the payout asset, pause claims, or give up the ownership without a successor. A distributor without an owner could never replace its operators.
+
+Whoever holds the issuer's key can do all of this, so a wallet that needs several signatures is a good choice for it.
+
+## Publisher and attester
+
+These two are called the operators. The publisher proposes an epoch, and the attester confirms it. Both can also cancel an epoch until claims open.
+
+They must be two different addresses. The key that proposed an epoch can never confirm the same epoch, even if the roles are changed in between. For new distributors, Azara runs both operators. They are separate services, each with its own key, its own copy of the chain's data and its own engine. The [status page](/status) shows whether they read the chain through different providers.
+
+## Anyone
+
+Everyone can do the following, without a permission:
+
+- send funds to a distributor
+- claim a payout for the address it belongs to, and pay the gas
+- cancel a proposal that has expired
+- close an epoch when its claim window is over
+- put new operators into effect once their delay has passed
+
+A payout can only go to another address if the recipient itself asks for it.
+
+## Changes take time
+
+Changes that affect future payouts wait <RoleDelay/> before they count. During this time they are shown at the top of the distributor's page, so everyone can see what will change. The issuer can take a change back until it takes effect. Scheduling another one replaces the first and starts the delay again.
+
+### New rules
+
+Rules say who gets paid, who is excluded, how long a period is, and which minimums apply. New ones apply to the first period that starts after the delay. They never change an epoch that exists or a period that has already started.
+
+### New operators
+
+The issuer always replaces both operators together. After the delay, anyone can put the change into effect with one transaction. Until somebody does, the old operators stay.
+
+Azara's services stop serving the distributor after that. The issuer then has to run the software from the repository, or find somebody who does. Epochs that are already open aren't affected.
+
+An issuer that controls both new operators decides alone who gets the funds that no epoch has reserved yet. If you rely on a distributor, this is the change to watch for.
+
+## What never changes
+
+These are fixed when the distributor is created: the payout asset, the review period, the claim window, and the delay for changes. The code of the contract can't be replaced either. If one of them has to change, the project needs a new distributor.
+
+## Limits
+
+| Limit | Value |
+|---|---|
+| Payout asset | <Assets/> |
+| Length of a period | <Periods/> |
+| Review period | <ReviewRange/> |
+| Claim window | <ClaimWindowRange/> |
+| Delay for new rules and new operators | <RoleDelay/> |
+| Time for the attester to answer | <StaleAfter/> |
+| Start of the first period | At most 31 days before or after the creation |
+| Fixed list | 500 addresses |
+| Excluded addresses | 200 |
+
+On the create page, the review period also has to be shorter than the period.
+
+### Limits of one epoch
+
+One epoch can hold at most 500,000 transfers and 100,000 recipients, and it pays out at most this much:
+
+<PoolLimits/>
+
+Anything above that rolls into the next one. Azara's operators enforce these limits, not the contract. So they don't apply to a distributor with other operators.
+
+### Tokens that can decide the shares
+
+Azara reads the transfers of a token and adds them up. This works for ERC-20 tokens whose balances change only through transfers. It doesn't work for:
+
+- tokens that change balances without a transfer, for example because every balance grows by itself over time
+- tokens with more transfers than one epoch can hold
+
+The create page checks both. A token can still change its behavior later. Then the balances stop matching, and the payout goes on hold.

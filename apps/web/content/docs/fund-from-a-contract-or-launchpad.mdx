@@ -1,0 +1,59 @@
+A distributor takes funds like any other address. There is no deposit function, no registration and no minimum. The page of a distributor shows its address and its payout asset, which is <Assets/>.
+
+**Funds in the payout asset can't be taken back.** They leave the distributor only through claims. Try a small amount first.
+
+## From a wallet
+
+Send the payout asset to the distributor's address with an ordinary transfer. Make sure that it is the right asset on the right network:
+
+- **ETH sent to a distributor that pays out a token** is refused, and the transaction fails.
+- **A token other than the payout asset** arrives, but it is never paid out. Only the issuer can return it, with **Return other tokens** on the [Manage](/manage) page. This includes WETH sent to a distributor that pays out ETH.
+
+## From a contract
+
+For ETH, send the amount without any data:
+
+```solidity
+(bool sent,) = distributor.call{value: amount}("");
+require(sent, "transfer failed");
+```
+
+A distributor also accepts ETH from contracts that use the older `transfer` or `send`, which leave the receiver very little gas.
+
+For a token such as WETH or USDG, use its normal transfer, here with OpenZeppelin's `SafeERC20`:
+
+```solidity
+IERC20(asset).safeTransfer(distributor, amount);
+```
+
+There is nothing to approve and nothing to call on the distributor. To check your work, read `available()` before and after. It returns what the distributor holds and hasn't reserved for an epoch:
+
+<CodeBlock language="sh">{`cast call 0xDISTRIBUTOR "available()(uint256)" --rpc-url {{RPC_URL}}`}</CodeBlock>
+
+`cast` is part of [Foundry](https://getfoundry.sh), a toolkit for contracts.
+
+## From a launchpad
+
+Many platforms let you name an address that receives fees. Whether a distributor works there depends on how the platform pays. Find out three things before you use it, because on some platforms you can't change the address later:
+
+1. **Who starts the transfer?** The platform has to send the funds by itself, or let anyone trigger the payment.
+2. **In which asset does it pay?** It has to be the payout asset of your distributor. ETH and WETH are two different assets.
+3. **Does it accept a contract as recipient?** A distributor is a contract, not a wallet.
+
+A distributor can only receive. If a source needs its recipient to call a claim function, use a wallet you control and forward the funds.
+
+## Share only a part
+
+A splitter is a small contract that sends a fixed percentage of what it receives to one distributor. The rest belongs to one other address, the beneficiary. You can create a splitter together with the distributor. Then you give out the splitter's address instead of the distributor's.
+
+- The percentage can never change.
+- Only the payout asset is shared. Other tokens belong to the beneficiary.
+- Anyone can call `release()`. It sends the distributor's share on and notes down the rest for the beneficiary.
+- Anyone can call `withdraw()`. It sends that rest to the beneficiary.
+- The beneficiary can hand its role over to another address, which has to accept it.
+
+Azara calls `release()` about once an hour, if the amount is worth at least ten times the gas. It doesn't do this for distributors with other operators.
+
+## Which epoch gets the funds
+
+Funds belong to the next epoch that Azara prepares. It counts what the distributor has available soon after the period ends, usually within half an hour. What arrives later waits for the epoch after that. If more is available than [one epoch pays out](/docs/roles-and-limits#limits-of-one-epoch), the rest waits too.

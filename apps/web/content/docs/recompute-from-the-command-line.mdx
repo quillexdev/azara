@@ -1,0 +1,92 @@
+There are two ways to repeat the calculation of an epoch. [Verify](/verify) does it in your browser. The command line tool does it on your computer, also for ledgers above 40 MB, which are too large for a browser. Both run the same code.
+
+The tool reads the root and the hash of the ledger from the chain. It asks an RPC endpoint that you choose, which is a server that answers questions about the chain. From Azara it only downloads the ledger. If that file were wrong, its hash wouldn't match the one on chain.
+
+## Install it
+
+You need Git and Node.js 22.18 or newer.
+
+<CodeBlock language="sh" title="Install">{`git clone {{REPO_URL}}
+cd azara
+npx --yes pnpm@12.30.1 install --filter "@azara/cli..."`}</CodeBlock>
+
+Run every command below in this folder.
+
+## Check an epoch
+
+Put in the address of the distributor and the number of the epoch. Both are on the epoch's page.
+
+<CodeBlock language="sh" title="Compare an epoch with the chain">{`node packages/cli/src/main.ts verify --distributor 0xDISTRIBUTOR --epoch 1 --rpc {{RPC_URL}}`}</CodeBlock>
+
+If everything matches, the output looks like this. The long values are shortened here:
+
+<CodeBlock language="text" title="Output">{`ok       Ledger hash   chain 0x2cf6...3fb2
+ok       Root          chain 0xbf54...10fe
+ok       Total         chain 699999999999999998
+ok       Chain         chain {{CHAIN_ID}}
+ok       Distributor   chain 0xac56...29b7
+ok       Epoch         chain 1
+ok       Policy hash   chain 0xabab...abab
+ok       Period start  chain 1767225601
+ok       Period end    chain 1767225661
+Match. 3 payouts recomputed.`}</CodeBlock>
+
+Each line compares one value in the contract with the one computed from the ledger. If they differ, the line starts with `DIFFERS` and shows both, and the last line says `No match.` Then don't rely on this epoch, and <RepoLink path="/issues">report it</RepoLink>.
+
+In a script, use the exit code: 0 is a match, 1 is no match, and 2 means that the check couldn't be made.
+
+## See every payout
+
+First download the ledger. Its hash is on the epoch's page.
+
+<CodeBlock language="sh" title="Download a ledger">{`curl --fail --compressed --output epoch.ledger {{API_URL}}/v1/ledgers/0xLEDGER_HASH`}</CodeBlock>
+
+This command prints all payouts, one line each, with address, weight and amount:
+
+```sh
+node packages/cli/src/main.ts result --ledger epoch.ledger
+```
+
+And this one prints a single payout with its proof, which is what you need to [claim without this website](/docs/claim-without-this-website):
+
+```sh
+node packages/cli/src/main.ts proof --ledger epoch.ledger --account 0xYOUR_ADDRESS
+```
+
+You can also check a ledger that you got from somebody else. Add `--ledger epoch.ledger` to the `verify` command above, and the tool uses your file instead of downloading one.
+
+## Use the second engine
+
+The browser and the command line tool run the publisher's engine. The repository also contains a second engine, written separately in Rust. With [Rust](https://rustup.rs) installed, you can run both on the same ledger and compare. In a Unix shell or Git Bash:
+
+```sh
+node packages/cli/src/main.ts result --ledger epoch.ledger > first.result
+cd engine/rust
+cargo run --release --locked < ../../epoch.ledger > ../../second.result
+cd ../..
+git diff --no-index first.result second.result
+```
+
+If the last command prints nothing, the two results are the same.
+
+## What a match tells you, and what it doesn't
+
+A match shows two things. The ledger is the file whose hash is stored on chain, and the root follows from it by the [published formula](/docs/how-shares-are-calculated).
+
+It doesn't show that the ledger itself is complete. The attester checks that before it confirms an epoch, by building its own ledger from its own data source. You can check the part that concerns you. This prints the lines about your address:
+
+```sh
+grep -i 0xYOUR_ADDRESS epoch.ledger
+```
+
+A line that starts with `o` is your balance before the first block. A line that starts with `t` is a transfer, with its block, sender, receiver and amount. Compare these lines with your transfers in the block explorer. All amounts are in the smallest unit of the token. The line that starts with `window` names the first block, and the block right after the last one.
+
+## Messages
+
+| Message | What to do |
+|---|---|
+| `epoch 7 does not exist on 0x...` | Check the number and the address |
+| `The contract function "epoch" returned no data` | There is no distributor at this address on this network |
+| `the RPC did not return the event that names the ledger, so pass --ledger` | Your RPC endpoint doesn't answer for older blocks. Download the ledger and add `--ledger epoch.ledger` |
+| `... answered with status 404, so pass --ledger` | The ledger isn't there. Get the file elsewhere, for example from another recipient, and pass it in the same way |
+| `The ledger is not valid`, followed by a code | The file is damaged or incomplete. Download it again |
