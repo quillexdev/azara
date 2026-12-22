@@ -92,7 +92,8 @@ export const SCHEMA_TEXTS: Record<string, string> = {
   "Distributor.totals": "Read from the contract. `received` is the sum of the other three.",
   "Distributor.totals.waiting": "Set aside for recipients who haven't claimed yet.",
   "Distributor.totals.available": "Not part of any epoch yet.",
-  "Distributor.nextEpoch": "The period that is running, or that has ended and waits for its epoch. Null while the rules are unknown.",
+  "Distributor.nextEpoch":
+    "The period that is running, or those that are over and wait for their epoch. Null while the rules are unknown. If the token had more transfers in them than one epoch can hold, the epoch covers only the first of them and pays out their part of `pool`. The next epochs cover the rest.",
   "Distributor.nextEpoch.periodsCovered": "More than one after periods with too little to pay out.",
   "Distributor.nextEpoch.pool": "What the epoch would pay out if the period ended now.",
   "Distributor.nextEpoch.belowMinimum": "Whether `pool` is below the minimum of the rules. Then the period is joined with the next one.",

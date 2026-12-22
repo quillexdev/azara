@@ -29,7 +29,8 @@ const writeRoute = createRoute({
   method: "post", path: "/v1/policies", tags: ["Files"], summary: "Hand in the rules behind a hash",
   description:
     "Do this before the transaction that creates a distributor or changes its rules. Sending the same rules again changes nothing. " +
-    "Rules that no distributor uses are deleted after 7 days.",
+    "Rules that no distributor uses are deleted after 7 days. " +
+    "When holders share the pool, `minAmount` has to be at least `maxPool` of the asset divided by 2,000,000, rounded up.",
   request: { body: { required: true, content: { "application/json": { schema: policySchema } } } },
   responses: bodyAnswers("Azara has the rules.", policyCreatedResponse, ["POLICY_INVALID", "TOKEN_NOT_ELIGIBLE"]),
 });
