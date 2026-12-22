@@ -4,6 +4,9 @@
 //   node services/workbench/call.mjs status <job> | wait <job> [--for 540] | jobs
 //   node services/workbench/call.mjs get <folder on the workbench> <local folder>
 //
+// `--on workbench-web` uses the second machine, which is there for browsers and builds of the
+// website. A job and its files stay on the machine that ran it.
+//
 // Write the remote folder without its first slash, for example tmp/shots. Git Bash turns
 // /tmp/shots into a Windows path.
 //
@@ -41,6 +44,8 @@ function pushedCommit(wanted) {
 const args = process.argv.slice(2);
 const tail = Number(takeValue(args, "--tail") ?? 40);
 const commit = takeValue(args, "--commit");
+const machine = takeValue(args, "--on") ?? "workbench";
+if (!/^workbench(-[a-z]+)?$/.test(machine)) throw new Error(`${machine} is not a workbench`);
 const isDownload = args[0] === "get";
 const isQuery = ["status", "wait", "jobs"].includes(args[0] ?? "");
 
@@ -71,7 +76,7 @@ const log = fs.createWriteStream(logFile);
 
 const child = spawn(
   "railway",
-  ["ssh", "--service", "workbench", "--environment", "rehearsal", "--", "node", "/opt/run.mjs", ...remote],
+  ["ssh", "--service", machine, "--environment", "rehearsal", "--", "node", "/opt/run.mjs", ...remote],
   { cwd: ROOT, shell: process.platform === "win32", stdio: ["ignore", "pipe", "pipe"] },
 );
 
