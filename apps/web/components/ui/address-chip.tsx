@@ -1,0 +1,61 @@
+"use client";
+
+import type { Address } from "@azara/protocol";
+import { cx } from "@/lib/classes.ts";
+import { explorer } from "@/lib/config.ts";
+import { shortHex } from "@/lib/format.ts";
+import { useCopy } from "@/lib/use-copy.ts";
+import { CheckIcon, CopyIcon, ExternalIcon } from "./icons.tsx";
+
+type Props = {
+  address: Address;
+  /** What the address is, for assistive technology: `Publisher`, `Recipient`. */
+  label?: string;
+  /** Shows every digit from the start, where the address is the subject of the page. */
+  isFull?: boolean;
+  className?: string;
+};
+
+/**
+ * An address that can be copied and looked up. While it has the focus it shows every digit, so
+ * whoever copies it also sees what was copied.
+ */
+export function AddressChip({ address, label = "Address", isFull = false, className }: Props) {
+  const { copied, copy } = useCopy(address);
+  const url = explorer.address(address);
+  return (
+    <span className={cx("group/address inline-flex max-w-full items-center font-mono text-15", className)}>
+      <button
+        aria-label={`Copy ${label.toLowerCase()} ${address}`}
+        className="flex min-h-11 min-w-0 items-center gap-1 rounded-control text-left hover:text-leaf"
+        onClick={copy}
+        title={address}
+        type="button"
+      >
+        {isFull ? (
+          <span className="break-all">{address}</span>
+        ) : (
+          <>
+            <span className="whitespace-nowrap group-focus-within/address:hidden">{shortHex(address)}</span>
+            <span className="hidden break-all group-focus-within/address:inline">{address}</span>
+          </>
+        )}
+        {copied ? <CheckIcon className="size-4 text-leaf" /> : <CopyIcon className="size-4 text-muted" />}
+      </button>
+      {url !== null && (
+        <a
+          aria-label={`Open ${label.toLowerCase()} ${shortHex(address)} in the explorer`}
+          className="-ml-1 flex size-11 shrink-0 items-center justify-center rounded-control text-muted hover:text-leaf"
+          href={url}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          <ExternalIcon className="size-4" />
+        </a>
+      )}
+      <span aria-live="polite" className="sr-only">
+        {copied ? "Copied" : ""}
+      </span>
+    </span>
+  );
+}

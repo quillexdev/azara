@@ -1,0 +1,165 @@
+/* The design system of docs/09 as tokens. Classes are built from the names below, for example
+   `bg-surface`, `text-muted`, `text-21`, `rounded-control` and `max-w-content`. Colours outside
+   this list don't exist, so a page can't leave the palette by accident. */
+@import "tailwindcss" source("../");
+
+@theme {
+  --color-*: initial;
+  --color-bg: light-dark(#f2f6f3, #0c1712);
+  --color-surface: light-dark(#ffffff, #13221b);
+  --color-ink: light-dark(#10231b, #e6efe9);
+  --color-muted: light-dark(#4c6157, #9db2a7);
+  --color-line: light-dark(#d5e0d9, #22362c);
+  --color-line-strong: light-dark(#7c8f85, #5f766a);
+  --color-leaf: light-dark(#17603d, #6fcb9a);
+  --color-on-leaf: light-dark(#ffffff, #0c1712);
+  /* Only for money that somebody can claim now. Never a text colour. */
+  --color-blossom: #f2c230;
+  --color-on-blossom: light-dark(#10231b, #0c1712);
+  --color-warn: light-dark(#7a5200, #f0c274);
+  --color-danger: light-dark(#a62b1f, #ff9a8c);
+
+  --font-sans: var(--font-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-spline), ui-monospace, monospace;
+
+  --font-weight-*: initial;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-bold: 700;
+
+  /* The names are the sizes in px. */
+  --text-*: initial;
+  --text-13: 0.8125rem;
+  --text-13--line-height: 1.5;
+  --text-15: 0.9375rem;
+  --text-15--line-height: 1.5;
+  --text-17: 1.0625rem;
+  --text-17--line-height: 1.55;
+  --text-21: 1.3125rem;
+  --text-21--line-height: 1.4;
+  --text-28: 1.75rem;
+  --text-28--line-height: 1.1;
+  --text-28--letter-spacing: -0.015em;
+  --text-38: 2.375rem;
+  --text-38--line-height: 1.1;
+  --text-38--letter-spacing: -0.015em;
+  --text-56: 3.5rem;
+  --text-56--line-height: 1.1;
+  --text-56--letter-spacing: -0.015em;
+
+  --radius-*: initial;
+  --radius-control: 4px;
+  --radius-panel: 8px;
+
+  /* Only dialogs and menus float above the page. */
+  --shadow-*: initial;
+  --shadow-float: 0 12px 32px rgb(12 23 18 / 0.18), 0 2px 6px rgb(12 23 18 / 0.12);
+
+  --container-*: initial;
+  --container-content: 70rem;
+  --container-reading: 45rem;
+  --container-measure: 66ch;
+
+  --default-transition-duration: 180ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@layer base {
+  /* The theme follows the system until somebody chooses one in the footer. The server writes
+     the choice into the page, so the first paint already has the right colours. */
+  :root {
+    color-scheme: light dark;
+  }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  html {
+    background-color: var(--color-bg);
+    color: var(--color-ink);
+    font-size: 100%;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    font-size: var(--text-17);
+    line-height: var(--text-17--line-height);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: break-word;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-weight: var(--font-weight-bold);
+    letter-spacing: -0.015em;
+    line-height: 1.1;
+    text-wrap: balance;
+  }
+
+  p,
+  li,
+  dd {
+    text-wrap: pretty;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-leaf);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  summary,
+  label[for],
+  select {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background-color: var(--color-leaf);
+    color: var(--color-on-leaf);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* The measure of every page: 1,120 px of content with room at both sides. */
+@utility page-width {
+  margin-inline: auto;
+  width: 100%;
+  max-width: calc(var(--container-content) + 2 * var(--page-gutter));
+  padding-inline: var(--page-gutter);
+  --page-gutter: 1rem;
+
+  @media (width >= 40rem) {
+    --page-gutter: 1.5rem;
+  }
+}
+
+/* A link inside a sentence. */
+@utility text-link {
+  color: var(--color-leaf);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+
+  &:hover {
+    text-decoration-thickness: 2px;
+  }
+}
