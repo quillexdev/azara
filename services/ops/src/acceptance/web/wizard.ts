@@ -35,9 +35,9 @@ const MINUTE = 60n;
 type Unit = { symbol: string; decimals: number };
 type Schedule = { startAt: bigint; reviewPeriod: bigint; claimWindow: bigint };
 
-/** The heading gets the focus when a step opens, so that a screen reader says where somebody is. */
+/** The heading gets the focus when a step opens, so that a screen reader says where somebody is. Its number is hidden from view. */
 export const stepHeading = (page: Page, step: number): Locator =>
-  page.getByRole("heading", { level: 2, name: `${STEPS[step] ?? ""}, step ${step + 1} of ${STEPS.length}`, exact: true });
+  page.getByRole("heading", { level: 2, name: new RegExp(`^${STEPS[step] ?? ""} ?, step ${step + 1} of ${STEPS.length}$`) });
 
 /** The description belongs to the name of an answer, and one of them is part of another: `ETH` and `WETH`. */
 export const answerTo = (page: Page, question: string, answer: string) =>
