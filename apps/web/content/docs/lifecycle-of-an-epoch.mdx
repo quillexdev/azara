@@ -16,7 +16,7 @@ An epoch keeps its number, also when it is cancelled. If the same period is prop
 
 ## A normal epoch
 
-1. **The period ends.** Azara waits until its last block is safe. That means the network has posted the block to Ethereum and can't reorder it anymore. This usually takes less than half an hour.
+1. **The period ends.** Azara waits until its last block is safe. That means the network has posted the block to Ethereum and can't change it by itself anymore. This usually takes less than half an hour.
 2. **The publisher proposes.** It writes the ledger, computes every payout, and stores the root, the hash of the ledger and the total in the distributor. From now on, this total is reserved for the epoch.
 3. **The attester checks.** It builds the same ledger again from its own data source and computes it with its own engine. If everything matches, it confirms the epoch.
 4. **The issuer reviews.** The review period starts when the attester confirms. The issuer chose its length when creating the distributor, from <ReviewRange/>.
