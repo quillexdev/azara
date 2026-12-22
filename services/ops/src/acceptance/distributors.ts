@@ -28,6 +28,7 @@ export const MIN_POOL = POOL / 1_000n;
 export const HOUR = 3_600n;
 
 export const mintAbi = parseAbi(["function mint(address to, uint256 amount)"]);
+const [claimedEvent] = parseAbi(["event Claimed(uint256 indexed epochId, address indexed account, address to, uint256 amount)"]);
 export const NOBODY: Address = "0x000000000000000000000000000000000000dead";
 
 /** In the order that a policy needs. */
@@ -193,8 +194,12 @@ export async function prepareClaim(
   return { amount, proof: answer.proof, call: { to: distributor, data } };
 }
 
-/** By how much a transaction has changed what an account holds. The fee of whoever sent it is not counted. */
-export async function gained({ client, signal }: World, account: Address, receipt: TransactionReceipt, token?: Address): Promise<bigint> {
+/**
+ * By how much a transaction has changed what an account holds. Balances are only known at the end of
+ * a block, and other scenarios use the same accounts, so everything else in the block is taken out.
+ */
+export async function gained(world: World, account: Address, receipt: TransactionReceipt, token?: Address): Promise<bigint> {
+  const { client, signal } = world;
   const { blockNumber } = receipt;
   const balanceAt = (block: bigint) =>
     patiently(signal, () =>
@@ -203,8 +208,33 @@ export async function gained({ client, signal }: World, account: Address, receip
         : client.readContract({ abi: erc20Abi, address: token, functionName: "balanceOf", args: [account], blockNumber: block }),
     );
   const [before, after] = await Promise.all([balanceAt(blockNumber - 1n), balanceAt(blockNumber)]);
-  const isSender = token === undefined && lowercase(receipt.from) === account;
-  return after - before + (isSender ? receipt.gasUsed * receipt.effectiveGasPrice : 0n);
+  return after - before - (token === undefined ? await otherEther(world, account, receipt) : await otherTokens(world, account, receipt, token));
+}
+
+/** What an account paid for its own transactions in the block, and what other epochs paid to it. */
+async function otherEther({ client, signal }: World, account: Address, { blockNumber, transactionHash }: TransactionReceipt): Promise<bigint> {
+  const { transactions } = await patiently(signal, () => client.getBlock({ blockNumber, includeTransactions: true }));
+  const spent = await Promise.all(transactions.filter(({ from }) => lowercase(from) === account).map(async ({ hash, value }) => {
+    const { gasUsed, effectiveGasPrice, status } = await patiently(signal, () => client.getTransactionReceipt({ hash }));
+    return gasUsed * effectiveGasPrice + (status === "success" ? value : 0n);
+  }));
+  const claims = await patiently(signal, () => client.getLogs({ event: claimedEvent, fromBlock: blockNumber, toBlock: blockNumber, strict: true }));
+  const others = claims.filter((log) => log.transactionHash !== transactionHash && lowercase(log.args.to) === account);
+  const paid = await Promise.all(others.map(async ({ address, args }) => {
+    const asset = await patiently(signal, () => client.readContract({ abi: distributorAbi, address, functionName: "asset" }));
+    return asset === ZERO_ADDRESS ? args.amount : 0n;
+  }));
+  const sum = (amounts: readonly bigint[]) => amounts.reduce((total, amount) => total + amount, 0n);
+  return sum(paid) - sum(spent);
+}
+
+async function otherTokens(
+  { client, signal }: World, account: Address, { blockNumber, transactionHash }: TransactionReceipt, token: Address,
+): Promise<bigint> {
+  const [event] = parseAbi(["event Transfer(address indexed from, address indexed to, uint256 value)"]);
+  const logs = await patiently(signal, () => client.getLogs({ address: token, event, fromBlock: blockNumber, toBlock: blockNumber, strict: true }));
+  return logs.filter((log) => log.transactionHash !== transactionHash).reduce((sum, { args: { from, to, value } }) =>
+    sum + (lowercase(to) === account ? value : 0n) - (lowercase(from) === account ? value : 0n), 0n);
 }
 
 /** Shows that a contract refuses a call for exactly this reason. Nothing is sent. */
