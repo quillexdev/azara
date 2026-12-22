@@ -92,7 +92,7 @@ Decide by the `code`, because the `message` is written for people and can change
 | `PAYOUT_NOT_FOUND` | The address has no payout in this epoch |
 | `LEDGER_NOT_FOUND` | Azara has no ledger with this hash |
 | `RATE_LIMITED` | Too many requests. Wait as long as `Retry-After` says |
-| `UPSTREAM_UNAVAILABLE` | The network's RPC endpoint doesn't answer. Try again |
+| `UPSTREAM_UNAVAILABLE` | The chain or the database doesn't answer right now. Try again |
 | `INTERNAL` | Something went wrong on Azara's side |
 
 The other codes belong to the `POST` paths: `POLICY_INVALID`, `TOKEN_NOT_ELIGIBLE`, `SIGNATURE_INVALID`, `SIGNATURE_EXPIRED`, `NOT_OWNER` and `RETRY_NOT_ALLOWED`.

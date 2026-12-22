@@ -18,9 +18,11 @@ They have to be public, because otherwise nobody could check a payout. They show
 
 ## What the servers see
 
-When you open a page or when it asks the API for data, your browser sends your IP address, the time, the page or the data you asked for, and some details about the browser. If you look up an address or connect your wallet, that address is part of the request. So the logs can show that somebody with your IP address asked about it.
+When you open a page or when it asks the API for data, your browser sends your IP address, the time, the page or the data you asked for, and some details about the browser. If you look up an address or connect your wallet, that address is part of the request.
 
-We use the IP address to limit how many requests one visitor can make, and the logs to find errors and to stop attacks. We don't use them to find out who you are. The logs are deleted when the storage period of our hosting providers ends. We don't keep copies.
+Our hosting providers log these requests together with the IP address. So their logs can show that somebody with your IP address asked about a certain wallet. Our own programs don't write IP addresses into their logs. They only keep them in memory for a short time, to limit how many requests one visitor can make.
+
+We use the logs to find errors and to stop attacks, not to find out who you are. They are deleted when the storage period of the providers ends, and we don't keep copies.
 
 ## What you give us yourself
 
