@@ -1,0 +1,62 @@
+# 16 · Keputusan dan fakta
+
+Agent menambah entri di sini saat membuat keputusan baru. Format: tanggal, keputusan, alasan, akibat.
+
+## 1. Keputusan
+
+| ID | Keputusan | Alasan |
+|---|---|---|
+| D-01 | Dua kunci (propose dan attest) ditambah masa tinjau | Brief awal hanya punya satu `poster`. Satu kunci bocor bisa mengalihkan semua dana yang tersedia |
+| D-02 | Daun Merkle memuat chain, distributor, dan epoch | Brief awal memakai `(address, uint256)` dan mengandalkan root yang tidak berulang. Pengikatan langsung lebih kuat |
+| D-03 | Bobot rata-rata waktu, bukan potret satu blok | Potret bisa diakali dengan membeli sesaat sebelum hitungan |
+| D-04 | Distributor dideploy penuh, bukan clone | Clone tidak bisa menerima ETH dari `transfer` 2.300 gas |
+| D-05 | Rattle sebagai mesin kedua, dengan cadangan Rust | Rattle adalah riset yang tidak dipelihara, dan compiler-nya butuh RAM lebih besar dari satu replika Railway Pro |
+| D-06 | Financial Engine tidak dikerjakan | Pemilik memilih Revenue Distribution. Hanya `mul_div` 512 bit yang dibutuhkan |
+| D-07 | Tanpa biaya protokol | Kontrak lebih sederhana. Bila kelak dibutuhkan, tambahkan di factory versi baru dan tampilkan terbuka |
+| D-08 | Tidak ada admin global | Tidak ada satu pihak yang bisa menjeda atau menarik dana. Akibatnya rotasi kunci operator dilakukan per distributor |
+| D-09 | Batas nilai awal per epoch | Membatasi kerugian selama kontrak belum ditinjau pihak independen |
+| D-10 | Semua uji di Railway terhadap lingkungan live | Permintaan pemilik: tidak ada uji lokal atau CI GitHub |
+| D-11 | Tidak ada teks "not audited" di web, dan tidak ada klaim audit | Permintaan pemilik, dengan syarat tidak menyesatkan. Fakta kuasa dan batas ditampilkan di `/security` |
+| D-12 | Berkas ledger di Postgres | Cukup untuk kapasitas v1, tanpa layanan tambahan |
+| D-13 | Wizard mengirim policy sebelum transaksi | Mencegah distributor yang aturannya tidak diketahui |
+| D-14 | Satu pengerjaan tanpa henti, tanpa pertanyaan | Permintaan pemilik. Semua titik keputusan diganti aturan tetap dan cadangan di `15` §6 |
+| D-15 | Lingkungan `rehearsal` dengan chain privat di Railway | Membuktikan seluruh sistem sebelum testnet, tanpa uji lokal. Tanpa ini, "tinggal deploy ke testnet" tidak bisa dibuktikan |
+| D-16 | Deploy testnet dan mainnet oleh autopilot, dipicu saldo | Pemilik hanya mengisi saldo. Mengirim ETH mainnet setelah melihat hasil gerbang adalah persetujuannya |
+| D-17 | Factory dideploy dari nonce 0 Treasury | Alamatnya diketahui di muka, jadi tidak ada konfigurasi atau deploy ulang setelah kontrak muncul |
+| D-18 | Attester memeriksa dua kali sebelum membatalkan | Satu gangguan RPC tidak boleh membatalkan epoch yang benar |
+| D-19 | Mesin selalu mengecualikan distributor | Mesin acuan versi pertama hanya mengecualikan alamat nol, padahal aturannya menyebut keduanya. Vektor V5 menguji ini |
+| D-20 | Semua halaman web dirender dinamis | CSP dengan nonce tidak bisa dipakai pada HTML yang di-cache |
+
+## 2. Fakta yang sudah dicek (22 Desember 2026)
+
+| Fakta | Sumber |
+|---|---|
+| Rattle commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`, 17 Des 2026, Apache-2.0, tidak dipelihara, bukan untuk produksi | `github.com/anthropics/rattle`, README dan `docs/THREAT_MODEL.md` |
+| Bootstrap 4–6 jam, 12 core, 32 GiB. Pemakaian 16 GiB, AVX2, disk 10 GB | `rattle/README.md` |
+| Chain ID, RPC, explorer | `docs.robinhood.com/chain/connecting`, viem 2.58.15 |
+| `block.number` = perkiraan L1, batas kode 96 KB | `docs.robinhood.com/chain/differences-from-ethereum` |
+| WETH mainnet dan testnet | `docs.robinhood.com/chain/protocol-contracts` |
+| USDG mainnet | Beberapa sumber pihak ketiga yang mengutip dokumentasi resmi. **Cek ulang di chain** |
+| Blok kira-kira 100 ms, batas `eth_getLogs` berbeda antar-penyedia | Dokumentasi penyedia RPC, viem |
+| Satu replika Railway Pro: 24 vCPU, 24 GB. Build: Hobby 40 menit, Pro 90 menit | `docs.railway.com/reference/scaling`, `railway.com/pricing` |
+| Versi paket di `02` §5 | npm |
+| `railway ssh -- <perintah>` berjalan tanpa TTY. Kode keluarnya tidak dijelaskan. Butuh kunci SSH terdaftar | `docs.railway.com/cli/ssh` |
+| `vercel deploy --yes --project`, `--prod`, `--build-env`. Deploy pertama sebuah project selalu production | `vercel.com/docs/cli/deploy` |
+| ABI di `17` §4 lolos `parseAbi`, vektor V1–V5 dijalankan | Dijalankan saat spesifikasi ditulis |
+
+## 3. Harus dibuktikan agent
+
+- [ ] Alamat USDG resmi di testnet, atau pakai `StagingUSD`
+- [ ] Tag `safe` didukung kedua RPC
+- [ ] RPC B independen untuk mainnet
+- [ ] Next 16.5, TypeScript 7, dan Drizzle berjalan bersama di build Vercel dan Railway
+- [ ] Ukuran bytecode factory
+- [ ] Biaya gas nyata tiap fungsi
+- [ ] Apakah distributor bisa menjadi penerima fee di launchpad tertentu. Jangan menyebut nama apa pun sebelum terbukti
+
+## 4. Log
+
+| Tanggal | Entri |
+|---|---|
+| 2026-12-22 | Spesifikasi versi 1 dibuat |
+| 2026-12-22 | Versi 2: satu pengerjaan utuh, `rehearsal`, autopilot, blueprint, perbaikan mesin acuan (D-14 sampai D-20) |

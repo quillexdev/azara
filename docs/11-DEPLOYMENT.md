@@ -1,0 +1,136 @@
+# 11 · Deploy
+
+Sintaks CLI di bawah sesuai dokumentasi saat ditulis. Cek `railway --help` dan `vercel --help` sebelum pemakaian pertama, dan selalu pakai flag non-interaktif (`--yes`, `--json`) supaya tidak ada perintah yang menunggu jawaban.
+
+## 1. Urutan
+
+```
+repo → workbench → rehearsal (gladi penuh) → staging dan production siap → [Run 1 selesai]
+→ saldo testnet → autopilot testnet → 72 jam + gerbang → saldo mainnet → autopilot mainnet
+```
+
+## 2. Railway
+
+- Satu project `azara`, tiga environment: `rehearsal`, `staging`, `production`.
+- Setiap service memakai Dockerfile sendiri lewat variabel `RAILWAY_DOCKERFILE_PATH`, misalnya `services/api/Dockerfile`. Konteks build adalah akar repo.
+- Deploy: `railway up --service <svc> --environment <env> --detach`, lalu pantau status sampai sukses atau gagal. Jangan memakai GitHub Actions.
+- Variabel yang dibutuhkan saat build dideklarasikan dengan `ARG` di tahap yang memakainya. **Private key tidak pernah menjadi `ARG`.**
+
+| Service | Environment | Healthcheck | Sumber daya | Catatan |
+|---|---|---|---|---|
+| `postgres` | semua | bawaan | 2 GB, volume 20 GB | |
+| `api` | semua | `/readyz` | 1 vCPU / 1 GB | Domain publik. Pre-deploy: migrasi |
+| `indexer` | semua | `/readyz` | 2 vCPU / 2 GB | |
+| `publisher` | semua | `/readyz` | 2 vCPU / 4 GB | |
+| `attester` | semua | `/readyz` | 2 vCPU / 4 GB | Biner mesin dengan SHA-256 |
+| `ops` | semua | `/readyz` saat `autopilot` | 4 vCPU / 8 GB | Foundry, Node, Playwright |
+| `chain` | `rehearsal` | RPC | 2 vCPU / 4 GB, volume 5 GB | `anvil`, domain publik agar browser uji bisa membaca |
+| `workbench` | `rehearsal` | `/healthz` | 8 vCPU / 16 GB, volume 30 GB | Tanpa rahasia |
+| `rattle-forge` | `rehearsal` | n/a | Maksimum satu replika, volume 60 GB | Tanpa rahasia |
+
+`staging` dan `production` yang belum punya kontrak berjalan dalam keadaan `awaiting_contracts`: sehat, murah, dan memeriksa `eth_getCode(FACTORY_ADDRESS)` setiap 60 detik. Begitu kode muncul, service mulai bekerja **tanpa deploy ulang**.
+
+**Batas biaya Run 1:** hentikan `workbench` dan `rattle-forge` ketika tidak dipakai lebih dari 1 jam. Catat pemakaian Railway di `FINAL.md`.
+
+## 3. Workbench
+
+Service yang selalu menyala selama Run 1, berisi Node, pnpm, Foundry, Rust, Slither, dan salinan repo di volume. **Tidak memegang kunci atau variabel rahasia.**
+
+```
+railway ssh --service workbench --environment rehearsal -- node /opt/run.mjs <commit> "<perintah>"
+```
+
+`run.mjs`:
+1. Ambil commit dari GitHub, `checkout --force`, `pnpm install --frozen-lockfile`.
+2. Jalankan perintah dengan batas waktu, alirkan keluaran, simpan log penuh di volume.
+3. Cetak baris terakhir `EXIT:<kode>`. Pemanggil menilai dari baris ini.
+
+Perintah yang lebih lama dari 10 menit dijalankan dengan `--detach`, mengembalikan ID pekerjaan, dan ditanyakan lewat `status <id>`. Dengan begitu putusnya SSH tidak membatalkan pekerjaan.
+
+## 4. Perintah `ops`
+
+`autopilot` · `preflight-rpc` · `estimate-funding` · `contracts-test` · `contracts-build` · `contracts-deploy` · `contracts-verify` · `distribute-gas` · `rehearsal-reset` · `acceptance <suite|all>` · `gate-mainnet` · `canary` · `status`
+
+- Sekali jalan: `OPS_COMMAND`, kebijakan restart `NEVER`. `autopilot`: `ON_FAILURE`.
+- Hasil ditulis ke tabel `ops_runs` dan log dalam bentuk JSON.
+- `contracts-build` berjalan di tahap build image dan menyimpan artefak, standard JSON input, serta bytecode ke dalam image. Yang dideploy ke testnet dan mainnet adalah artefak yang sama dengan yang diuji di `rehearsal`.
+- `contracts-deploy` menolak berjalan bila: chain ID RPC tidak cocok, nonce Treasury bukan 0, kode sudah ada di `FACTORY_ADDRESS`, publisher sama dengan attester, atau chain `4663` tanpa gerbang yang lulus untuk commit yang sama.
+
+## 5. Vercel
+
+- Tiga project dari repo yang sama, *root directory* `apps/web`: `azara-rehearsal`, `azara-staging`, `azara`.
+- Instal dari akar monorepo. Deploy dari akar repo: `vercel deploy --prod --yes --project <nama>`. Deploy pertama sebuah project selalu menjadi deploy production.
+- *Deployment Protection* dimatikan untuk domain production ketiga project agar publik dan suite uji bisa membuka.
+- `azara-rehearsal` dan `azara-staging` memakai `noindex`.
+- Situs production tertutup sampai canary lulus. Statusnya dibaca **saat berjalan** dari `GET /v1/config` (`siteOpen`), jadi membukanya tidak butuh deploy ulang. Halaman pembuka: `Azara opens soon.` / `Revenue payouts anyone can recompute, on Robinhood Chain.` dengan tautan Docs, Security, dan GitHub yang sudah berfungsi.
+- Domain bawaan `*.vercel.app` cukup. Bila `CUSTOM_DOMAIN` ada, pasang dan tulis catatan DNS yang diperlukan di `FINAL.md`.
+
+## 6. Alamat factory yang sudah diketahui
+
+Factory dideploy sebagai **transaksi pertama** (nonce 0) dari dompet Treasury yang baru. Alamatnya bisa dihitung sebelum ada saldo:
+
+```ts
+getContractAddress({ from: treasury, nonce: 0n })
+```
+
+Karena itu `FACTORY_ADDRESS` dan `NEXT_PUBLIC_FACTORY_ADDRESS` sudah benar sejak S12, dan **tidak ada variabel atau deploy ulang setelah kontrak muncul**. Akibatnya:
+
+- `ops` menolak mengirim transaksi apa pun dari Treasury sebelum factory ada.
+- Simulasikan penuh sebelum mengirim. Bila transaksi nonce 0 tetap gagal di chain, nonce itu hangus dan autopilot berhenti dengan `needs_agent`. Perbaikannya: dompet Treasury baru, alamat baru, deploy ulang variabel.
+- Blok deploy factory ditemukan indexer lewat pencarian biner atas `eth_getCode` pada blok terbaru, atau dari Blockscout bila state lama ditolak. Bila keduanya gagal, pakai blok saat service pertama kali menunggu, yang pasti lebih awal.
+
+## 7. Variabel
+
+**Bersama (Railway)**
+
+| Nama | Rehearsal | Staging | Production |
+|---|---|---|---|
+| `APP_ENV` | `rehearsal` | `staging` | `production` |
+| `CHAIN_ID` | `46630` | `46630` | `4663` |
+| `APP_COMMIT` | commit tag | commit tag | commit tag |
+| `DATABASE_URL` | per role | per role | per role |
+| `FACTORY_ADDRESS` | §6 | §6 | §6 |
+| `PUBLIC_API_URL`, `WEB_ORIGIN` | masing-masing | masing-masing | masing-masing |
+| `EXPLORER_URL`, `EXPLORER_API_URL` | kosong | `10` §1 | `10` §1 |
+| `SAFE_MODE` / `SAFE_LAG_SECONDS` | `age` / `5` | hasil S1 | hasil S1 |
+| `SUPPORTED_ASSETS` | aset uji | ETH, WETH, `StagingUSD` | ETH, WETH, USDG |
+| `MAX_POOL` | `13` §5 | `13` §5 | `13` §5 |
+| `ALLOWED_PERIODS` | `60,600` | `600,86400,604800,2592000` | `86400,604800,2592000` |
+| `INTERNAL_HMAC_SECRET` | acak | acak, sama dengan production | acak, sama dengan staging |
+| `ALERT_WEBHOOK_URL` | kosong | opsional | opsional |
+
+`StagingUSD` dan `StagingToken` dideploy autopilot setelah factory (nonce 1 dan 2), jadi alamatnya juga dihitung di muka. Sebelum kodenya ada, API tidak menampilkannya sebagai pilihan.
+
+**Khusus**
+
+| Service | Nama |
+|---|---|
+| `api`, `indexer`, `publisher` | `RPC_URLS_A` |
+| `publisher` | `PUBLISHER_PRIVATE_KEY`, `MAX_TX_FEE_WEI` |
+| `attester` | `ATTESTER_PRIVATE_KEY`, `RPC_URLS_B`, `ATTESTER_RPC_INDEPENDENT`, `ENGINE_URL`, `ENGINE_SHA256`, `MAX_TX_FEE_WEI` |
+| `api` | `HIDDEN_DISTRIBUTORS` |
+| `ops` | `DEPLOYER_PRIVATE_KEY`, `TEST_MNEMONIC` (bukan production), `CANARY_MNEMONIC` (production), `OPS_COMMAND`, `WEB_URL`, `PEER_API_URL` (staging ↔ production), `SITE_PREVIEW_SECRET` |
+
+**Vercel:** `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_RPC_URL`, `NEXT_PUBLIC_EXPLORER_URL`, `NEXT_PUBLIC_FACTORY_ADDRESS`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_REPO_URL`, `NEXT_PUBLIC_WC_PROJECT_ID` (opsional). Khusus server: `SITE_PREVIEW_SECRET`, untuk memeriksa cookie yang membuka situs tertutup bagi suite canary.
+
+Web memakai alamat factory dari variabel build, lalu membandingkannya dengan `/v1/config`. Bila berbeda, semua transaksi dimatikan dan tampil: `This site's settings don't match its server. Don't send any funds.`
+
+Setiap service memvalidasi variabelnya dengan Zod saat mulai dan berhenti dengan pesan yang menyebut nama variabel, bukan nilainya.
+
+## 8. Kontrak
+
+1. `Deploy.s.sol` membaca kunci dari environment, tidak pernah dari argumen. Parameter dari `03` §4.
+2. `deployments/<chainId>.json` ditulis autopilot ke database dan disajikan di `/v1/config`. Agent meng-commit berkasnya pada sesi berikutnya, dan ini tidak menahan apa pun.
+3. Verifikasi: `forge verify-contract <address> src/AzaraFactory.sol:AzaraFactory --verifier blockscout --verifier-url <API verifikasi> --constructor-args <…>`.
+4. **Cek pasca-deploy** lewat RPC: alamat sama dengan perhitungan, semua `immutable` benar, bytecode sama dengan artefak.
+
+Factory baru tidak memindahkan distributor lama. Indexer mendukung **daftar** factory.
+
+## 9. Rollback
+
+| Bagian | Cara |
+|---|---|
+| Web | Promote deployment Vercel sebelumnya |
+| Service | Redeploy image Railway sebelumnya |
+| Database | Migrasi selalu maju dan kompatibel satu versi ke belakang |
+| Kontrak | Tidak bisa ditarik. Terbitkan factory baru, arahkan UI ke sana, distributor lama tetap dilayani |
