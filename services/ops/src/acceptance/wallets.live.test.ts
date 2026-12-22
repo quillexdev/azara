@@ -53,6 +53,17 @@ describe("a wallet", () => {
     expect(await chain.client.getTransactionCount({ address: wallet.address })).toBe(5);
   });
 
+  it("tells the hash before there is a receipt", async () => {
+    const wallet = await openWallet(openLink());
+    const seen: string[] = [];
+    disturb = (method, result) => {
+      if (method === "eth_getTransactionReceipt") seen.push("looked for the receipt");
+      return result;
+    };
+    const { transactionHash } = await wallet.send({ to: newAddress(), value: 1n }, undefined, (hash) => seen.push(hash));
+    expect(seen.slice(0, 2)).toEqual([transactionHash, "looked for the receipt"]);
+  });
+
   it("sends nothing that would fail, says why, and works afterwards", async () => {
     const wallet = await openWallet(openLink());
     const token = await azara.deployToken("StagingUSD");

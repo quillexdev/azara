@@ -30,23 +30,26 @@ export class Refused extends Error {
   }
 }
 
-/** Lets `limit` callers pass in any stretch of `windowMs`, in the order in which they came. */
-export function createBudget(limit: number, windowMs: number, signal: AbortSignal): () => Promise<void> {
-  const passed: number[] = [];
+/**
+ * Lets `limit` callers pass in any stretch of `windowMs`, in the order in which they came. One that
+ * wants more room waits until so many could pass. `passed` holds the times of all of them, and
+ * whoever adds one counts somebody else who didn't ask.
+ */
+export function createBudget(limit: number, windowMs: number, signal: AbortSignal, passed: number[] = []): (room?: number) => Promise<void> {
   let last: Promise<unknown> = Promise.resolve();
-  const wait = async () => {
+  const wait = async (room: number) => {
     for (;;) {
       signal.throwIfAborted();
       const [oldest] = passed;
-      if (oldest === undefined || passed.length < limit) break;
+      if (oldest === undefined || passed.length + room <= limit) break;
       const left = oldest + windowMs - performance.now();
       if (left <= 0) passed.shift();
       else await pause(left, signal);
     }
     passed.push(performance.now());
   };
-  return () => {
-    const turn = last.then(wait);
+  return (room = 1) => {
+    const turn = last.then(() => wait(room));
     last = turn.catch(() => undefined);
     return turn;
   };
@@ -54,7 +57,8 @@ export function createBudget(limit: number, windowMs: number, signal: AbortSigna
 
 /** `pollMs` is the pause between two looks at the same thing. */
 export function createApi({ url, pollMs, signal }: { url: string; pollMs: number; signal: AbortSignal }) {
-  const mayRead = createBudget(READS, WINDOW_MS, signal);
+  const reads: number[] = [];
+  const mayRead = createBudget(READS, WINDOW_MS, signal, reads);
   const mayWrite = createBudget(WRITES, WINDOW_MS, signal);
 
   /** Returns any answer of the API, whatever its status. A read goes out again while the API is away, and anything after a full minute. */
@@ -98,6 +102,12 @@ export function createApi({ url, pollMs, signal }: { url: string; pollMs: number
     request,
     readAnswer,
     get,
+    /** A browser has the same address as this client. Before it opens a page, the page's requests have to fit into the minute. */
+    makeRoom: (requests: number): Promise<void> => mayRead(requests),
+    /** Counts a request that a browser has sent. */
+    countRead: (): void => void reads.push(performance.now()),
+    /** Takes one of the writes of this minute, for something that a page is about to send. */
+    bookWrite: (): Promise<void> => mayWrite(),
     /** Asks for something that must not work, and returns the code of the error. */
     refusal: async (path: string, init: Question = {}): Promise<string> => {
       const { status, ok, body } = await request(path, init).then(async (response) => ({

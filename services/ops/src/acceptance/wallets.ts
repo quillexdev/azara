@@ -75,10 +75,10 @@ export class Wallet {
   /**
    * Sends a transaction and waits for its receipt. Throws when it fails, and sends nothing that
    * would. The signed transaction goes out once `beforeSending` is done, which saves seconds when
-   * the moment matters.
+   * the moment matters. `onSent` gets the hash as soon as the RPC has taken it.
    */
-  send(call: Call, beforeSending?: () => Promise<void>): Promise<TransactionReceipt> {
-    const turn = this.#last.then(() => this.#sendNow(call, beforeSending));
+  send(call: Call, beforeSending?: () => Promise<void>, onSent?: (hash: Hex) => void): Promise<TransactionReceipt> {
+    const turn = this.#last.then(() => this.#sendNow(call, beforeSending, onSent));
     this.#last = turn.catch(() => undefined);
     return turn;
   }
@@ -89,7 +89,9 @@ export class Wallet {
     return lowercase(present(contractAddress, "the transaction created no contract"));
   }
 
-  async #sendNow({ to, data = "0x", value = 0n, gas: allowed }: Call, beforeSending?: () => Promise<void>): Promise<TransactionReceipt> {
+  async #sendNow(
+    { to, data = "0x", value = 0n, gas: allowed }: Call, beforeSending?: () => Promise<void>, onSent?: (hash: Hex) => void,
+  ): Promise<TransactionReceipt> {
     const link = this.#link;
     const { client, chainId, signal } = link;
     const target = to === null ? {} : { to };
@@ -110,19 +112,20 @@ export class Wallet {
       type: "eip1559", chainId, nonce, gas, maxFeePerGas: baseFee * 2n, maxPriorityFeePerGas: 0n, data, value, ...target,
     });
     await beforeSending?.();
-    const receipt = await this.#broadcast(raw);
+    const receipt = await this.#broadcast(raw, onSent);
     this.#nextNonce = nonce + 1;
     if (receipt.blockNumber > link.height) link.height = receipt.blockNumber;
     if (receipt.status !== "success") throw new Error(`transaction ${receipt.transactionHash} reverted`);
     return receipt;
   }
 
-  async #broadcast(raw: Hex): Promise<TransactionReceipt> {
+  async #broadcast(raw: Hex, onSent?: (hash: Hex) => void): Promise<TransactionReceipt> {
     const { client, signal, pollMs } = this.#link;
     const hash = keccak256(raw);
     for (let time = 1; time <= TIMES_SENT; time++) {
       // An error can also mean that these bytes have arrived before. The receipt decides.
       const problem = await client.sendRawTransaction({ serializedTransaction: raw }).then(() => null, (error: unknown) => error);
+      if (problem === null) onSent?.(hash);
       const deadline = Date.now() + SEND_AGAIN_MS;
       while (Date.now() < deadline) {
         await pause(pollMs, signal);

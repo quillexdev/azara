@@ -81,3 +81,24 @@ it("lets only so many pass in one stretch of time", async () => {
   await stopped();
   await expect(stopped()).rejects.toThrow();
 });
+
+it("waits for more room when somebody else has used it", async () => {
+  const others = [performance.now(), performance.now()];
+  const pass = createBudget(4, 100, signal, others);
+  await pass(2);
+  const [startedAt] = others;
+  expect(performance.now() - (startedAt ?? 0)).toBeLessThan(90);
+  await pass(2);
+  expect(performance.now() - (startedAt ?? 0)).toBeGreaterThanOrEqual(99);
+  expect(others).toHaveLength(2);
+});
+
+it("leaves room for a browser at the same address", async () => {
+  const { api, asked } = await serve(say({ name: "Rex" }));
+  const waiting = AbortSignal.timeout(300);
+  const strict = createApi({ url: api.url, pollMs: 5, signal: waiting });
+  for (let sent = 0; sent < 93; sent++) strict.countRead();
+  await strict.get("/pet", pet);
+  expect(asked()).toBe(1);
+  await expect(strict.makeRoom(8)).rejects.toThrow();
+});
