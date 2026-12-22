@@ -22,7 +22,7 @@ export async function hideFunding({ db }: Pick<Ops, "db">): Promise<void> {
 
 export type FundsOptions = {
   everyMs: number;
-  /** Why nobody should pay right now. Null when they can. */
+  /** Why nobody should pay right now. Null when they can. It is not asked any more once the contracts exist. */
   whyNot?: () => Promise<string | null>;
 };
 
@@ -39,9 +39,11 @@ export async function waitForFunds(
   let estimatedAt = 0;
   for (;;) {
     signal.throwIfAborted();
-    const reason = await whyNot();
+    // Once the contracts exist, the money was for something, and nothing can stop that any more.
+    const isThere = await hasFactory(ops);
+    const reason = isThere ? null : await whyNot();
     if (reason === null) {
-      const [balance, isThere, known] = await Promise.all([client.getBalance({ address }), hasFactory(ops), readSetting(db, "funding")]);
+      const [balance, known] = await Promise.all([client.getBalance({ address }), readSetting(db, "funding")]);
       let required = known?.address === address ? BigInt(known.requiredWei) : null;
       const isOutdated = Date.now() - estimatedAt >= ESTIMATE_EVERY_MS;
       if (required === null || (balance === 0n && !isThere && isOutdated)) {

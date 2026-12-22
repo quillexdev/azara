@@ -1,7 +1,7 @@
 // A copy of the whole database every day, on the volume of `ops`. A copy counts only after it was
 // read back completely. `restore` brings one back, see docs/12 test F6.
 import { execFile } from "node:child_process";
-import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat, statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -14,6 +14,8 @@ const KEPT = 7;
 /** For example `azara-20260102T030405Z.dump`, so that sorting by name sorts by time. */
 const NAME = /^azara-\d{8}T\d{6}Z\.dump$/;
 const UNFINISHED = ".part";
+/** How much larger than the newest copy the next one may be. */
+const GROWTH = 1.5;
 const OUTPUT_BYTES = 1 << 26;
 
 export const backupVariables = { BACKUP_DIR: z.string().optional() };
@@ -62,6 +64,23 @@ export async function checkBackup(file: string, options: Pick<BackupOptions, "ur
   return { tables };
 }
 
+async function readFreeSpace(folder: string): Promise<number> {
+  const { bavail, bsize } = await statfs(folder);
+  return bavail * bsize;
+}
+
+/** On a full volume, the oldest copies go before the next one is written. The newest always stays. */
+export async function makeRoom(folder: string, readFree = readFreeSpace): Promise<void> {
+  const copies = await listBackups(folder);
+  const newest = copies.pop();
+  if (newest === undefined) return;
+  const { size } = await stat(path.join(folder, newest));
+  for (const oldest of copies) {
+    if ((await readFree(folder)) >= GROWTH * size) return;
+    await rm(path.join(folder, oldest));
+  }
+}
+
 export type Backup = { file: string; bytes: number; tables: number; kept: number };
 
 /** Writes a copy, reads it back, and only then removes the oldest ones. */
@@ -75,6 +94,7 @@ async function writeBackup(options: BackupOptions): Promise<Backup> {
   await mkdir(folder, { recursive: true });
   // What a process left behind that was killed while it wrote.
   for (const name of await readdir(folder)) if (name.endsWith(UNFINISHED)) await rm(path.join(folder, name));
+  await makeRoom(folder);
   const name = `azara-${new Date().toISOString().replace(/[-:]|\.\d+/g, "")}.dump`;
   const file = path.join(folder, name);
   const part = `${file}${UNFINISHED}`;

@@ -133,5 +133,7 @@ it("needs nothing more once the contracts exist", async () => {
   await pay(10n ** 20n);
   await ops.withTreasury(stop.signal, deployFactory);
   await pay(1n);
-  await expect(wait()).resolves.toBe("The contracts exist already.");
+  // A new release may have to mend a later step, long before the test network has passed again.
+  await expect(wait({ whyNot: () => Promise.resolve("The test network runs another version.") })).resolves.toBe("The contracts exist already.");
+  expect((await funding())?.balanceWei).toBe("1");
 });

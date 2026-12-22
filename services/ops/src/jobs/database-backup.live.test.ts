@@ -13,7 +13,7 @@ import { eq } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { COMMIT } from "../testing/setup.ts";
-import { backUp, backupFolderOf, checkBackup, createBackupJob, listBackups } from "./database-backup.ts";
+import { backUp, backupFolderOf, checkBackup, createBackupJob, listBackups, makeRoom } from "./database-backup.ts";
 
 const MAIN = fileURLToPath(new URL("../main.ts", import.meta.url));
 const { signal } = new AbortController();
@@ -63,6 +63,19 @@ describe("a copy of the database", () => {
     expect(await listBackups(folder)).toEqual([...[3, 4, 5, 6, 7, 8].map(older), file]);
     expect(readdirSync(folder)).toContain("notes.txt");
     expect(readdirSync(folder)).toHaveLength(8);
+  });
+
+  it("takes the place of as many as it needs on a volume that is full", async () => {
+    const fill = async (sizes: number[], volume: number) => {
+      sizes.forEach((size, i) => { writeFileSync(path.join(folder, older(i + 1)), Buffer.alloc(size)); });
+      const readFree = async () => volume - (await listBackups(folder)).reduce((sum, name) => sum + readFileSync(path.join(folder, name)).length, 0);
+      await makeRoom(folder, readFree);
+      return await listBackups(folder);
+    };
+    expect(await fill([], 0)).toEqual([]);
+    expect(await fill([10, 10, 20], 70)).toEqual([1, 2, 3].map(older));
+    expect(await fill([10, 10, 20], 60)).toEqual([2, 3].map(older));
+    expect(await fill([10, 10, 20], 21)).toEqual([older(3)]);
   });
 
   it("does not count when it is damaged", async () => {

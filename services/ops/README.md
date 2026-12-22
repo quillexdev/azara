@@ -1,0 +1,200 @@
+# Operations
+
+`ops` deploys Azara, tests it, and keeps it going. It is one program with many commands:
+
+```
+node services/ops/src/main.ts <command> [words]
+```
+
+On Railway the command comes from the variable `OPS_COMMAND`. A command needs the variables of
+its service (docs/11, section 7), names the ones that are missing, and never shows their values.
+It ends with 0 when it succeeded, with 1 when it failed, and with 2 when there is no such command.
+What it found is a line in the log and a row in the table `ops_runs`.
+
+| Command | What it does |
+|---|---|
+| `autopilot` | Launches Azara, then runs the regular jobs. The only command that never ends |
+| `status` | Shows contracts, wallets, services, the steps of the launch and the last runs |
+| `retry-step <id>` | Lets the autopilot try a step again that needs attention |
+| `gate-mainnet` | Checks everything that mainnet requires, once and now |
+| `drift-check`, `recompute-audit` | Run one of the regular jobs, once and now |
+| `backup` | Writes a copy of the database |
+| `restore <file\|latest>` | Replaces the database with a copy |
+| `canary` | Practises the first payout of mainnet. Not in production, where only the autopilot does it |
+| `acceptance <suite\|all> [ID …]` | Plays the scenarios of docs/12. With IDs it plays only those, which never counts as a run |
+| `release-hold <distributor>` | Has a held period computed again |
+| `preflight-rpc`, `estimate-funding` | Measure the RPCs, and say how much ETH the Treasury needs |
+| `database-setup` | Creates the roles and the tables of an environment |
+| `contracts-build`, `contracts-deploy`, `contracts-verify`, `distribute-gas` | Do by hand what the autopilot does on its own. `contracts-deploy` refuses mainnet |
+| `rehearsal-reset`, `rehearsal-fund` | Empty the rehearsal, and give its Treasury what it asks for |
+
+## The autopilot
+
+It works through the steps of `packages/protocol/src/launch.ts`: T1 to T8 in staging and in the
+rehearsal, M1 to M6 in production. docs/15, section 5, says what each of them has to achieve. Each
+step is a row in `launch_steps`, which `GET /v1/launch` and the page `/launch` show:
+
+| State | Meaning |
+|---|---|
+| `pending` | Its turn has not come |
+| `running` | At work |
+| `waiting` | For time, for money, or for the next try after a problem. The message says which |
+| `done` | Finished |
+| `needs_agent` | It gave up. Nothing after it begins, and nothing is sent |
+
+It may be killed at any moment. A new process goes on with the same step, and no contract or
+transaction is made twice, because every transaction is stored under a name before it is sent.
+Two autopilots never work at once: the second one waits for the first.
+
+A step that fails is tried again after 1, 2, 4, 8 and then every 10 minutes:
+
+| Step | Tries | Stops at once when |
+|---|---|---|
+| T1, M1, M2 | no limit | never |
+| T2, M3 | 3 | an operator signs with another wallet than the factory would name. M3 also when nobody has taken the source code for 16 hours |
+| T3 (part of M3) | 3 | the factory is not what was built |
+| T4, M4 | 6 | never |
+| T5 | no limit | never, and nothing waits for it |
+| T6 | 3 | never |
+| T7 | 5 | an epoch is held or cancelled, a comparison with the chain finds a difference, or a distributor has not paid for 12 hours. The next try watches three new distributors for the whole time |
+| T8 | no limit | never. It is `done` whether the gate has passed or not, and the gate is checked again every 10 minutes |
+| M5 | 5 | the first epoch is cancelled or has the wrong amount, the website asks for a transaction that is no claim, or it computes another root |
+| M6 | 3 | never. The site stays open when one of its tests fails |
+
+Production sends nothing before staging has passed the gate with the very same commit **and** the
+Treasury holds the amount that `/launch` asks for. Until then nobody sees its address. Both
+environments ask each other every minute through `GET /v1/internal/launch`, signed with
+`INTERNAL_HMAC_SECRET`.
+
+`SOAK_SECONDS` shortens step T7, in the rehearsal only. The other environments refuse to start
+with it.
+
+## When a step needs attention
+
+The alarm `LAUNCH_STOPPED` names the step and the reason. No transaction is sent in this state, so
+there is no hurry.
+
+1. Read the message of the step in `GET /v1/launch`, or run `status`. The log of `ops` has the
+   whole error in the line with `"a step has given up"` and the fields `step` and `err`. After T6 or
+   M6, the table `ops_runs` says which scenarios failed and why, in the newest row of the suite.
+2. Find the cause, and decide where it is.
+
+**The cause was outside of the code**: an RPC, the explorer or Railway was down, a variable was
+wrong, or the Treasury ran out of ETH. Put that right, and deploy if a variable has changed. Then
+tell the running autopilot, which sees it within a minute:
+
+```
+railway ssh --service ops --environment <environment> -- node /repo/services/ops/src/main.ts retry-step <id>
+```
+
+**The cause is in the code**: fix it, prove it with `acceptance all` in the rehearsal, make a new
+release tag, and deploy that commit to staging and production with
+`services/ops/scripts/set-environment.mjs <environment> --commit <sha>`. A new commit is a new
+release, and the autopilot starts these steps again by itself:
+
+| Where | What a new release starts again |
+|---|---|
+| Staging, and the rehearsal | Every step, because the gate has to hold for this commit. Contracts that exist stay, so T1 to T5 take a minute. Once mainnet is open, only what is not done |
+| Production without its factory | Every step |
+| Production with its factory | Only what is not done, starting with the step that needed attention. It doesn't wait for the test network again |
+
+**The contracts change**: repeat S3, S9, S10 and S11 of docs/15. If the Treasury has sent its first
+transaction already, that address is used up. Make new wallets with
+`services/ops/scripts/create-wallets.mjs`, and set the variables again. Another `FACTORY_ADDRESS`
+is another launch, so every step starts again.
+
+Never change `launch_steps` or `outbox_txs` by hand. A row in `outbox_txs` that is gone can lead to
+a second transaction.
+
+## The mainnet gate
+
+Nine items, checked together. An item that can't be checked has not passed.
+
+| ID | Where the answer comes from |
+|---|---|
+| `suites` | The newest runs of the suites `chain`, `api`, `web` and `content` in staging, with this commit |
+| `soak` | Step T7 in staging, with this commit |
+| `rpc`, `assets`, `limits` | Production checks its own RPCs, tokens and limits every 10 minutes, and tells staging |
+| `rehearsal`, `contracts`, `review`, `restore` | `reports/run-1/gate.json` |
+
+`reports/run-1/gate.json` holds what was proved while the release was built. It names the commit of
+the release, so it can only be written after that commit exists. That is why the autopilot reads it
+from the branch `main` on GitHub, and why a release needs no new deployment when the file changes.
+Every field is required, and no other field is allowed:
+
+```json
+{
+  "tag": "v1.0.0",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "rehearsal": {
+    "runs": [
+      { "finishedAt": "2026-12-23T10:00:00Z", "passed": true, "evidence": "https://github.com/quillexdev/azara/blob/main/reports/run-1/rehearsal-1.md" },
+      { "finishedAt": "2026-12-23T11:00:00Z", "passed": true, "evidence": "https://github.com/quillexdev/azara/blob/main/reports/run-1/rehearsal-2.md" },
+      { "finishedAt": "2026-12-23T12:00:00Z", "passed": true, "evidence": "https://github.com/quillexdev/azara/blob/main/reports/run-1/rehearsal-3.md" }
+    ]
+  },
+  "contracts": {
+    "slither": { "high": 0, "medium": 0 },
+    "coverage": { "lines": 99.1, "statements": 98.7, "branches": 98.2, "functions": 99.5 },
+    "mutations": { "planted": 20, "caught": 20 },
+    "evidence": "https://github.com/quillexdev/azara/blob/main/reports/run-1/contracts.md"
+  },
+  "review": { "round": 3, "newFindings": 0, "evidence": "https://github.com/quillexdev/azara/blob/main/reports/run-1/review-3.md" },
+  "restore": { "passed": true, "evidence": "https://github.com/quillexdev/azara/blob/main/reports/run-1/restore.md" }
+}
+```
+
+| Field | Meaning, and what the gate wants |
+|---|---|
+| `tag` | The release tag, such as `v1.0.0` |
+| `commit` | The full hash of the release commit. The gate wants the commit that staging runs |
+| `rehearsal.runs` | Every run of `acceptance all` with this commit, oldest first. The last three have to be passed |
+| `contracts.slither` | Open findings of high and of medium severity. Both have to be 0 |
+| `contracts.coverage` | Tested parts of `contracts/src` in percent. None may be below 98 |
+| `contracts.mutations` | Errors that were planted into the contracts, and how many of them the tests caught. At least 15, and all of them |
+| `review` | The last round of the review in S11. `newFindings` has to be 0 |
+| `restore.passed` | Whether test F6 of docs/12 passed |
+| `evidence` | A link to a page of this repository, which `/launch` shows next to the result |
+
+The numbers and links above only show the format.
+
+## Regular jobs
+
+They run inside of the autopilot from its first minute, and a job that fails never stops another
+one. `drift-check`, `recompute-audit` and `backup` leave a row in `ops_runs`, which also says when
+they are due again after a restart.
+
+| Job | How often | What it does | Alarm |
+|---|---|---|---|
+| `gas-watch` | 5 minutes | Fills up an operator that has gas for less than 7 days, up to 30 days. Begins after T4 or M4 | `LOW_GAS` with the address and the amount to send |
+| `drift-check` | 1 hour | Compares every distributor and epoch in the database with the contracts | `DRIFT` |
+| `recompute-audit` | 1 day | Downloads up to five random ledgers, computes them again, and compares them with the contracts. `/status` adds up `summary.checks` and `summary.matches` | `RECOMPUTE_MISMATCH` |
+| `backup` | 1 day | Writes a copy of the database | `BACKUP_FAILED` |
+| Funding | 1 hour | Computes the amount for the Treasury again, until the first money arrives | |
+| Gate | 10 minutes | Checks the gate again, until mainnet is open | |
+| Peer | 1 minute | Asks the other environment | |
+
+A task that keeps failing raises `TASK_FAILING`.
+
+## Copies of the database
+
+`backup` writes `azara-<time>.dump` with `pg_dump` into `/backups`, which has to be the volume of
+`ops`. `BACKUP_DIR` names another folder, and the rehearsal uses a temporary one. A copy counts only
+after `pg_restore` has read it back from its first to its last byte. The newest seven stay, or
+fewer when the volume is full.
+
+`restore latest` brings the newest copy back, `restore azara-20260102T030405Z.dump` a certain one:
+
+1. Set `OPS_COMMAND` to `restore latest`, and deploy `ops`. It must not run beside the autopilot,
+   because it ends every program that uses the database.
+2. It reads the whole copy before it touches anything. Then it locks the services out, empties the
+   database, puts the copy in its place in one transaction, applies newer migrations, and lets the
+   services in again. The services start again on their own and read from the chain what the copy
+   doesn't know.
+3. When its last line says `finished` with `"passed":true`, set `OPS_COMMAND` back to `autopilot` and
+   deploy again. Then run `drift-check`: it has to find no difference once the indexer has caught up.
+
+A failure in the middle leaves an empty database, and the services wait until it has tables. Run
+`restore` again. A new database server needs nothing before that, because it also creates the roles.
+
+docs/14, section 3, wants this practised on staging every month.
