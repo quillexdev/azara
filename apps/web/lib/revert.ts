@@ -15,7 +15,7 @@ export type Revert = {
 export function findRevert(error: unknown): Revert | null {
   if (!(error instanceof BaseError)) return null;
   const data = revertData(error);
-  if (data !== null) return { name: nameOf(data) };
+  if (data !== null) return { name: revertName(data) };
   const isRevert = error.walk((cause) => /\brevert/i.test(String((cause as Error | null)?.message))) !== null;
   return isRevert ? { name: null } : null;
 }
@@ -28,7 +28,8 @@ function revertData(error: BaseError): Hex | null {
   return typeof data === "string" && /^0x[0-9a-f]{8,}$/i.test(data) ? (data as Hex) : null;
 }
 
-function nameOf(data: Hex): string | null {
+/** Null for bytes that belong to no error in the ABIs. */
+export function revertName(data: Hex): string | null {
   try {
     return decodeErrorResult({ abi: errors, data }).errorName;
   } catch {
