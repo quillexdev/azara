@@ -7,6 +7,7 @@ const STOP_WITHIN_MS = 25_000;
 
 /** Loaded only when needed, because some of them bring a whole browser along. */
 const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
+  acceptance: () => import("./commands/acceptance.ts"),
   "contracts-build": () => import("./commands/contracts-build.ts"),
   "contracts-deploy": () => import("./commands/contracts-deploy.ts"),
   "contracts-verify": () => import("./commands/contracts-verify.ts"),

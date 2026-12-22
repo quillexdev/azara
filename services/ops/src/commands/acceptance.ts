@@ -1,0 +1,18 @@
+// `acceptance <suite>` plays the scenarios of docs/12 against the real services of this environment.
+import { chainSuite } from "../acceptance/chain/index.ts";
+import { defineCommand } from "../command.ts";
+import type { Command } from "../command.ts";
+
+/** A suite has a command of its own, because each needs other variables. */
+const SUITES: Record<string, Command> = {
+  chain: defineCommand({ name: "acceptance", ...chainSuite }),
+};
+
+const acceptance: Command = (args, signal) => {
+  const [name = ""] = args;
+  const suite = Object.hasOwn(SUITES, name) ? SUITES[name] : undefined;
+  if (suite === undefined) throw new Error(`there is no suite "${name}". Available: ${Object.keys(SUITES).join(", ")}`);
+  return suite(args, signal);
+};
+
+export default acceptance;
