@@ -1,5 +1,6 @@
 // What production believes about the test network, and what the test network believes about the
 // file that the build run leaves behind.
+import { readFileSync } from "node:fs";
 import type { Settings } from "@azara/db";
 import { describe, expect, it } from "vitest";
 import { COMMIT } from "../testing/setup.ts";
@@ -66,6 +67,13 @@ describe("mainnet", () => {
 describe("the evidence from the build run", () => {
   it("is taken as it is", () => {
     expect(parseEvidence(JSON.parse(JSON.stringify(file)), COMMIT)).toEqual(file);
+  });
+
+  it("has the format that the README describes", () => {
+    const readme = readFileSync(new URL("../../README.md", import.meta.url), "utf8");
+    const [, example = ""] = /```json\n([\s\S]*?)```/.exec(readme) ?? [];
+    const { commit, ...rest } = JSON.parse(example) as { commit: string };
+    expect(parseEvidence({ commit, ...rest }, commit).commit).toBe(commit);
   });
 
   it.each([
