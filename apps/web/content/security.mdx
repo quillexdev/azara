@@ -1,0 +1,84 @@
+This page says who can do what, what can go wrong, and what you have to rely on when you use Azara.
+
+## Who can do what
+
+These rules are part of the distributor's contract. They are the same for everyone, including Azara.
+
+| Action | Who |
+|---|---|
+| Propose an epoch | Only the publisher |
+| Confirm an epoch | Only the attester |
+| Cancel an epoch before claims open | The issuer, the publisher or the attester. Anyone, if the proposal has expired |
+| Cancel an epoch after claims have opened | Nobody |
+| Claim a payout for the address it belongs to | Anyone |
+| Send a payout to a different address | Only the recipient |
+| Close an epoch after its claim window | Anyone |
+| Schedule new rules or new operators | Only the issuer, and they wait <RoleDelay/> |
+| Hand the distributor to a new owner | Only the issuer, and the new owner has to accept it |
+| Return other tokens that somebody sent by mistake | Only the issuer |
+| Withdraw the payout asset | Nobody |
+| Change the code of the contract | Nobody |
+
+The publisher and the attester are called the operators. For distributors that are created on this website, Azara runs both. The issuer is the project that owns the distributor.
+
+## What has to go wrong
+
+A wrong payout opens only if both operators sign it and the issuer misses it during review. That takes two stolen keys, or the same mistake in both engines.
+
+| If this happens | What it leads to |
+|---|---|
+| The publisher's key is stolen | The thief can propose false epochs. The attester refuses them, so nobody gets paid wrongly. But payouts can stand still until the issuer replaces the operators |
+| The attester's key is stolen | The thief can cancel every epoch before claims open. Nobody gets paid wrongly, but payouts stand still until the issuer replaces the operators |
+| Both keys are stolen | The thief can take everything in the distributor that no epoch has reserved, if nobody cancels the false epoch during its review. Azara's services try to, and the issuer can. The limits below don't help here, because the contract doesn't know them |
+| The issuer turns against its recipients | It can cancel every epoch during review, so that nobody gets paid. It can also appoint its own operators. After <RoleDelay/> they decide who gets the funds that no epoch has reserved. The distributor's page announces this change for the whole time |
+| The issuer's key is stolen | The thief can do the same, and can also hand the distributor to an address of their own. Then the issuer can't stop anything anymore |
+| Azara stops its services | There are no new epochs until the issuer appoints other operators. Open epochs can be claimed [without this website](/docs/claim-without-this-website), as long as somebody has a copy of the ledger |
+| This website is attacked or copied | A false page can ask you to sign something harmful. Read what your wallet shows. A claim sends no funds and asks for no approval |
+
+If you are an issuer, look at every epoch during its review period, and [recompute it](/verify). You are the last one who can stop it.
+
+## How each result is checked
+
+Two programs compute every epoch. The publisher runs one of them, written in TypeScript. The attester runs the other one, which was written separately.
+
+<EngineStatement/> The table shows which of its properties are proved, and which are tested.
+
+<EngineProperties/>
+
+Proved means that the build of the engine includes a machine-checked proof of this property. Tested means that tests check it on many inputs, which can't rule out every mistake.
+
+The attester also builds the ledger again from its own copy of the chain's data, and it compares balances with the token itself. [Lifecycle of an epoch](/docs/lifecycle-of-an-epoch#what-the-attester-checks) lists all checks.
+
+These checks have their limits:
+
+- **They aren't fully independent.** Azara wrote both engines and runs both operators. Both also use the same code to read transfers from the chain. The comparison with the token is there to find mistakes in it.
+- **They can't see through a token that lies.** If a token reports false balances and false transfers that match each other, the shares follow the false numbers.
+- **Your own recomputation starts from the ledger.** It shows that the payouts follow from the ledger. It doesn't show that the ledger is complete.
+
+## What we rely on
+
+- **The network.** <ChainName/> has one sequencer, which is the server that puts transactions in order. It can delay transactions or leave them out. If it stands still, nobody can claim or cancel, while review periods and claim windows keep running. Azara only uses blocks that the network has already posted to Ethereum.
+- **RPC endpoints.** Azara reads the chain through servers that answer questions about it. The publisher and the attester should use servers of different providers. The [status page](/status) shows whether they do. If both servers are wrong in the same way, both engines compute from the same wrong data.
+- **The payout asset.** The issuer of a token such as USDG can freeze addresses. If yours is frozen, only your claim fails. If the address of a distributor is frozen, all its claims stop. Azara can't change that.
+- **The code of the contracts.** It can't be replaced. That protects you from later changes, but it also means that nobody can repair a mistake in a distributor that already exists. The source code and its tests are public.
+- **The keys of the issuer and the operators.** The table above says what happens if one is stolen.
+
+## Limits
+
+Each epoch pays out at most the amount in this table. Anything above that rolls into the next one.
+
+<PoolLimits/>
+
+The limits keep a single epoch small, so that a wrong result can't cost more than that. Azara's operators enforce them, and the contract doesn't. So they don't help if both keys are stolen, or if the issuer has appointed other operators.
+
+## Contracts
+
+<Contracts/>
+
+The source code is in the <RepoLink path="/tree/main/contracts">repository</RepoLink>. [Contracts and addresses](/docs/contracts-and-addresses#check-that-a-distributor-is-genuine) explains how to check that a distributor is genuine. The name of a distributor is set by its issuer, so it proves nothing.
+
+## Report a vulnerability
+
+Please <RepoLink path="/security/advisories/new">report it privately on GitHub</RepoLink>, not in a public issue. You get a first answer within 72 hours. We don't pay rewards.
+
+If you have found a way to take or to block funds, don't try it on a distributor that belongs to somebody else. A description or a test case is enough.

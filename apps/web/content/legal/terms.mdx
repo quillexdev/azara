@@ -1,0 +1,81 @@
+These terms apply when you use this website, its API, or a distributor that Azara's services compute payouts for. "We" and "Azara" mean the people who develop this software and run these services. By using them you accept the terms. If you don't agree with them, please don't use the services.
+
+## What Azara does
+
+Azara is software that splits funds among recipients on <ChainName/>.
+
+- A project, called the issuer, creates a contract, chooses its rules and sends funds to it.
+- Our services compute who gets how much, publish the result, and store its fingerprint in the contract.
+- Recipients claim their payouts from the contract with their own wallet.
+
+This website shows what is on the chain, and it prepares transactions that you sign yourself. The [guides](/docs) describe how everything works.
+
+## What Azara doesn't do
+
+- **We don't hold funds.** They are in the issuer's contract, which has no function to withdraw them. Our two operators can propose and confirm payouts, and the issuer can cancel these during the review. We don't have access to your wallet.
+- **We can't reverse a transaction.** Nobody can take back a transfer to a distributor, a claim that was paid, or a claim that was sent to a wrong address.
+- **We don't check projects.** Anyone can create a distributor. That it appears on this website says nothing about the project, about where its funds come from, or about whether more will follow.
+- **We don't owe you a payout.** Whether there is something to claim depends on the issuer, its rules and the contract.
+- **We don't give advice.** Nothing on this website is financial, legal or tax advice.
+
+## If you are an issuer
+
+You decide who gets paid, and what for. So you are responsible for your payout program:
+
+- Make sure that it is lawful, both where you are and where your recipients are. That includes permits, taxes, sanctions and duties to inform.
+- Choose the rules carefully and check them before you sign. Some of them can never be changed.
+- Look at every epoch during its review period, and cancel it if it is wrong.
+- Give your distributor a name and a description that are true, and don't pretend to be somebody else.
+- Protect the wallet that owns the distributor. Whoever controls it can cancel epochs and schedule changes.
+
+Funds that you send to a distributor leave it only through claims. You can't withdraw them.
+
+## If you are a recipient
+
+- Every epoch has a last day for claims. After it you have no right to that payout anymore, and the amount goes into a later epoch.
+- You are responsible for your wallet, for the transactions you sign, and for the taxes on what you receive.
+- If you have a question about a project or its rules, ask the project.
+
+## Risks
+
+Use Azara only if you understand these risks and can bear a loss. You can lose everything that is in a distributor, or that is due to you from it.
+
+- **Contracts.** Their code can contain mistakes. It can't be changed, so a mistake in an existing contract can't be repaired.
+- **Calculation.** Both engines can be wrong in the same way, and the data they read can be wrong or incomplete.
+- **Keys.** The keys of issuers and operators can be stolen.
+- **Network.** It can stand still, delay or refuse transactions, or change its own rules. Claim windows go on during that time.
+- **Assets.** Their value can change or fall to zero. Some issuers of tokens can freeze addresses.
+- **Copies of this website.** Others can imitate it to make you sign something harmful.
+
+[Security](/security) explains these risks in more detail.
+
+## What isn't allowed
+
+- Using Azara for anything that is against the law, such as fraud, money laundering or breaking sanctions
+- Misleading others with the name, the description or the rules of a distributor
+- Attacking our services, or getting around their limits
+- Testing for weaknesses with funds that belong to other people. Please [report them](/security#report-a-vulnerability) instead
+
+If you break these rules, we can stop serving you or your distributor.
+
+## Changes and interruptions
+
+Azara doesn't take a fee, and you use the services as they are. We don't promise that they are always available, on time or free of mistakes. We can change them, limit them or stop them.
+
+The contracts go on without us. Open epochs can be claimed [without this website](/docs/claim-without-this-website), and every issuer can appoint other operators. If we stop Azara altogether, we plan to say so at least 60 days in advance.
+
+## Liability
+
+As far as the law allows, we aren't liable for losses that come from using Azara or from not being able to use it. This includes the risks named above, and what issuers, recipients and other providers do. Rights that the law gives you and that can't be excluded stay as they are.
+
+The source code has its own terms, the <RepoLink path="/blob/main/LICENSE">MIT license</RepoLink>.
+
+## Changes to these terms
+
+We can change these terms. The version on this page is the one that counts, and every earlier one is in its <RepoLink path="/commits/main/apps/web/content/legal/terms.mdx">public history</RepoLink>.
+
+## Contact
+
+Please <RepoLink path="/issues">open an issue on GitHub</RepoLink>. Issues are public, so leave out private information. If you have found a weakness, use the [private form](/security#report-a-vulnerability) instead.
+
+Azara is an independent project. It is not affiliated with Robinhood.

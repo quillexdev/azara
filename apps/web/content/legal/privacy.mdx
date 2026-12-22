@@ -1,0 +1,64 @@
+You can use Azara without an account, a name or an email address. This page says which data comes up anyway, where it goes, and what we can't delete. "We" means the people who develop Azara and run its services.
+
+## In short
+
+- We don't use trackers, ads or analytics, and we don't sell data.
+- Everything on the chain is public, and nobody can delete it.
+- The servers behind this website see your IP address and what you ask them for, like every web server.
+
+## What is public
+
+Transactions, balances and claims are on <ChainName/>, where everyone can read them. From this public data Azara makes files that are also public:
+
+- the ledger of every epoch, with the addresses and balances of the token's holders
+- the list of payouts, with address and amount
+- the rules of a distributor, including the addresses it pays by a fixed list or excludes
+
+They have to be public, because otherwise nobody could check a payout. They show addresses, not names. But if somebody knows that an address is yours, they can also see what you hold and what you have received. We can't remove anything from the chain. We also don't change ledgers, because their proofs would stop working.
+
+## What the servers see
+
+When you open a page or when it asks the API for data, your browser sends your IP address, the time, the page or the data you asked for, and some details about the browser. If you look up an address on the claim page, that address is part of the request. So the logs can show that somebody with your IP address asked about it.
+
+We use the IP address to limit how many requests one visitor can make, and the logs to find errors and to stop attacks. We don't use them to find out who you are. The logs are deleted when the storage period of our hosting providers ends. We don't keep copies.
+
+## What you give us yourself
+
+- **As an issuer:** the name, the description and the website of your distributor, signed with your wallet. They are public. You can change them at any time on the [Manage](/manage) page. Our backups keep the older version for up to seven days.
+- **As an issuer:** the rules of your distributor. They are public, and they stay stored for as long as somebody may want to check an epoch. If you publish rules that no distributor uses, we delete them after seven days.
+- **On GitHub:** what you write there. GitHub's own privacy rules apply to it.
+
+## What stays in your browser
+
+- your choice of a light or a dark page, in a cookie called `azara_theme`
+- which kind of wallet you used last, so that you can connect again without choosing. The entry is called `azara_wallet`
+- what you have typed on the create page, until you finish or close the tab
+
+We don't use any of this to recognize you. You can delete it in your browser at any time.
+
+## Your wallet
+
+This website sees the address of the wallet that you connect. It never sees your private key or your recovery phrase, and it never asks for them. Your wallet is a product of another company and has its own privacy rules.
+
+## Who else is involved
+
+| Provider | What for | What it sees |
+|---|---|---|
+| Vercel | This website | IP address and requested pages |
+| Railway | The API, the database and Azara's other services | IP address and requested data, and everything that Azara stores |
+| The operator of the RPC endpoint, <RpcUrl/> | Your browser reads the chain there and follows your transactions | IP address and the addresses you ask about |
+| GitHub | Source code, issues and reports | What you do there |
+
+These companies can process data in countries other than yours, such as the United States. We don't pass data on to anyone else, unless the law forces us to.
+
+If you follow a link to another website, such as the block explorer, the rules of that website apply.
+
+## Questions and requests
+
+You can ask what we store about you, and ask us to correct or delete it. <RepoLink path="/issues">Open an issue on GitHub</RepoLink> and say which address or distributor it is about. Issues are public, so leave out everything that others shouldn't know. We may ask you to sign a message with your wallet, to be sure that the address is yours.
+
+If you don't want to use our servers at all, you can [claim without this website](/docs/claim-without-this-website).
+
+## Changes
+
+If Azara begins to handle data differently, we change this page. Every earlier version is in its <RepoLink path="/commits/main/apps/web/content/legal/privacy.mdx">public history</RepoLink>.
