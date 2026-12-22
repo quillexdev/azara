@@ -3,10 +3,13 @@
 //
 //   pnpm --filter @azara/web run pictures --out /tmp/home [--scenarios live,empty] [--wallet] / /explore
 //   pnpm --filter @azara/web run pictures --out /tmp/gallery --gallery
+//   pnpm --filter @azara/web run pictures --then "node --input-type=module - < /tmp/flow.mjs"
 //
 // `--wallet` puts a test wallet into the browser. `--gallery` adds a page with every component in
-// all of its states. Every other option goes to shots.mjs. The build writes to .next, so never run
-// this twice at the same time on the same commit.
+// all of its states. `--then` runs a command in services/ops, where Playwright is, instead of taking
+// pictures. It gets SITE_URL, FIXTURE_PORT and WALLET_SCRIPT, the file that puts the wallet into a
+// page. `--skip-build` takes the last build of this commit. Every other option goes to shots.mjs.
+// The build writes to .next, so never run this twice at the same time on the same commit.
 import { spawn } from "node:child_process";
 import { cp, mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -14,7 +17,7 @@ import { join, resolve } from "node:path";
 import { startFixture } from "./fixture-api.mjs";
 
 const WEB = resolve(import.meta.dirname, "..");
-const SHOTS = resolve(WEB, "../../services/ops/scripts/shots.mjs");
+const OPS = resolve(WEB, "../../services/ops");
 const START_MS = 30_000;
 
 function take(args, name) {
@@ -48,11 +51,16 @@ async function waitFor(url) {
 const args = process.argv.slice(2);
 const out = resolve(take(args, "--out") ?? "/tmp/pictures");
 const scenarios = (take(args, "--scenarios") ?? "live").split(",");
-const hasWallet = args.includes("--wallet");
-const hasGallery = args.includes("--gallery");
-const shotArgs = [...args.filter((argument) => !["--wallet", "--gallery"].includes(argument)), ...(hasGallery ? ["/gallery"] : [])];
+const then = take(args, "--then");
+const [hasWallet, hasGallery, isBuilt] = ["--wallet", "--gallery", "--skip-build"].map((name) => {
+  const at = args.indexOf(name);
+  return at !== -1 && args.splice(at, 1).length === 1;
+});
+if (hasGallery) args.push("/gallery");
 
-const [apiPort, webPort] = [await freePort(), await freePort()];
+// The build contains its own addresses, so its ports belong to it.
+const portsFile = join(WEB, ".next/ports.json");
+const [apiPort, webPort] = isBuilt ? JSON.parse(await readFile(portsFile, "utf8")) : [await freePort(), await freePort()];
 const site = `http://localhost:${webPort}`;
 const env = {
   ...process.env,
@@ -64,12 +72,15 @@ const env = {
 };
 const next = join(WEB, "node_modules/.bin/next");
 
-const gallery = join(WEB, "app/(site)/gallery");
-if (hasGallery) await cp(join(import.meta.dirname, "gallery"), gallery, { recursive: true });
-await rm(join(WEB, ".next"), { recursive: true, force: true });
-const isBuilt = (await run(next, ["build"], { env })) === 0;
-await rm(gallery, { recursive: true, force: true });
-if (!isBuilt) process.exit(1);
+if (!isBuilt) {
+  const gallery = join(WEB, "app/(site)/gallery");
+  if (hasGallery) await cp(join(import.meta.dirname, "gallery"), gallery, { recursive: true });
+  await rm(join(WEB, ".next"), { recursive: true, force: true });
+  const code = await run(next, ["build"], { env });
+  await rm(gallery, { recursive: true, force: true });
+  if (code !== 0) process.exit(1);
+  await writeFile(portsFile, JSON.stringify([apiPort, webPort]));
+}
 
 let failed = false;
 for (const scenario of scenarios) {
@@ -82,11 +93,13 @@ for (const scenario of scenarios) {
   const server = spawn(next, ["start", "--port", String(webPort)], { cwd: WEB, env, stdio: ["ignore", log.fd, log.fd] });
   try {
     await waitFor(site);
-    const init = join(folder, "init.js");
-    if (hasWallet) {
-      await writeFile(init, `window.FIXTURE_PORT = ${apiPort};\n${await readFile(join(import.meta.dirname, "fixture-wallet.js"), "utf8")}`);
-    }
-    const code = await run("node", [SHOTS, site, "--out", folder, ...(hasWallet ? ["--init", init] : []), ...shotArgs]);
+    const wallet = join(folder, "wallet.js");
+    await writeFile(wallet, `window.FIXTURE_PORT = ${apiPort};\n${await readFile(join(import.meta.dirname, "fixture-wallet.js"), "utf8")}`);
+    const code = then === undefined
+      ? await run("node", ["scripts/shots.mjs", site, "--out", folder, ...(hasWallet ? ["--init", wallet] : []), ...args], { cwd: OPS })
+      : await run(then, [], {
+          cwd: OPS, shell: true, env: { ...process.env, SITE_URL: site, FIXTURE_PORT: String(apiPort), WALLET_SCRIPT: wallet },
+        });
     failed ||= code !== 0;
   } finally {
     server.kill();
