@@ -25,7 +25,7 @@ export default defineCommand({
       return { passed: isAsBuilt, summary: { checks, sources } };
     }
     const context = {
-      config, builds, operators, signal,
+      appEnv: config.appEnv, builds, operators, signal,
       minter: minterOf(env),
       explorer: new Explorer(config.explorerApiUrl),
       sourcify: new Sourcify(config.chainId),

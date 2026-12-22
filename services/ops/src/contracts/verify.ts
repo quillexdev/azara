@@ -1,5 +1,5 @@
 // Publishes the source of the deployed contracts, so that anyone can read it next to them.
-import type { ChainConfig } from "@azara/chain/config";
+import type { AppEnv } from "@azara/chain/config";
 import type { Explorer, SourceSubmission } from "@azara/chain/explorer";
 import type { Sourcify } from "@azara/chain/sourcify";
 import type { Address } from "@azara/protocol";
@@ -14,7 +14,7 @@ const ACCEPTED_WITHIN_MS = 2 * 60_000;
 const ASK_EVERY_MS = 5_000;
 
 export type VerifyContext = {
-  config: ChainConfig;
+  appEnv: AppEnv;
   builds: ContractBuilds;
   operators: Operators;
   minter: Address | null;
@@ -36,9 +36,9 @@ export type SourceResult = {
  * the source, which passes it on to the explorer.
  */
 export async function verifySource(context: VerifyContext, { name, address }: PlannedContract): Promise<SourceResult> {
-  const { config, builds, explorer, sourcify, signal } = context;
+  const { builds, explorer, sourcify, signal } = context;
   const build = builds.contracts[name];
-  const { args } = constructionOf(name, { ...context, appEnv: config.appEnv });
+  const { args } = constructionOf(name, context);
   const submission: SourceSubmission = {
     address,
     contractName: build.source,
