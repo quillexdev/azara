@@ -6,7 +6,7 @@ import { encodeFunctionData, keccak256, numberToHex, parseAbi } from "viem";
 import { readBeats } from "../../autopilot/services.ts";
 import { creationCode } from "../../contracts/build.ts";
 import { must, mustEqual } from "../check.ts";
-import { createDistributor, gained, holderRules, payIn, POOL, prepareClaim, publishRules, untilOpen, untilProposed, untilSafe } from "../distributors.ts";
+import { createDistributor, gained, holderRules, payIn, prepareClaim, publishRules, untilOpen, untilProposed, untilSafe } from "../distributors.ts";
 import type { Notes } from "../runner.ts";
 import { untilFound } from "./shared.ts";
 import type { FaultScenario, FaultWorld } from "./shared.ts";
@@ -19,6 +19,8 @@ const STEP = 7;
 const TOKEN = 10n ** 18n;
 const UNIT = TOKEN / 1_000n;
 const FIRST_BALANCE = 1_000n * TOKEN;
+/** Half an ETH. Everybody gets a few times the smallest payout that holders may have. */
+const LARGE_POOL = 500_000_000_000_000_007n;
 
 const BLOCK_GAS = 1_000_000_000n;
 const GAS_PER_ROW = 40_000n;
@@ -51,7 +53,8 @@ async function payLargest(world: FaultWorld, notes: Notes): Promise<void> {
 
 async function payHolders(world: FaultWorld, notes: Notes): Promise<void> {
   const { api, builds, chain, client, database: { db }, limits, minter, period, stranger } = world;
-  await chain.client.setBalance({ address: minter.address, value: HUNDRED_ETHER });
+  const issuer = world.nextIssuer();
+  for (const { address } of [minter, issuer]) await chain.client.setBalance({ address, value: HUNDRED_ETHER });
   const token = await minter.deploy(creationCode(builds.contracts.BusyToken, [minter.address]));
   const gas = GAS_PER_ROW * BigInt(AT_ONCE);
   const batches = (count: number) => Array.from({ length: count / AT_ONCE }, (_, i) => i * AT_ONCE);
@@ -63,7 +66,6 @@ async function payHolders(world: FaultWorld, notes: Notes): Promise<void> {
   const policyHash = await publishRules(world, holderRules(world, token, []));
   for (const first of otherHolders) await mint(first);
 
-  const issuer = world.nextIssuer();
   const { timestamp: startAt } = await client.getBlock();
   const { address } = await createDistributor(world, notes, { issuer, policyHash, startAt });
   const moved: Batch[] = [];
@@ -75,7 +77,7 @@ async function payHolders(world: FaultWorld, notes: Notes): Promise<void> {
   // Without money there is no epoch, so all periods up to here become one.
   const { timestamp: movedAt } = await client.getBlock();
   await untilSafe(world, startAt + ((movedAt - startAt) / period + 1n) * period);
-  const paid = await payIn(notes, issuer, address, POOL);
+  const paid = await payIn(notes, issuer, address, LARGE_POOL);
   const { timestamp: paidAt } = await client.getBlock({ blockNumber: paid.blockNumber });
 
   const { proposedAt } = await untilProposed(world, address);
@@ -125,7 +127,7 @@ function shareOut(batches: readonly Batch[], { startBlock, endBlock }: { startBl
     }
   }
   const all = weights.reduce((sum, weight) => sum + weight, 0n);
-  return weights.map((weight) => (POOL * weight) / all);
+  return weights.map((weight) => (LARGE_POOL * weight) / all);
 }
 
 export const LARGE: readonly FaultScenario[] = [

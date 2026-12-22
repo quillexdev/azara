@@ -11,7 +11,7 @@ import { generatePrivateKey, privateKeyToAddress } from "viem/accounts";
 import { lowercase } from "../../context.ts";
 import { creationCode } from "../../contracts/build.ts";
 import { must, mustEqual, present } from "../check.ts";
-import { createDistributor, holderRules, mintAbi, NOBODY, payIn, POOL, publishRules, readPayouts, untilOpen } from "../distributors.ts";
+import { createDistributor, HOLDER_POOL, holderRules, mintAbi, NOBODY, payIn, publishRules, readPayouts, untilOpen } from "../distributors.ts";
 import type { Notes, Scenario } from "../runner.ts";
 import { TEST_NETWORKS } from "../runner.ts";
 import { computeShares } from "../shares.ts";
@@ -33,6 +33,8 @@ export type HoldersRun = {
   payouts: PayoutsResponse["items"];
   /** The exchange that the rules leave out. */
   exchange: Address;
+  /** Somebody with so few tokens that the payout would be too small. */
+  crumbs: Address;
   /** Who bought at the last moment, what, and in which block. */
   buyer: { address: Address; amount: bigint; block: bigint };
   /** Before the first and after the last transfer. */
@@ -55,21 +57,24 @@ export async function observeHolders(world: World): Promise<HoldersRun> {
   const notes: Notes = { transaction: (hash) => void transactions.push(hash), evidence: () => undefined };
   const exchange = present(wallets.at(-1), "there is no wallet for the exchange");
   const holders = wallets.slice(0, -1);
-  const buyer = lowercase(privateKeyToAddress(generatePrivateKey()));
+  const [buyer, crumbs] = [lowercase(privateKeyToAddress(generatePrivateKey())), lowercase(privateKeyToAddress(generatePrivateKey()))];
 
   const token = await minter.deploy(creationCode(builds.contracts.StagingToken, [minter.address]));
   await shareOut(world, token, new Map([
     ...holders.map(({ address }) => [address, TOKEN * BigInt(100 + below(900))] as const),
     [exchange.address, 100_000n * TOKEN],
     [NOBODY, 5_000n * TOKEN],
+    [crumbs, TOKEN],
   ]));
-  const policyHash = await publishRules(world, holderRules(world, token, [exchange.address, NOBODY]));
+  const policy = holderRules(world, token, [exchange.address, NOBODY]);
+  const policyHash = await publishRules(world, policy);
   const startAt = (await client.getBlock()).timestamp + pace.headStart;
   const periodEnd = startAt + period;
   const issuer = world.nextIssuer();
   const { address: distributor } = await createDistributor(world, notes, { issuer, policyHash, startAt });
 
-  const accounts = [...wallets.map(({ address }) => address), buyer, NOBODY, distributor];
+  const targets = [...wallets.map(({ address }) => address), NOBODY, distributor];
+  const accounts = [...targets, buyer, crumbs];
   const noted = new Map<bigint, Promise<Balances>>();
   /** Asks the token for every balance at the end of a block. */
   const noteBalances = (block: bigint): Promise<Balances> => {
@@ -93,7 +98,7 @@ export async function observeHolders(world: World): Promise<HoldersRun> {
     return blockNumber;
   };
   await noteBalances(link.height);
-  await payIn(notes, issuer, distributor, POOL);
+  await payIn(notes, issuer, distributor, HOLDER_POOL);
 
   // Everybody sends something to somebody at some moment of the period, some of them twice. One
   // of them sends to the distributor itself, which then holds the token that it pays for.
@@ -104,7 +109,7 @@ export async function observeHolders(world: World): Promise<HoldersRun> {
   }));
   const moves = times.map(async ({ from, to, at }) => {
     await watch.untilTime(at);
-    const target = to ?? pick(accounts.filter((account) => account !== from.address && account !== buyer));
+    const target = to ?? pick(targets.filter((account) => account !== from.address));
     // Less than a tenth of what it has, so that a second transfer always works.
     await transfer(from, target, TOKEN + BigInt(below(8 * 10 ** 6)) * 10n ** 12n);
   });
@@ -129,13 +134,13 @@ export async function observeHolders(world: World): Promise<HoldersRun> {
   const unseen = logs.filter(({ blockNumber }) => !noted.has(blockNumber));
   mustEqual("the number of transfers that nobody noted", unseen.length, 0);
   const own = computeShares({
-    startBlock, endBlock, balances, pool: POOL, minAmount: 0n, excluded: [ZERO_ADDRESS, distributor, exchange.address, NOBODY],
+    startBlock, endBlock, balances, pool: HOLDER_POOL, minAmount: BigInt(policy.minAmount), excluded: [ZERO_ADDRESS, distributor, exchange.address, NOBODY],
   });
   return {
     distributor, token, own, first, last, transactions, transfers: logs.length,
     epoch: { startBlock, endBlock, total, root: shown.root, dataHash: shown.dataHash },
     payouts: await readPayouts(world, distributor, id),
-    exchange: exchange.address,
+    exchange: exchange.address, crumbs,
     buyer: { address: buyer, amount, block },
   };
 }
@@ -165,11 +170,12 @@ async function checkWindow(
 
 /** C5 */
 async function compareShares({ holders, api, client, signal, stranger }: ChainWorld, { evidence, transaction }: Notes): Promise<void> {
-  const { distributor, token, epoch, own, payouts, transfers, transactions } = await holders();
+  const { distributor, token, epoch, own, crumbs, payouts, transfers, transactions } = await holders();
   transactions.forEach(transaction);
   const byAccount = <T extends { account: string }>(items: T[]) => items.sort((a, b) => (a.account < b.account ? -1 : 1));
   const computed = byAccount([...own].map(([account, { weight, amount }]) => ({ account, weight: String(weight), amount: String(amount) })));
   mustEqual("the published shares", byAccount(payouts.map(({ account, weight, amount }) => ({ account, weight, amount }))), computed);
+  must(!own.has(crumbs), "the account with very few tokens gets a payout, so this doesn't show that small ones are left out");
   const total = [...own.values()].reduce((sum, { amount }) => sum + amount, 0n);
   mustEqual("the total on chain", epoch.total, total);
 
@@ -184,7 +190,7 @@ async function compareShares({ holders, api, client, signal, stranger }: ChainWo
   await patiently(signal, () =>
     client.call({ account: stranger.address, to: multicall, data: encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] }) }),
   );
-  evidence({ distributor, token, blocks: epoch.endBlock - epoch.startBlock, transfers, recipients: own.size, total, root: epoch.root });
+  evidence({ distributor, token, blocks: epoch.endBlock - epoch.startBlock, transfers, recipients: own.size, tooSmall: crumbs, total, root: epoch.root });
 }
 
 /** C6 */

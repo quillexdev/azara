@@ -14,7 +14,7 @@ import { NeedsAgent } from "../../autopilot/steps.ts";
 import { creationCode } from "../../contracts/build.ts";
 import { must, mustEqual, present } from "../check.ts";
 import {
-  countEpochs, createDistributor, holderRules, mintAbi, mustRefuse, payIn, POOL, publishRules, startPaying, stayQuiet, untilOpen, untilProposed, untilSafe,
+  countEpochs, createDistributor, HOLDER_POOL, holderRules, mintAbi, mustRefuse, payIn, POOL, publishRules, startPaying, stayQuiet, untilOpen, untilProposed, untilSafe,
 } from "../distributors.ts";
 import type { Notes } from "../runner.ts";
 import { patiently, readNow } from "../wallets.ts";
@@ -176,7 +176,7 @@ async function distrustToken(world: FaultWorld, notes: Notes): Promise<void> {
   }
   const hash = await publishRules(world, holderRules(world, token, []));
   const { timestamp } = await client.getBlock();
-  const { address, startAt } = await startPaying(world, notes, hash, { startAt: timestamp + LATER });
+  const { address, startAt } = await startPaying(world, notes, hash, { startAt: timestamp + LATER, pool: HOLDER_POOL });
   await watch.untilTime(startAt + period / 2n);
   const victim = present(holders[0], "nobody holds the token");
   const { transactionHash, logs } = await minter.send({ to: token, data: encodeFunctionData({ abi: shaveAbi, functionName: "shave", args: [victim, TOKEN] }) });
@@ -188,7 +188,7 @@ async function distrustToken(world: FaultWorld, notes: Notes): Promise<void> {
   const alarm = await untilAlarm(world, "publisher", "EPOCH_HELD", address);
   await stayQuiet(world);
   mustEqual("the number of epochs", await countEpochs(world, address), 0n);
-  mustEqual("the money", await readMoney(world, address), { available: POOL, reserved: 0n });
+  mustEqual("the money", await readMoney(world, address), { available: HOLDER_POOL, reserved: 0n });
   const [row] = await db.select({ status: tokens.status }).from(tokens).where(eq(tokens.address, token));
   mustEqual("what is noted about the token", row?.status, "unreliable");
   notes.evidence({ alarm, token, account: victim });

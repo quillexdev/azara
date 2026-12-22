@@ -1,9 +1,10 @@
 // What scenarios do with distributors again and again: publish rules, create, pay in, wait for an
 // epoch, and claim.
 import { safeBlock } from "@azara/chain/blocks";
+import { maxPoolOf } from "@azara/chain/config";
 import type { EpochOnChain } from "@azara/chain/distributor";
 import { revertName } from "@azara/chain/tx";
-import { hashPolicy, ZERO_ADDRESS } from "@azara/protocol";
+import { hashPolicy, lowestMinAmount, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, FixedPolicy, Hex, HoldersPolicy, Policy } from "@azara/protocol";
 import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
 import { payoutsResponse, policyCreatedResponse, proofResponse } from "@azara/protocol/api";
@@ -20,6 +21,8 @@ import type { World } from "./world.ts";
 
 /** A millionth of an ETH. It doesn't divide evenly, so that something is always left over. */
 export const POOL = 1_000_000_000_007n;
+/** What the holders of a token share. Each of 25 gets more than the smallest payout that they may have. */
+export const HOLDER_POOL = 300n * POOL;
 /** Far more than what rounding leaves over, and far less than a pool. */
 export const MIN_POOL = POOL / 1_000n;
 export const HOUR = 3_600n;
@@ -43,8 +46,10 @@ export function fixedRules(world: World, shares: readonly { account: Address; sh
   };
 }
 
+/** Holders have to accept that very small payouts are left out, see D-53. */
 export function holderRules(world: World, token: Address, exclude: readonly Address[], common: Common = {}): HoldersPolicy {
-  return { ...commonRules(world, common), mode: "holders-twab", token, exclude: sorted(exclude, (address) => address) };
+  const minAmount = lowestMinAmount(maxPoolOf(world.config, common.asset ?? ZERO_ADDRESS));
+  return { ...commonRules(world, { minAmount, ...common }), mode: "holders-twab", token, exclude: sorted(exclude, (address) => address) };
 }
 
 /** What everybody gets from fixed shares, by the formula in docs/04 and not by an engine. */

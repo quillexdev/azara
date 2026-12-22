@@ -2,13 +2,14 @@
 // after a minute, and the autopilot does the rest on its own, although it is killed again and
 // again. It runs every suite of the public environments as one of its steps.
 import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { Db } from "@azara/db";
 import { launchSteps, opsRuns, outboxTxs } from "@azara/db/schema";
 import type { Address } from "@azara/protocol";
 import { factoryAbi } from "@azara/protocol/abi";
-import { TESTNET_STEPS } from "@azara/protocol/launch";
 import { pause } from "@azara/shared";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import pg from "pg";
@@ -19,7 +20,6 @@ import type { Outcome, Run } from "../command.ts";
 import { lowercase, openChain, rehearsalAccess, treasuryAccess } from "../context.ts";
 import { planContracts } from "../contracts/plan.ts";
 import { databaseAdmin } from "../database.ts";
-import type { DatabaseAdmin } from "../database.ts";
 import { must, mustEqual } from "./check.ts";
 import { crewOf } from "./faults/control.ts";
 import { runScenarios, stageOf } from "./runner.ts";
@@ -63,12 +63,13 @@ const STOP_TELLING = "drop function if exists tell_launch cascade";
 class Autopilot {
   /** What it did each time that it was killed. */
   readonly deaths: string[] = [];
-  /** How often it ended without having been killed. It never should. */
+  /** How often it ended on its own. It never should. */
   crashes = 0;
   readonly #beforeStart: () => Promise<void>;
-  #child: ReturnType<typeof spawn> | null = null;
-  #isWanted = true;
   readonly #work: Promise<void>;
+  /** Whoever ends the process takes it from here first. */
+  #child: ChildProcess | null = null;
+  #isWanted = true;
 
   constructor(beforeStart: () => Promise<void>) {
     this.#beforeStart = beforeStart;
@@ -80,31 +81,36 @@ class Autopilot {
       const child = spawn(process.execPath, [MAIN, "autopilot"], { detached: true, stdio: ["ignore", "inherit", "inherit", "ipc"] });
       this.#child = child;
       await once(child, "exit");
-      if (this.#child === child) {
-        this.#child = null;
-        if (this.#isWanted) this.crashes++;
-      }
-      await pause(START_AGAIN_MS);
+      if (this.#take() !== null) this.crashes++;
+      await sleep(START_AGAIN_MS);
       await this.#beforeStart();
     }
   }
 
-  /** Kills it the first time that it does this. */
-  kill(doing: string): void {
-    const pid = this.#child?.pid;
-    if (pid === undefined || !DEATHS.includes(doing) || this.deaths.includes(doing)) return;
-    this.deaths.push(doing);
+  #take(): ChildProcess | null {
+    const child = this.#child;
     this.#child = null;
-    process.kill(-pid, "SIGKILL");
+    return child;
+  }
+
+  /** Kills it the first time that it does this. While it is dead already, somebody has to say so once more. */
+  kill(doing: string): void {
+    if (this.#child === null || !DEATHS.includes(doing) || this.deaths.includes(doing)) return;
+    this.deaths.push(doing);
+    killGroup(this.#take());
   }
 
   async stop(): Promise<void> {
     this.#isWanted = false;
-    this.#child?.kill("SIGTERM");
-    await Promise.race([this.#work, pause(STOP_WITHIN_MS)]);
-    const pid = this.#child?.pid;
-    if (pid !== undefined) process.kill(-pid, "SIGKILL");
+    const child = this.#take();
+    child?.kill("SIGTERM");
+    const hasEnded = await Promise.race([this.#work.then(() => true), sleep(STOP_WITHIN_MS, false)]);
+    if (!hasEnded) killGroup(child);
   }
+}
+
+function killGroup(child: ChildProcess | null): void {
+  if (child?.pid !== undefined) process.kill(-child.pid, "SIGKILL");
 }
 
 async function surviveEveryStep(run: LaunchRun, notes: Notes): Promise<void> {
@@ -142,17 +148,18 @@ async function surviveEveryStep(run: LaunchRun, notes: Notes): Promise<void> {
       autopilot.kill(`${current} ${payload}`);
     }
   });
-  let isReady = false;
-  try {
+  const play = async (): Promise<boolean> => {
     await untilStep(run, "T1", "waiting", startedAt);
-    isReady = await TOOLS.run(["acceptance", "pre-contract"], signal);
+    const wasReady = await TOOLS.run(["acceptance", "pre-contract"], signal);
     await pause(Math.max(0, startedAt + OWNER_PAYS_AFTER_MS - Date.now()), signal);
     must(await TOOLS.run(["rehearsal-fund"], signal), "the Treasury got no money");
     await untilStep(run, "T8", "done", startedAt);
-  } finally {
+    return wasReady;
+  };
+  const isReady = await play().finally(async () => {
     await autopilot.stop();
     await listener.query(STOP_TELLING).finally(() => listener.end());
-  }
+  });
 
   await lookBack();
   const steps = await db.select().from(launchSteps).orderBy(asc(launchSteps.id));
