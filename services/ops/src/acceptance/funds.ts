@@ -7,17 +7,21 @@ import type { Logger } from "@azara/shared";
 import { encodeFunctionData, parseAbi } from "viem";
 import type { LocalAccount, PublicClient } from "viem";
 import type { Operators } from "../context.ts";
-import { readGasPrices } from "../gas.ts";
+import { priceOf, readGasPrices } from "../gas.ts";
 import { withTreasury } from "../treasury.ts";
 import { present } from "./check.ts";
+import { HOLDER_POOL, POOL } from "./distributors.ts";
 import type { Wallet } from "./wallets.ts";
 
 /**
- * Gas for everything that one wallet does in the longest suite, and for what a node wants to see
- * before it accepts a transaction, which is more than twice the price of it.
+ * What one wallet may need for a run of the longest suite. On the private chain, an issuer needed 15
+ * million gas, the first wallet 4 million, and any other 1 million. That is more than they used,
+ * because a node only accepts a transaction from somebody who could pay for it more than twice.
  */
-const ISSUER_GAS = 25_000_000n;
-const WALLET_GAS = 2_500_000n;
+const ISSUER_USAGE = { gas: 20_000_000n, bytes: 20_000n };
+const WALLET_USAGE = { gas: 2_000_000n, bytes: 4_000n };
+/** What one issuer may have to pay into its distributors. */
+const ISSUER_POOLS = HOLDER_POOL + 20n * POOL;
 
 const shareAbi = parseAbi([
   "struct Payment { address target; bool allowFailure; uint256 value; bytes callData; }",
@@ -36,26 +40,29 @@ export type FundOptions = {
   signal: AbortSignal;
 };
 
-/** Fills up every wallet that has less than half of what it may need. */
-export async function fundWallets(options: FundOptions, wallets: readonly Wallet[], issuers: readonly Wallet[]): Promise<void> {
+/**
+ * Fills up every wallet to what a whole run may need. The first `payers` of them create contracts and
+ * pay into them, and the very first one also hands out the money.
+ */
+export async function fundWallets(options: FundOptions, wallets: readonly Wallet[], payers: number): Promise<void> {
   const { client, config } = options;
-  const { price } = await readGasPrices(client);
+  const prices = await readGasPrices(client);
   const balances = await Promise.all(wallets.map(({ address }) => client.getBalance({ address })));
-  const missing = wallets.map((wallet, i) => {
-    const need = (issuers.includes(wallet) ? ISSUER_GAS : WALLET_GAS) * price;
-    const balance = balances[i] ?? 0n;
-    return { wallet, value: balance * 2n < need ? need - balance : 0n };
-  });
+  const missing = wallets.map((wallet, i) => ({
+    wallet, value: (i < payers ? priceOf(ISSUER_USAGE, prices) + ISSUER_POOLS : priceOf(WALLET_USAGE, prices)) - (balances[i] ?? 0n),
+  }));
   const [first, ...others] = missing;
   const bank = present(first, "there are no test wallets");
   const payments = others.filter(({ value }) => value > 0n);
   const shared = payments.reduce((sum, { value }) => sum + value, 0n);
-  if (bank.value + shared === 0n) return;
-
-  await withTreasury({ ...options, wallets: [bank.wallet.address] }, (treasury) =>
-    treasury.send({ purpose: `test-wallets:${Date.now()}`, to: bank.wallet.address, data: "0x", value: bank.value + shared }),
-  );
-  if (shared === 0n) return;
+  // A run that was killed may have left more with the first wallet than it needs itself.
+  const wanted = bank.value + shared;
+  if (wanted > 0n) {
+    await withTreasury({ ...options, wallets: [bank.wallet.address] }, (treasury) =>
+      treasury.send({ purpose: `test-wallets:${Date.now()}`, to: bank.wallet.address, data: "0x", value: wanted }),
+    );
+  }
+  if (payments.length === 0) return;
   const multicall = present(chainById(config.chainId).contracts?.multicall3, "this chain has no Multicall3").address;
   const data = encodeFunctionData({
     abi: shareAbi, functionName: "aggregate3Value",

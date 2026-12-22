@@ -100,7 +100,7 @@ export async function withWorld<T>(run: WorldRun, use: (world: World) => Promise
   const at = (index: number) => present(wallets[index], `there is no test wallet ${index}`);
   const issuers = wallets.slice(1, 5);
   await fundWallets(
-    { account: env.DEPLOYER_PRIVATE_KEY, operators, config, client, database, maxFee: env.MAX_TX_FEE_WEI, log, signal }, wallets, issuers,
+    { account: env.DEPLOYER_PRIVATE_KEY, operators, config, client, database, maxFee: env.MAX_TX_FEE_WEI, log, signal }, wallets, 1 + issuers.length,
   );
 
   const limitOf = (functionName: keyof World["limits"]) => client.readContract({ abi: factoryAbi, address: config.factory, functionName });

@@ -186,8 +186,8 @@ that can't show anything in this environment is skipped, and says why.
   ends, and the next run removes it. Its last line in the log says the same, so save that one.
 - **In staging** a suite hides every distributor of the test wallets when it ends, also when it has
   failed or was stopped. Whatever a killed run has left in the directory goes with the next run.
-- **What a run needs.** The Treasury fills up those of the 25 test wallets that have less than half of
-  what they may need. They keep what is left, so the next run costs less.
+- **What a run needs.** The Treasury fills up every one of the 25 test wallets to what a whole run may
+  need. They keep what is left, so the next run costs less.
 - **On the workbench** everything runs on one machine, with the same commands. Without `--web` the
   scenarios that need a page fail:
 

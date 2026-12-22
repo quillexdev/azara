@@ -1,10 +1,11 @@
 // What Azara's transactions cost. The measured gas is in one table, and every amount of
 // money that `ops` asks for or hands out is computed from it. See docs/10 section 6.
+import type { AppEnv } from "@azara/chain/config";
 import type { Hex } from "@azara/protocol";
 import { concatHex, keccak256, toHex } from "viem";
 import type { PublicClient } from "viem";
 
-type Usage = {
+export type Usage = {
   gas: bigint;
   /** The size of the calldata, which is what the L1 share depends on. */
   bytes: bigint;
@@ -50,6 +51,12 @@ const ACCEPTANCE: Record<Action, bigint> = {
   transferToken: 120n,
 };
 
+/**
+ * What a launch pays into its distributors in ETH, most of it for the holders of a token. Nothing comes
+ * back. Production has no suite that does this, and its first payout is counted by itself.
+ */
+const POOLS_OF_LAUNCH = 600_000_000_000_000n;
+
 /** Production's shortest period is a day, and it is meant to serve this many distributors. */
 const EPOCHS_PER_DAY = 20n;
 const RESERVE_DAYS = 90n;
@@ -57,7 +64,7 @@ const RUNS = 3n;
 /** Shared by the three wallets that get the first payout of production. */
 export const CANARY_VALUE = 3_000_000_000_000_000n;
 
-/** Both public networks never charge less. The private chain does, which would make every estimate useless. */
+/** Both public networks never charge less. A chain in a test does, which would make every estimate useless. */
 const LOWEST_PRICE = 10_000_000n;
 const SAMPLE_WORDS = 32;
 const SAMPLE_BYTES = BigInt(32 * SAMPLE_WORDS);
@@ -84,10 +91,10 @@ export async function readGasPrices(client: PublicClient): Promise<GasPrices> {
   return { price: price > LOWEST_PRICE ? price : LOWEST_PRICE, l1GasPerByte: (share + SAMPLE_BYTES - 1n) / SAMPLE_BYTES };
 }
 
-function costOf(action: Action, { price, l1GasPerByte }: GasPrices): bigint {
-  const { gas, bytes } = MEASURED[action];
-  return (gas + bytes * l1GasPerByte) * price;
-}
+/** What this much use of the network costs, in wei. */
+export const priceOf = ({ gas, bytes }: Usage, { price, l1GasPerByte }: GasPrices): bigint => (gas + bytes * l1GasPerByte) * price;
+
+const costOf = (action: Action, prices: GasPrices): bigint => priceOf(MEASURED[action], prices);
 
 /** What each operator spends in one day, in wei. */
 export function operatorNeeds(prices: GasPrices): { publisher: bigint; attester: bigint } {
@@ -114,9 +121,10 @@ function roundUp(value: bigint): bigint {
 }
 
 /** `deployGas` is what the target network estimates for creating the contracts, L1 share included. */
-export function fundingFor(prices: GasPrices, deployGas: bigint): Funding {
+export function fundingFor(prices: GasPrices, deployGas: bigint, appEnv: AppEnv): Funding {
   const deploy = RUNS * deployGas * prices.price;
-  const run = Object.entries(ACCEPTANCE).reduce((sum, [action, times]) => sum + times * costOf(action as Action, prices), 0n);
+  const pools = appEnv === "production" ? 0n : POOLS_OF_LAUNCH;
+  const run = Object.entries(ACCEPTANCE).reduce((sum, [action, times]) => sum + times * costOf(action as Action, prices), pools);
   const { publisher, attester } = operatorNeeds(prices);
   const reserve = RESERVE_DAYS * (publisher + attester);
   const tests = RUNS * run;

@@ -31,7 +31,7 @@ export async function estimateFunding(
     client.getBalance({ address: treasury }),
     ...creations.map((data) => client.estimateGas({ account: treasury, data })),
   ]);
-  return { ...fundingFor(prices, gas.reduce((sum, used) => sum + used, 0n)), address: treasury, balance };
+  return { ...fundingFor(prices, gas.reduce((sum, used) => sum + used, 0n), config.appEnv), address: treasury, balance };
 }
 
 export type GasShare = {
