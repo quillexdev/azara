@@ -20,7 +20,7 @@ export function Logo({ className }: { className?: string }) {
   return (
     <svg aria-hidden="true" className={cx("h-8 shrink-0", className)} focusable="false" viewBox="0 0 98 32">
       <path className="fill-leaf" d={MARK} />
-      <path className="fill-ink" d={NAME} fillRule="evenodd" transform="translate(38 12.7) scale(.8)" />
+      <path className="fill-ink" d={NAME} fillRule="evenodd" transform="translate(38 8) scale(.8)" />
     </svg>
   );
 }

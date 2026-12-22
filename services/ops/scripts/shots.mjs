@@ -8,6 +8,7 @@
 //   --themes light,dark
 //   --init <file>                a script that runs in every page before its own scripts
 //   --cookie <name=value>        for example the preview cookie of the closed site, can be repeated
+//   --click <selector>           pressed before the picture, for example "text=Connect wallet", can be repeated
 //
 // Writes <page>-<width>-<theme>.png and report.json. The exit code is 1 when anything was found.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -20,6 +21,8 @@ const PAGES_AT_ONCE = 4;
 const HEIGHT = 900;
 /** Some pages never fall silent, so this is how long to wait for it. */
 const SETTLE_MS = 3_000;
+/** What a page needs to draw the effect of a click. */
+const DRAWING_MS = 250;
 const RULES = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
 
 const { values, positionals } = parseArgs({
@@ -30,6 +33,7 @@ const { values, positionals } = parseArgs({
     themes: { type: "string", default: "light,dark" },
     init: { type: "string" },
     cookie: { type: "string", multiple: true, default: [] },
+    click: { type: "string", multiple: true, default: [] },
   },
 });
 const [baseUrl, ...paths] = positionals;
@@ -50,6 +54,12 @@ function findOverflow() {
     .filter((element) => element.getBoundingClientRect().right > clientWidth + 1)
     .slice(0, 5)
     .map((element) => `${element.tagName.toLowerCase()}.${String(element.getAttribute("class")).slice(0, 80)}`);
+}
+
+async function settle(page) {
+  await page.waitForLoadState("networkidle", { timeout: SETTLE_MS }).catch(() => null);
+  await page.waitForTimeout(DRAWING_MS);
+  await page.evaluate(() => document.fonts.ready.then(() => null));
 }
 
 async function shoot(browser, { path, width, theme }) {
@@ -78,8 +88,11 @@ async function shoot(browser, { path, width, theme }) {
     });
 
     const response = await page.goto(path, { waitUntil: "load" });
-    await page.waitForLoadState("networkidle", { timeout: SETTLE_MS }).catch(() => null);
-    await page.evaluate(() => document.fonts.ready.then(() => null));
+    await settle(page);
+    for (const selector of values.click) {
+      await page.locator(selector).first().click();
+      await settle(page);
+    }
     const picture = `${nameOf(path)}-${width}-${theme}.png`;
     await page.screenshot({ path: join(values.out, picture), fullPage: true });
     const { violations } = await new AxeBuilder({ page }).withTags(RULES).analyze();

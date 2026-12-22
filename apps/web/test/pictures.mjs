@@ -2,11 +2,13 @@
 // pictures of the given pages with services/ops/scripts/shots.mjs.
 //
 //   pnpm --filter @azara/web run pictures --out /tmp/home [--scenarios live,empty] [--wallet] / /explore
+//   pnpm --filter @azara/web run pictures --out /tmp/gallery --gallery
 //
-// `--wallet` puts a test wallet into the browser. Every other option goes to shots.mjs. The build
-// writes to .next, so never run this twice at the same time on the same commit.
+// `--wallet` puts a test wallet into the browser. `--gallery` adds a page with every component in
+// all of its states. Every other option goes to shots.mjs. The build writes to .next, so never run
+// this twice at the same time on the same commit.
 import { spawn } from "node:child_process";
-import { mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { startFixture } from "./fixture-api.mjs";
@@ -47,7 +49,8 @@ const args = process.argv.slice(2);
 const out = resolve(take(args, "--out") ?? "/tmp/pictures");
 const scenarios = (take(args, "--scenarios") ?? "live").split(",");
 const hasWallet = args.includes("--wallet");
-const shotArgs = args.filter((argument) => argument !== "--wallet");
+const hasGallery = args.includes("--gallery");
+const shotArgs = [...args.filter((argument) => !["--wallet", "--gallery"].includes(argument)), ...(hasGallery ? ["/gallery"] : [])];
 
 const [apiPort, webPort] = [await freePort(), await freePort()];
 const site = `http://localhost:${webPort}`;
@@ -61,8 +64,12 @@ const env = {
 };
 const next = join(WEB, "node_modules/.bin/next");
 
+const gallery = join(WEB, "app/(site)/gallery");
+if (hasGallery) await cp(join(import.meta.dirname, "gallery"), gallery, { recursive: true });
 await rm(join(WEB, ".next"), { recursive: true, force: true });
-if ((await run(next, ["build"], { env })) !== 0) process.exit(1);
+const isBuilt = (await run(next, ["build"], { env })) === 0;
+await rm(gallery, { recursive: true, force: true });
+if (!isBuilt) process.exit(1);
 
 let failed = false;
 for (const scenario of scenarios) {
