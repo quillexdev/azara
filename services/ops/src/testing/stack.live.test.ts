@@ -1,0 +1,124 @@
+// The commands of `ops` against a complete Azara. This takes longer than the other tests.
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { openDatabase } from "@azara/db";
+import type { Database } from "@azara/db";
+import { contractArtifacts, opsRuns, outboxTxs } from "@azara/db/schema";
+import type { Address } from "@azara/protocol";
+import { desc, eq } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { openRehearsalChain } from "../rehearsal-chain.ts";
+import type { RehearsalChain } from "../rehearsal-chain.ts";
+import { startStack } from "./stack.ts";
+import type { Stack } from "./stack.ts";
+
+const LONG = 150_000;
+let stack: Stack;
+let database: Database;
+let chain: RehearsalChain;
+
+beforeAll(async () => {
+  stack = await startStack();
+  database = openDatabase({ url: stack.env.DATABASE_URL ?? "" });
+  chain = openRehearsalChain(stack.env.RPC_URLS_A ?? "", stack.env.CHAIN_ADMIN_SECRET ?? "");
+}, LONG);
+afterAll(async () => {
+  await database.close();
+  await stack.stop();
+}, LONG);
+
+/** Runs a command and returns what it found out. No command may ever show a secret. */
+async function run(...command: string[]) {
+  const { code, output } = await stack.ops(...command);
+  for (const name of ["DEPLOYER_PRIVATE_KEY", "TEST_MNEMONIC", "APP_DB_PASSWORD", "MIGRATOR_DB_PASSWORD", "CHAIN_ADMIN_SECRET"]) {
+    expect(output, name).not.toContain(stack.env[name]);
+  }
+  const finished = output.split("\n").find((line) => line.includes('"msg":"finished"')) ?? "{}";
+  return { code, output, summary: (JSON.parse(finished) as { summary?: Record<string, unknown> }).summary };
+}
+
+const factory = () => chain.client.getCode({ address: stack.env.FACTORY_ADDRESS as Address });
+
+it("runs with contracts, money and every service", async () => {
+  const { code, summary } = await run("status");
+  expect(code).toBe(0);
+  expect(summary?.contracts).toMatchObject([
+    { name: "AzaraFactory", address: stack.env.FACTORY_ADDRESS, isDeployed: true }, { name: "StagingUSD", isDeployed: true },
+    { name: "StagingToken", isDeployed: true }, { name: "RehearsalWETH", isDeployed: true },
+  ]);
+  expect(summary?.wallets).toMatchObject([
+    { wallet: "treasury", transactions: 6 }, { wallet: "publisher", address: stack.env.PUBLISHER_ADDRESS }, { wallet: "attester", address: stack.env.ATTESTER_ADDRESS },
+  ]);
+  expect(JSON.stringify(summary?.wallets)).not.toContain('"balance":"0"');
+  const services = summary?.services as { service: string; state: string }[];
+  expect(services.map(({ service }) => service).sort()).toEqual([...stack.services].sort());
+  expect(services.map(({ state }) => state)).toEqual(services.map(() => "working"));
+  expect((summary?.runs as { command: string; passed: boolean }[]).map(({ command, passed }) => [command, passed])).toEqual([
+    ["distribute-gas", true], ["contracts-deploy", true], ["database-setup", true],
+  ]);
+}, LONG);
+
+it("deploys only once, and says that the contracts are as they were built", async () => {
+  const again = await run("contracts-deploy");
+  expect(again.code).toBe(1);
+  expect(again.summary?.error).toBe("every contract was deployed before, so nothing was sent");
+  const verified = await run("contracts-verify");
+  expect(verified.code).toBe(0);
+  expect(verified.summary?.sources).toBe("this environment has no explorer");
+  expect((await database.db.select().from(contractArtifacts)).map(({ commit }) => commit)).toEqual(Array.from({ length: 3 }, () => stack.env.APP_COMMIT));
+}, LONG);
+
+it("knows what a launch would cost, and which commands there are", async () => {
+  const estimate = await run("estimate-funding");
+  expect(estimate.code).toBe(0);
+  expect(BigInt(String(estimate.summary?.required))).toBeGreaterThan(10n ** 16n);
+  const unknown = await run("make-money");
+  expect(unknown.code).toBe(2);
+  expect(unknown.output).toContain('there is no command \\"make-money\\"');
+}, LONG);
+
+it("gives the database back when a reset is stopped in the middle", async () => {
+  const child = spawn(process.execPath, ["services/ops/src/main.ts", "rehearsal-reset", ...stack.services], {
+    cwd: path.resolve(import.meta.dirname, "../../../.."), env: { ...process.env, ...stack.env }, stdio: ["ignore", "pipe", "inherit"],
+  });
+  let output = "";
+  child.stdout.on("data", (part: Buffer) => {
+    output += part.toString("utf8");
+    if (output.includes("the chain and the database are empty")) child.kill("SIGTERM");
+  });
+  expect(await new Promise((resolve) => child.once("exit", resolve))).toBe(1);
+  const [last] = await database.db.select().from(opsRuns).orderBy(desc(opsRuns.id)).limit(1);
+  expect(last).toMatchObject({ passed: false, summary: { error: "received SIGTERM" } });
+}, LONG);
+
+it("starts from nothing after a reset, and can be deployed at the same address", async () => {
+  const reset = await run("rehearsal-reset", ...stack.services);
+  expect(reset.summary).toMatchObject({ services: stack.services });
+  expect(reset.code).toBe(0);
+  expect(await database.db.select().from(outboxTxs)).toEqual([]);
+  expect((await database.db.select().from(opsRuns)).map(({ command }) => command)).toEqual([`rehearsal-reset ${stack.services.join(" ")}`]);
+  expect(await factory()).toBeUndefined();
+  const status = await run("status");
+  expect(status.summary?.wallets).toMatchObject(Array.from({ length: 3 }, () => ({ balance: "0", transactions: 0 })));
+  expect(status.summary?.contracts).toMatchObject(Array.from({ length: 4 }, () => ({ isDeployed: false })));
+
+  const poor = await run("contracts-deploy");
+  expect(poor.code).toBe(1);
+  expect(poor.summary?.error).toContain("holds only 0");
+  const [wallet] = status.summary?.wallets as { address: Address }[];
+  await chain.client.setBalance({ address: wallet?.address ?? "0x", value: 10n ** 20n });
+  expect((await run("contracts-deploy")).code).toBe(0);
+  expect(await factory()).toBeDefined();
+  const rows = await database.db.select().from(outboxTxs).where(eq(outboxTxs.status, "confirmed"));
+  expect(rows.map(({ nonce }) => nonce)).toEqual([0, 1, 2, 3]);
+}, LONG);
+
+it("leaves nothing behind", async () => {
+  const other = await startStack({ isEmpty: true });
+  const folder = path.dirname(other.envFile);
+  expect(existsSync(folder)).toBe(true);
+  await other.stop();
+  expect(existsSync(folder)).toBe(false);
+  await expect(fetch(other.env.RPC_URLS_A ?? "")).rejects.toThrow();
+}, LONG);

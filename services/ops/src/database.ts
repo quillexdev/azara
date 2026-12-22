@@ -15,16 +15,15 @@ export const databaseAdmin = {
 
 export type DatabaseAdmin = z.infer<z.ZodObject<typeof databaseAdmin>>;
 
-/** Creates the three roles, or gives them these passwords, and brings the tables up to date. */
-export async function setUpDatabase(env: DatabaseAdmin): Promise<string[]> {
+/** Creates the three roles, or gives them these passwords. */
+export async function prepareDatabase(env: DatabaseAdmin): Promise<void> {
   await prepareRoles(env.DATABASE_ADMIN_URL, {
     app: env.APP_DB_PASSWORD, attester: env.ATTESTER_DB_PASSWORD, migrator: env.MIGRATOR_DB_PASSWORD,
   });
-  return await migrateAsOwner(env);
 }
 
-/** The tables belong to the role that creates them, so that has to be the migrator. */
-async function migrateAsOwner(env: DatabaseAdmin): Promise<string[]> {
+/** Brings the tables up to date. They belong to the role that creates them, so that has to be the migrator. */
+export async function migrateDatabase(env: DatabaseAdmin): Promise<string[]> {
   const url = new URL(env.DATABASE_ADMIN_URL);
   url.username = "azara_migrator";
   url.password = encodeURIComponent(env.MIGRATOR_DB_PASSWORD);
@@ -62,5 +61,5 @@ export async function rebuildDatabase(env: DatabaseAdmin): Promise<string[]> {
     await client.query("create schema public authorization azara_migrator");
     await client.query("commit");
   });
-  return await migrateAsOwner(env);
+  return await migrateDatabase(env);
 }
