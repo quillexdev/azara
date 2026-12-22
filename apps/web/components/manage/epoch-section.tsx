@@ -55,7 +55,7 @@ function Stoppable({ distributor: { address, asset }, epoch, onChanged }: Omit<P
         <Action
           onDone={() => { setIsOpen(false); onChanged(); }}
           run={async (send) => send((await loadCalls()).cancelEpoch(address, id), {
-            done: `Epoch ${id} stopped`, texts: { WrongStatus: "Claims are open, so this epoch can't be stopped any more." },
+            done: `Epoch ${id} stopped`, texts: { WrongStatus: "This epoch is open for claims already, or somebody has stopped it." },
           })}
           variant="danger"
         >

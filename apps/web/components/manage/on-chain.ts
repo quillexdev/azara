@@ -27,14 +27,13 @@ export type OnChain = {
   pendingOperators: { publisher: Address; attester: Address; effectiveAt: number } | null;
   policyHash: Hex;
   pendingPolicy: { policyHash: Hex; effectiveAt: number } | null;
-  nextPeriodStart: number;
   /** Null before the first one. Only the latest epoch can still be stopped. */
   latest: LatestEpoch | null;
 };
 
 export async function readOnChain(client: ChainClient, address: Address): Promise<OnChain> {
   const contract = { address, abi: distributorAbi } as const;
-  const [owner, pendingOwner, publisher, attester, roles, policyHash, policy, nextPeriodStart, epochCount] = await Promise.all([
+  const [owner, pendingOwner, publisher, attester, roles, policyHash, policy, epochCount] = await Promise.all([
     client.readContract({ ...contract, functionName: "owner" }),
     client.readContract({ ...contract, functionName: "pendingOwner" }),
     client.readContract({ ...contract, functionName: "publisher" }),
@@ -42,7 +41,6 @@ export async function readOnChain(client: ChainClient, address: Address): Promis
     client.readContract({ ...contract, functionName: "pendingRoles" }),
     client.readContract({ ...contract, functionName: "policyHash" }),
     client.readContract({ ...contract, functionName: "pendingPolicy" }),
-    client.readContract({ ...contract, functionName: "nextPeriodStart" }),
     client.readContract({ ...contract, functionName: "epochCount" }),
   ]);
   const [nextPublisher, nextAttester, rolesAt] = roles;
@@ -56,7 +54,6 @@ export async function readOnChain(client: ChainClient, address: Address): Promis
     pendingOperators: rolesAt === 0n ? null : { publisher: lower(nextPublisher), attester: lower(nextAttester), effectiveAt: Number(rolesAt) },
     policyHash,
     pendingPolicy: policyAt === 0n ? null : { policyHash: nextPolicy, effectiveAt: Number(policyAt) },
-    nextPeriodStart: Number(nextPeriodStart),
     latest: epochCount === 0n ? null : await readEpoch(client, address, epochCount),
   };
 }

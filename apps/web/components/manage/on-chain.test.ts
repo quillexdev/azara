@@ -16,7 +16,7 @@ const [HASH, NEXT_HASH, ZERO_HASH] = [`0x${"ab".repeat(32)}`, `0x${"cd".repeat(3
 
 const QUIET: Record<string, unknown> = {
   owner: OWNER, pendingOwner: ZERO_ADDRESS, publisher: PUBLISHER, attester: ATTESTER, pendingRoles: [ZERO_ADDRESS, ZERO_ADDRESS, 0n],
-  policyHash: HASH, pendingPolicy: [ZERO_HASH, 0n], nextPeriodStart: 700n, epochCount: 0n,
+  policyHash: HASH, pendingPolicy: [ZERO_HASH, 0n], epochCount: 0n,
 };
 const epoch = {
   root: HASH, dataHash: HASH, policyHash: HASH, total: 12n, claimed: 0n, periodStart: 100n, periodEnd: 700n, proposedAt: 710n, claimableAt: 0n,
@@ -61,7 +61,7 @@ describe("a distributor", () => {
   test("without changes has an owner and nothing that is waiting", async () => {
     expect(await onChain.readOnChain(network({}), DISTRIBUTOR)).toEqual({
       owner: OWNER, pendingOwner: null, publisher: PUBLISHER, attester: ATTESTER, pendingOperators: null, policyHash: HASH, pendingPolicy: null,
-      nextPeriodStart: 700, latest: null,
+      latest: null,
     });
   });
 

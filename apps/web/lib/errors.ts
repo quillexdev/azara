@@ -132,6 +132,8 @@ export const WALLET_TEXT = {
   refused: "The contract refused this transaction. Nothing was sent.",
   /** The hash that the server computed from the uploaded rules isn't the one computed here. */
   otherRules: "The server stored other rules than the ones you entered. Nothing was sent.",
+  /** Between the click and the wallet lies an upload, and people go on typing. */
+  changedMeanwhile: "The entries have changed in the meantime, so nothing was sent. Check them and try again.",
   /** One of many claims in a transaction that worked, and the contract has no reason against it. */
   notClaimed: "This claim didn't go through. Try again.",
 } as const;

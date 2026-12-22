@@ -48,10 +48,13 @@ export function Wizard({ config, at }: { config: ConfigResponse; at: number }) {
   const { value, problems } = useMemo(() => readCreation(entries, context), [entries, context]);
   const facts = useMemo(() => describeEntries(entries, context), [entries, context]);
   const asset = config.assets.find(({ address }) => address === entries.asset);
+  // Every other step counts in the asset. Azara may have stopped offering the one of an old draft.
+  const current = asset === undefined ? 0 : step;
 
   const goTo = (next: number) => { changeDraft((draft) => ({ ...draft, step: next })); };
   const change = (changes: Partial<CreateEntries>) => {
-    changeDraft((draft) => ({ ...draft, entries: { ...draft.entries, ...changes } }));
+    // With the step that is on the page, or a new asset for an old draft would lead away from it.
+    changeDraft((draft) => ({ ...draft, step: current, entries: { ...draft.entries, ...changes } }));
   };
   const changePolicy = (changes: Partial<PolicyEntries>) => {
     changeDraft((draft) => ({ ...draft, entries: { ...draft.entries, policy: { ...draft.entries.policy, ...changes } } }));
@@ -61,44 +64,44 @@ export function Wizard({ config, at }: { config: ConfigResponse; at: number }) {
     event.preventDefault();
     const form = event.currentTarget;
     // On the last step everything counts. An entry can become wrong on its own, a start in the past for example.
-    const steps = STEPS.slice(step === LAST ? 0 : step, step + 1);
+    const steps = STEPS.slice(current === LAST ? 0 : current, current + 1);
     const wrong = steps.findIndex(({ fields }) => fields.some((field) => problems[field] !== undefined));
     if (wrong === -1) {
       setCheckedStep(null);
-      if (step < LAST) goTo(step + 1);
+      if (current < LAST) goTo(current + 1);
       else if (value !== null) void creation.create(value);
       return;
     }
-    const wrongStep = step === LAST ? wrong : step;
+    const wrongStep = current === LAST ? wrong : current;
     setCheckedStep(wrongStep);
     goTo(wrongStep);
     // The fields are marked as wrong in the next render.
     requestAnimationFrame(() => { focusFirstError(form); });
   };
 
-  const props: StepProps = { entries, onChange: change, problems: checkedStep === step ? problems : {} };
+  const props: StepProps = { entries, onChange: change, problems: checkedStep === current ? problems : {} };
   return (
     <StepWizard
-      current={step}
+      current={current}
       onGoTo={goTo}
       steps={STEPS.map(({ name }) => name)}
-      summary={<Summary facts={facts.filter((fact) => fact.step <= step)} />}
+      summary={<Summary facts={facts.filter((fact) => fact.step <= current)} />}
     >
       <form className="grid gap-8" noValidate onSubmit={goOn}>
-        {step === 0 && <AssetStep {...props} assets={config.assets} />}
-        {step === 1 && <RecipientsFields entries={entries.policy} onChange={changePolicy} problems={props.problems} tokenCheck={tokenCheck} />}
+        {current === 0 && <AssetStep {...props} assets={config.assets} />}
+        {current === 1 && <RecipientsFields entries={entries.policy} onChange={changePolicy} problems={props.problems} tokenCheck={tokenCheck} />}
         {asset !== undefined && (
           <>
-            {step === 2 && <ScheduleStep {...props} context={{ config, asset, check, now }} onChangePolicy={changePolicy} />}
-            {step === 3 && <SplitterStep {...props} asset={asset} />}
-            {step === LAST && (
+            {current === 2 && <ScheduleStep {...props} context={{ config, asset, check, now }} onChangePolicy={changePolicy} />}
+            {current === 3 && <SplitterStep {...props} asset={asset} />}
+            {current === LAST && (
               <ReviewStep {...props} asset={asset} context={context} creation={creation} facts={facts} onGoTo={goTo} openProblems={problems} />
             )}
           </>
         )}
         <div className="flex flex-wrap items-start gap-3">
-          {step < LAST && <Button type="submit">Continue</Button>}
-          {step > 0 && <Button onClick={() => { goTo(step - 1); }} variant="quiet">Back</Button>}
+          {current < LAST && <Button type="submit">Continue</Button>}
+          {current > 0 && <Button onClick={() => { goTo(current - 1); }} variant="quiet">Back</Button>}
         </div>
       </form>
     </StepWizard>

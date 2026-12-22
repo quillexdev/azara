@@ -11,7 +11,7 @@ if (OWNER === undefined || NEXT === undefined || PUBLISHER === undefined || ATTE
 
 const chain: OnChain = {
   owner: OWNER, pendingOwner: null, publisher: PUBLISHER, attester: ATTESTER, pendingOperators: null, policyHash: HASH, pendingPolicy: null,
-  nextPeriodStart: 100, latest: null,
+  latest: null,
 };
 const known = {
   owner: OWNER, pendingOwner: null, operators: { publisher: PUBLISHER, attester: ATTESTER, azara: true }, pendingOperators: null, policyHash: HASH,

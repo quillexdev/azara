@@ -5,10 +5,10 @@ import type { Address } from "@azara/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { settings } from "@/lib/config.ts";
-import { explainError } from "@/lib/errors.ts";
+import { explainError, WALLET_TEXT, WalletError } from "@/lib/errors.ts";
 import type { Explanation } from "@/lib/errors.ts";
 import type { Creation } from "@/lib/policy-form/create.ts";
-import { changeDraft, NO_DRAFT, useDraft } from "@/lib/policy-form/draft.ts";
+import { changeDraft, NO_DRAFT, readDraft, useDraft } from "@/lib/policy-form/draft.ts";
 import type { Sent } from "@/lib/policy-form/draft.ts";
 import { publishPolicy } from "@/lib/policy-form/publish.ts";
 import type { TransactionState } from "@/lib/transaction.ts";
@@ -43,7 +43,7 @@ async function finishEarlier(sent: Sent): Promise<boolean> {
 
 /** From the last click to the new contract. */
 export function useCreation() {
-  const { salt, sent } = useDraft();
+  const { entries, salt, sent } = useDraft();
   const { transactionsOff } = useSite();
   const { state, isBusy, send, reset } = useTransaction();
   const [isCreating, setIsCreating] = useState(false);
@@ -67,6 +67,8 @@ export function useCreation() {
       const { account } = await getSender();
       if (sent !== null && (await finishEarlier(sent))) return;
       const policyHash = await publishPolicy(creation.policy);
+      // The wallet may only be asked for what the page still shows by then, the owner included.
+      if (readDraft().entries !== entries || (await getSender()).account !== account) throw new WalletError({ text: WALLET_TEXT.changedMeanwhile });
 
       const { client, createCall, createdIn, predictDistributor } = await loadCreation();
       const { asset, owner, splitter } = creation;

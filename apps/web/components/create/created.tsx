@@ -3,8 +3,7 @@
 import type { Address } from "@azara/protocol";
 import type { Asset, ConfigResponse } from "@azara/protocol/api";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { ProfileForm } from "@/components/manage/profile-form.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { ButtonLink } from "@/components/ui/button-link.tsx";
@@ -24,12 +23,11 @@ import { FirstFunds } from "./first-funds.tsx";
 /** The API reads a new contract some seconds after its block. */
 const LOOK_EVERY_MS = 2_000;
 
-/** The distributor exists. What it needs now is an address for its funds, and a name. */
-export function Created({ config, sent }: { config: ConfigResponse; sent: Sent }) {
-  const { address: wallet } = useWallet();
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, []);
+type Props = { config: ConfigResponse; sent: Sent; heading: RefObject<HTMLHeadingElement | null> };
 
+/** The distributor exists. What it needs now is an address for its funds, and a name. */
+export function Created({ config, sent, heading }: Props) {
+  const { address: wallet } = useWallet();
   const { data: distributor, refetch } = useQuery({
     queryKey: ["distributor", sent.distributor],
     queryFn: ({ signal }) => api.distributor(sent.distributor, { signal, cache: "no-store" }),

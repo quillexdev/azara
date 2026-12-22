@@ -52,7 +52,8 @@ export function parseDraft(text: string | null): Draft {
 let current: Draft | null = null;
 const listeners = new Set<() => void>();
 
-function read(): Draft {
+/** The draft as it is right now, for code that goes on after a pause. */
+export function readDraft(): Draft {
   if (current === null) {
     try {
       current = parseDraft(sessionStorage.getItem(KEY));
@@ -64,7 +65,7 @@ function read(): Draft {
 }
 
 export function changeDraft(change: (draft: Draft) => Draft): void {
-  current = change(read());
+  current = change(readDraft());
   try {
     sessionStorage.setItem(KEY, JSON.stringify(current));
   } catch {
@@ -81,5 +82,5 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useDraft(): Draft {
-  return useSyncExternalStore(subscribe, read, () => NO_DRAFT);
+  return useSyncExternalStore(subscribe, readDraft, () => NO_DRAFT);
 }

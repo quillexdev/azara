@@ -1,7 +1,7 @@
 "use client";
 
 import type { ConfigResponse, DistributorResponse } from "@azara/protocol/api";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { SyntheticEvent } from "react";
 import { PolicyDiff } from "@/components/domain/policy-diff.tsx";
 import { SendButton } from "@/components/domain/send-button.tsx";
@@ -12,7 +12,7 @@ import { useTokenCheck } from "@/components/policy/use-token-check.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { focusFirstError } from "@/components/ui/field.tsx";
 import { Spinner } from "@/components/ui/icons.tsx";
-import { explainError } from "@/lib/errors.ts";
+import { explainError, WALLET_TEXT, WalletError } from "@/lib/errors.ts";
 import type { Explanation } from "@/lib/errors.ts";
 import { dateText } from "@/lib/format.ts";
 import { recipientsOf } from "@/lib/policy-form/policy.ts";
@@ -39,6 +39,8 @@ export function RulesForm({ distributor, asset, config, first, hasScheduled, onS
   const { address, policy, recipients, roleDelay } = distributor;
   const now = useNow();
   const [entries, setEntries] = useState(first);
+  /** The same entries, for the code that goes on after the upload. */
+  const latest = useRef(first);
   const [isChecked, setIsChecked] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [problem, setProblem] = useState<Explanation | null>(null);
@@ -48,9 +50,11 @@ export function RulesForm({ distributor, asset, config, first, hasScheduled, onS
   const { check } = tokenCheck;
   const context: PolicyContext = useMemo(() => ({ config, asset, check }), [config, asset, check]);
   const { value, problems, isSame } = useMemo(() => readNewRules(entries, context, distributor), [entries, context, distributor]);
-  const fields = {
-    entries, problems: isChecked ? problems : {}, onChange: (changes: Partial<PolicyEntries>) => { setEntries((known) => ({ ...known, ...changes })); },
+  const change = (changes: Partial<PolicyEntries>) => {
+    latest.current = { ...latest.current, ...changes };
+    setEntries(latest.current);
   };
+  const fields = { entries, problems: isChecked ? problems : {}, onChange: change };
 
   const schedule = async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -66,6 +70,8 @@ export function RulesForm({ distributor, asset, config, first, hasScheduled, onS
     setIsPublishing(true);
     try {
       const hash = await publishPolicy(value);
+      // The wallet may only be asked for what the page still shows by then.
+      if (latest.current !== entries) throw new WalletError({ text: WALLET_TEXT.changedMeanwhile });
       const { schedulePolicy } = await loadCalls();
       setIsPublishing(false);
       if ((await send(schedulePolicy(address, hash), { done: "New rules scheduled" })) !== null) onScheduled();
