@@ -1,43 +1,38 @@
 // W8 to W10: claiming as people do it, for themselves, for somebody else, and with everything that a
 // wallet can get wrong. What counts is what the chain says afterwards.
-import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type { Address } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
 import { accountPayoutsResponse } from "@azara/protocol/api";
 import { decodeFunctionData, encodeFunctionData, getAddress, multicall3Abi, parseAbi } from "viem";
 import type { TransactionReceipt } from "viem";
-import { generatePrivateKey, privateKeyToAddress } from "viem/accounts";
 import { lowercase } from "../../context.ts";
 import { must, mustEqual, present } from "../check.ts";
 import { gained, prepareClaim } from "../distributors.ts";
 import type { Notes } from "../runner.ts";
 import { Wallet } from "../wallets.ts";
 import type { Call } from "../wallets.ts";
-import { chooseWallet, connect, exactText, readAmounts, sectionOf } from "./pages.ts";
-import { hasClaimed, labOf } from "./shared.ts";
+import { chooseWallet, CONFIRMED_WITHIN_MS, connect, ETH, exactText, expect, readAmounts, rowsOf, sectionOf } from "./pages.ts";
+import { hasClaimed, labOf, newAddress } from "./shared.ts";
 import type { Lab, Web } from "./shared.ts";
 import { BrowserWallet, WALLET_NAME } from "./wallet.ts";
 
 const DECLINED = "You declined the request. Nothing was sent.";
 /** Another network, which the wallet of a visitor may be on. */
 const ELSEWHERE = 1;
-/** From the click to the receipt. */
-const CONFIRMED_WITHIN_MS = 90_000;
 const executeAbi = parseAbi(["function execute(address target, bytes data)"]);
 
 type Due = { ether: bigint; dollars: bigint };
 
 const claimLink = (account: Address) => `/claim?address=${account}`;
 const claimButton = (page: Page) => page.getByRole("main").getByRole("button", { name: /^Claim all/ });
-const rowsOf = (page: Page, group: string) => page.getByRole("table", { name: group }).getByRole("row").filter({ has: page.getByRole("cell") });
 const walletOf = (lab: Lab, wallet: Wallet) => new BrowserWallet({ wallet, client: lab.client, chainId: lab.config.chainId });
 
 /** The sums above the button, in ETH and in dollars. */
 async function mustOffer(page: Page, { dollar }: Lab, { ether, dollars }: Due): Promise<void> {
   const place = sectionOf(page, "Ready to claim").getByRole("list").first();
   await expect(place).toBeVisible();
-  mustEqual("what can be claimed", (await readAmounts(place)).sort(), [exactText(dollars, dollar), exactText(ether, { symbol: "ETH", decimals: 18 })].sort());
+  mustEqual("what can be claimed", (await readAmounts(place)).sort(), [exactText(dollars, dollar), exactText(ether, ETH)].sort());
 }
 
 /** Compares what an account has got in one transaction, to the last unit. */
@@ -164,7 +159,7 @@ async function claimForContract(world: Web, { evidence, transaction }: Notes): P
   }, { wallet: payer });
   mustEqual("whether the ETH was claimed", await hasClaimed(lab, ether.address, contract.address), false);
 
-  const receiver = privateKeyToAddress(generatePrivateKey());
+  const receiver = newAddress();
   const owner = new BrowserWallet({
     wallet: contract.owner, client: lab.client, chainId: lab.config.chainId, address: contract.address,
     review: ({ to, data = "0x" }) => ({
@@ -181,12 +176,12 @@ async function claimForContract(world: Web, { evidence, transaction }: Notes): P
     await send.click();
     await expect(field).toHaveAttribute("aria-invalid", "true");
     mustEqual("the transactions to the distributor itself", owner.count, 0);
-    await field.fill(receiver);
+    await field.fill(getAddress(receiver));
     await send.click();
     await expect(dialog).toBeHidden({ timeout: CONFIRMED_WITHIN_MS });
     const receipt = await owner.receipt();
     transaction(receipt.transactionHash);
-    mustEqual("what the other address has got", await gained(lab, lowercase(receiver), receipt), contract.ether);
+    mustEqual("what the other address has got", await gained(lab, receiver, receipt), contract.ether);
     await expect(rowsOf(page, "Claimed").filter({ hasText: "Sent to" })).toHaveCount(1);
   }, { wallet: owner });
   mustEqual("whether the ETH was claimed", await hasClaimed(lab, ether.address, contract.address), true);

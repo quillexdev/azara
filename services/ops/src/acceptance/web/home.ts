@@ -1,13 +1,12 @@
-// W1 to W3: what somebody sees who comes to the site for the first time, without a wallet.
+// W1 and W2: what somebody sees who comes to the site for the first time, without a wallet.
 import { isDeepStrictEqual } from "node:util";
-import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { pause } from "@azara/shared";
 import { must, mustEqual, present } from "../check.ts";
 import type { Notes } from "../runner.ts";
 import { createSum } from "./numbers.ts";
 import type { Totals } from "./numbers.ts";
-import { exactText, readAmounts, sectionOf } from "./pages.ts";
+import { exactText, expect, readAmounts, sectionOf } from "./pages.ts";
 import type { Web } from "./shared.ts";
 
 const STEPS = ["Revenue arrives", "The period closes", "Two engines compute it", "The issuer reviews", "Recipients claim"];

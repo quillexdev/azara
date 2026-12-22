@@ -19,7 +19,7 @@ const PAGES_AT_ONCE = 4;
 const ROOM = 12;
 const LOAD_WITHIN_MS = 60_000;
 /** For everything that a page does by itself, answers of the API included. */
-const PATIENCE_MS = 30_000;
+export const PATIENCE_MS = 30_000;
 const LOOK_AGAIN_MS = 50;
 const PICTURE_WITHIN_MS = 15_000;
 const TEXT_KEPT = 2_000;

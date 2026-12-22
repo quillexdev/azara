@@ -109,7 +109,7 @@ async function proposeWrongRoot(world: FaultWorld, notes: Notes): Promise<void> 
 }
 
 /** The same ledger, except that the last account has one share more or less. */
-function changeOneByte(ledger: Uint8Array): Uint8Array {
+export function changeOneByte(ledger: Uint8Array): Uint8Array {
   const damaged = Uint8Array.from(ledger);
   const at = new TextDecoder().decode(ledger).lastIndexOf("\nend,") - 1;
   const digit = present(damaged[at], "the ledger has no last line");

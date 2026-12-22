@@ -5,7 +5,8 @@ import { acceptedResponse, accountPayoutsResponse, distributorResponse, SIGNATUR
 import { distributorAbi } from "@azara/protocol/abi";
 import { encodeFunctionData, toHex } from "viem";
 import type { HDAccount } from "viem/accounts";
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { generatePrivateKey, privateKeyToAccount, privateKeyToAddress } from "viem/accounts";
+import { lowercase } from "../../context.ts";
 import { creationCode } from "../../contracts/build.ts";
 import { priceOf, readGasPrices } from "../../gas.ts";
 import { recipientOf } from "../chain/shared.ts";
@@ -25,6 +26,8 @@ import type { Visit } from "./visits.ts";
 /** Each flow takes a new one, and once more when it is repeated. */
 const VISITORS = 20;
 const CONTRACTS = 2;
+/** They never come, and make the list of payouts longer than one page. */
+const OTHERS = 40;
 /** A claim, and more than twice of it, because a node wants to see that before it accepts one. */
 const VISITOR_USAGE = { gas: 900_000n, bytes: 4_000n };
 /** 4,321.987654 test dollars, so that amounts have something to show. One epoch may pay 5,000. */
@@ -137,7 +140,8 @@ async function preparePayday(world: ChainWorld, accounts: readonly Address[]): P
     const owner = world.nextIssuer();
     return { owner, address: await owner.deploy(creationCode(builds.contracts.RejectingWallet, [owner.address])) };
   }));
-  const shares = [...accounts, ...contracts.map(({ address }) => address)].map((account, i) => ({ account, share: BigInt(i + 1) }));
+  const everybody = [...accounts, ...contracts.map(({ address }) => address), ...Array.from({ length: OTHERS }, newAddress)];
+  const shares = everybody.map((account, i) => ({ account, share: BigInt(i + 1) }));
   const start = async (name: string, policy: FixedPolicy, change: { pool: bigint; asset?: Address }): Promise<Paying<FixedPolicy>> => {
     const { address, issuer } = await startPaying(world, NOWHERE, await publishRules(world, policy), { claimWindow: CLAIM_WINDOW, ...change });
     await Promise.all([untilOpen(world, address), nameDistributor(world, issuer, address, name)]);
@@ -150,6 +154,9 @@ async function preparePayday(world: ChainWorld, accounts: readonly Address[]): P
   ]);
   return { ether, dollars, contracts };
 }
+
+/** Of somebody whom nobody knows. The key is gone at once. */
+export const newAddress = (): Address => lowercase(privateKeyToAddress(generatePrivateKey()));
 
 /** Different in every run, because in the rehearsal nobody hides what earlier ones have left. */
 const randomWord = () => toHex(crypto.getRandomValues(new Uint8Array(3))).slice(2);
