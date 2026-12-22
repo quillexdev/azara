@@ -83,7 +83,7 @@ function fixedPolicy(shares: { account: Address; share: bigint }[], asset: Addre
 }
 
 const people = (count: number) =>
-  Array.from({ length: count }, (_, i) => ({ account: `0x${(i + 1).toString(16).padStart(40, "e")}` as Address, share: BigInt(i + 1) }));
+  Array.from({ length: count }, (_, i) => ({ account: `0x${(i + 1).toString(16).padStart(40, "e")}` as const, share: BigInt(i + 1) }));
 
 describe("contract events", () => {
   it("lead to the state of the contracts, step by step and from zero", async () => {
@@ -204,7 +204,7 @@ describe("an unreliable view of the chain", () => {
           return request.method === "eth_getLogs" ? filter(answer as { blockNumber: string }[]) : answer;
         },
       }),
-    }) as PublicClient;
+    });
   }
 
   it("a reorganisation removes what it undid", async () => {

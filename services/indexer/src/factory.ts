@@ -18,7 +18,7 @@ const waitKey = (factory: Address) => `factory_wait_block:${factory}`;
  */
 export async function noteWaiting(db: Db, client: PublicClient, factory: Address): Promise<void> {
   const { number } = await blockTime(client, "latest");
-  await db.insert(settings).values({ key: waitKey(factory), value: number.toString() }).onConflictDoNothing();
+  await db.insert(settings).values({ key: waitKey(factory), value: { block: number.toString() } }).onConflictDoNothing();
 }
 
 /** Adds the factory that new distributors come from. Older factories stay and are still read. */
@@ -47,7 +47,8 @@ export async function registerFactory(
     });
   const limits = { roleDelay, staleAfter, minReviewPeriod, maxReviewPeriod, minClaimWindow, maxClaimWindow };
   const [noted] = await db.select().from(settings).where(eq(settings.key, waitKey(address)));
-  const deployBlock = typeof noted?.value === "string" ? BigInt(noted.value) : await creationBlock(client, address, explorer);
+  const waitedFrom = noted?.value.block;
+  const deployBlock = typeof waitedFrom === "string" ? BigInt(waitedFrom) : await creationBlock(client, address, explorer);
 
   await db.transaction(async (tx) => {
     await tx.insert(factories).values({

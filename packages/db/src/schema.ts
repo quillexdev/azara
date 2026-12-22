@@ -276,9 +276,10 @@ export const sourceChecks = pgTable("source_checks", {
   nextRunAt: time().notNull().defaultNow(),
 });
 
+/** A value is always an object. Drizzle parses a plain JSON string twice and would change it. */
 export const settings = pgTable("settings", {
   key: text().primaryKey(),
-  value: jsonb().notNull(),
+  value: jsonb().$type<Record<string, unknown>>().notNull(),
   updatedAt: time().notNull().defaultNow(),
 });
 

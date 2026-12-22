@@ -1,0 +1,13 @@
+.git
+.run
+.secrets
+.env*
+owner.env
+**/node_modules
+**/dist
+**/.next
+**/out
+contracts/cache
+engine/rust/target
+reports
+docs

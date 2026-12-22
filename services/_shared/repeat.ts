@@ -25,8 +25,9 @@ export async function pause(ms: number, signal: AbortSignal): Promise<void> {
  */
 export async function repeat(options: RepeatOptions, round: (signal: AbortSignal) => Promise<void>): Promise<void> {
   const { name, everyMs, limitMs, signal, log } = options;
+  const isStopped = () => signal.aborted;
   let failures = 0;
-  while (!signal.aborted) {
+  while (!isStopped()) {
     const startedAt = Date.now();
     // A round that ignores its limit would block this task for good. Railway starts a new process.
     const stuck = setTimeout(() => {
@@ -37,7 +38,7 @@ export async function repeat(options: RepeatOptions, round: (signal: AbortSignal
       await round(AbortSignal.any([signal, AbortSignal.timeout(limitMs)]));
       failures = 0;
     } catch (error) {
-      if (signal.aborted) return;
+      if (isStopped()) return;
       failures += 1;
       log.warn({ err: error, task: name, failures }, "a round failed");
     } finally {

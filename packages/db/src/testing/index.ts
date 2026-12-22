@@ -11,6 +11,12 @@ import type { Database } from "../client.ts";
 import { migrate } from "../migrate.ts";
 import { prepareRoles } from "../roles.ts";
 
+declare module "vitest" {
+  export interface ProvidedContext {
+    postgresPort: number;
+  }
+}
+
 const PASSWORDS = { app: "app", attester: "attester", migrator: "migrator" };
 const TEMPLATE = "azara_template";
 
