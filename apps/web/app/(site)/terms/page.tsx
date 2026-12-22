@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { TextPage } from "@/components/content/text-page.tsx";
-import render from "@/content/legal/terms.mdx";
+import content from "@/content/legal/terms.mdx";
 
 export const metadata: Metadata = {
   title: "Terms",
@@ -9,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function TermsPage() {
-  return <TextPage text={render({})} title="Terms" />;
+  return <TextPage content={content} title="Terms" />;
 }

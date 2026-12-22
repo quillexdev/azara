@@ -1,6 +1,6 @@
 import { createElement, Fragment } from "react";
 import { expect, test } from "vitest";
-import { headingsOf, partsOf, uses } from "./outline.ts";
+import { headingsOf, partsOf, treeOf, uses } from "./outline.ts";
 
 function Title() {
   return null;
@@ -20,6 +20,11 @@ const text = createElement(Fragment, null, [
   createElement("ul", { key: 3 }, createElement("li", null, createElement(Other))),
   createElement(Title, { key: 4, id: "second-one", children: "Second one" }),
 ]);
+
+test("reads what a text renders, and nothing when that isn't an element", () => {
+  expect(treeOf(() => text)).toBe(text);
+  expect(treeOf(() => null)).toBeNull();
+});
 
 test("finds every part in the order of the page", () => {
   expect(partsOf(text).map(({ type }) => type)).toEqual([Fragment, "p", Value, Title, "ul", "li", Other, Title]);

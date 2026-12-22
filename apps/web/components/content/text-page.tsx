@@ -1,7 +1,7 @@
 // A page to read: a title and a text of content/. On a wide screen its contents stay beside the text,
 // on a phone they open with a tap.
+import type { MDXContent } from "mdx/types";
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { elements } from "@/components/mdx/elements.tsx";
 import { Disclosure } from "@/components/ui/disclosure.tsx";
 import { AlertIcon, ArrowIcon } from "@/components/ui/icons.tsx";
@@ -11,18 +11,19 @@ import { cx } from "@/lib/classes.ts";
 import { getSite } from "@/lib/site.ts";
 import { guidePage } from "./guides.ts";
 import { LIVE_VALUES } from "./index.ts";
-import { headingsOf, uses } from "./outline.ts";
+import { headingsOf, treeOf, uses } from "./outline.ts";
 import type { Heading } from "./outline.ts";
 
 type Props = {
   title: string;
-  /** What an MDX file gives when it is called. */
-  text: ReactNode;
+  /** What an MDX file exports. */
+  content: MDXContent;
   /** If the text is one of the guides, the contents list all of them. */
   guide?: DocPage;
 };
 
-export async function TextPage({ title, text, guide }: Props) {
+export async function TextPage({ title, content, guide }: Props) {
+  const text = treeOf(content);
   const headings = headingsOf(text, elements.h2);
   const { config } = await getSite();
   return (

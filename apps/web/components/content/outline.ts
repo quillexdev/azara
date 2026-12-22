@@ -1,11 +1,18 @@
 // MDX turns a text into one tree of elements. Reading that tree tells which headings a text has and
 // which components it uses, before anything of it is shown.
+import type { MDXContent } from "mdx/types";
 import { Children, isValidElement } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 type Part = ReactElement<{ id?: string; children?: ReactNode }>;
 
 export type Heading = { id: string; text: string };
+
+/** A text is a function. Its type still names what it returns as React did before version 19, so this looks. */
+export function treeOf(render: MDXContent): ReactNode {
+  const tree: unknown = render({});
+  return isValidElement(tree) ? tree : null;
+}
 
 /** In the order of the page. */
 export function partsOf(text: ReactNode): Part[] {

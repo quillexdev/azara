@@ -19,6 +19,6 @@ export default async function DocsPage({ params }: Props) {
   const guide = findGuide(slug);
   if (guide === undefined) notFound();
   if (slug.length > 0 && guidePage(guide) === PAGES.docs) permanentRedirect(PAGES.docs);
-  const { default: render } = (await import(`@/content/docs/${guide.slug}.mdx`)) as { default: MDXContent };
-  return <TextPage guide={guide} text={render({})} title={guide.title} />;
+  const { default: content } = (await import(`@/content/docs/${guide.slug}.mdx`)) as { default: MDXContent };
+  return <TextPage content={content} guide={guide} title={guide.title} />;
 }

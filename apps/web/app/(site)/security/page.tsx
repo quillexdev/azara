@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { TextPage } from "@/components/content/text-page.tsx";
-import render from "@/content/security.mdx";
+import content from "@/content/security.mdx";
 
 export const metadata: Metadata = {
   title: "Security",
@@ -9,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function SecurityPage() {
-  return <TextPage text={render({})} title="Security" />;
+  return <TextPage content={content} title="Security" />;
 }

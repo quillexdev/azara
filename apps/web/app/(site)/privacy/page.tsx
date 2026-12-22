@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { TextPage } from "@/components/content/text-page.tsx";
-import render from "@/content/legal/privacy.mdx";
+import content from "@/content/legal/privacy.mdx";
 
 export const metadata: Metadata = {
   title: "Privacy",
@@ -9,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function PrivacyPage() {
-  return <TextPage text={render({})} title="Privacy" />;
+  return <TextPage content={content} title="Privacy" />;
 }
