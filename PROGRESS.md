@@ -44,7 +44,9 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | Railway environment `rehearsal` | `50914331-8239-4a1e-8561-adbb99ea86da` |
 | Railway service `Postgres`, in all three | `b3aec51e-d29f-48d6-b903-f22a94792a53` |
 | Railway service `workbench`, in rehearsal | `0e2acc5c-f627-4268-90ae-890b60ebb705`, volume `7df137d7-77d9-476c-9263-736cd901260c` at `/data` |
-| Vercel project `azara` | `prj_8uwWru8jebHnyE4UpU1CyQsea47e` |
+| Railway service `chain`, in rehearsal | `cc3a5562-84bf-425d-98cd-1f67b23b39ea`, volume `fc49790b-5c60-492d-8042-923c415200b2` at `/data`, `chain-rehearsal.up.railway.app` |
+| Railway service `indexer` | `2c1785d9-5291-476b-8b9a-ca86f797620f`, not deployed yet |
+| Vercel project `azara` | `prj_8uwWru8jebHnyE4UpU1CyQsea47e`, `azara-psi.vercel.app` |
 | Vercel project `azara-staging` | `prj_tCMFMZUyMkyRLGRjNhxEARDYXAcB` |
 | Vercel project `azara-rehearsal` | `prj_uHv9HqkQP1DcJHT9Cyu0MTpyoTkF` |
 
@@ -63,6 +65,12 @@ Running cloud jobs: none. Stop the workbench when it is idle for more than an ho
   `Dockerfile` into an empty folder with the same layout and deploy that folder with
   `railway up <folder> --path-as-root --service workbench --environment rehearsal`.
 - In Git Bash, put `MSYS_NO_PATHCONV=1` before a command with an argument like `/data`.
+- Staging and rehearsal are copies of the environment production. A new service has to be
+  created in production first. An `environmentPatchCommit` through `railway api` then adds
+  it to the others. `services/ops/scripts/set-environment.mjs` does both.
+- Services are deployed from a clean export of a commit, never from this folder:
+  `git archive <sha> | tar -x -C <empty folder>`, then
+  `railway up <folder> --path-as-root --project … --environment … --service … --detach`.
 - No dependency may be younger than three days. pnpm enforces it.
 - The three Postgres services were cloned from one another. Give each its own
   password before staging and production hold data.
