@@ -240,7 +240,6 @@ contract ProposeTest is AzaraTest {
 
     function expectPending(uint256 id) internal {
         AzaraDistributor.Proposal memory p = proposal(distributor, ROOT, 1 ether);
-        vm.warp(p.periodEnd > block.timestamp ? p.periodEnd : block.timestamp);
         vm.prank(publisher);
         vm.expectRevert(abi.encodeWithSelector(AzaraDistributor.EpochPending.selector, id));
         distributor.propose(p);
@@ -248,10 +247,7 @@ contract ProposeTest is AzaraTest {
 
     function test_waitsForAProposedOrStaleEpoch() public {
         uint256 id = propose(distributor, ROOT, 1 ether);
-        vm.prank(publisher);
-        vm.expectRevert(abi.encodeWithSelector(AzaraDistributor.EpochPending.selector, id));
-        distributor.propose(proposal(distributor, ROOT, 1 ether));
-
+        expectPending(id);
         vm.warp(block.timestamp + STALE_AFTER + 1);
         assertStatus(distributor, id, AzaraDistributor.Status.Stale);
         expectPending(id);
@@ -261,10 +257,7 @@ contract ProposeTest is AzaraTest {
         uint256 id = propose(distributor, ROOT, 1 ether);
         attest(distributor, id);
         assertStatus(distributor, id, AzaraDistributor.Status.Review);
-        AzaraDistributor.Proposal memory p = proposal(distributor, ROOT, 1 ether);
-        vm.prank(publisher);
-        vm.expectRevert(abi.encodeWithSelector(AzaraDistributor.EpochPending.selector, id));
-        distributor.propose(p);
+        expectPending(id);
     }
 
     function test_followsACancelledOpenEndedOrClosedEpoch() public {

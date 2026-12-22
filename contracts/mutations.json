@@ -1,0 +1,142 @@
+[
+  {
+    "id": "M01",
+    "breaks": "Anyone may propose",
+    "file": "src/AzaraDistributor.sol",
+    "find": "        if (msg.sender != publisher) revert NotPublisher();\n",
+    "replace": ""
+  },
+  {
+    "id": "M02",
+    "breaks": "Anyone may attest",
+    "file": "src/AzaraDistributor.sol",
+    "find": "        if (msg.sender != attester) revert NotAttester();\n",
+    "replace": ""
+  },
+  {
+    "id": "M03",
+    "breaks": "One key may propose and attest after a role change",
+    "file": "src/AzaraDistributor.sol",
+    "find": "        if (msg.sender == _proposer) revert NotAllowed();\n",
+    "replace": ""
+  },
+  {
+    "id": "M04",
+    "breaks": "A payout can be claimed again",
+    "file": "src/AzaraDistributor.sol",
+    "find": "        if (hasClaimed[id][account]) revert AlreadyClaimed();\n",
+    "replace": ""
+  },
+  {
+    "id": "M05",
+    "breaks": "Claims don't lower what is reserved",
+    "file": "src/AzaraDistributor.sol",
+    "find": "        reserved -= amount;\n",
+    "replace": ""
+  },
+  {
+    "id": "M06",
+    "breaks": "An epoch can pay more than its total",
+    "file": "src/AzaraDistributor.sol",
+    "find": "        if (claimed > e.total) revert ExceedsTotal();\n",
+    "replace": ""
+  },
+  {
+    "id": "M07",
+    "breaks": "Claims open one second early",
+    "file": "src/AzaraDistributor.sol",
+    "find": "if (block.timestamp < e.claimableAt) return Status.Review;",
+    "replace": "if (block.timestamp + 1 < e.claimableAt) return Status.Review;"
+  },
+  {
+    "id": "M08",
+    "breaks": "Claims stay open one second too long",
+    "file": "src/AzaraDistributor.sol",
+    "find": "return block.timestamp < e.expiresAt ? Status.Open : Status.Ended;",
+    "replace": "return block.timestamp <= e.expiresAt ? Status.Open : Status.Ended;"
+  },
+  {
+    "id": "M09",
+    "breaks": "Cancelling keeps the funds reserved",
+    "file": "src/AzaraDistributor.sol",
+    "find": "        reserved -= e.total;\n",
+    "replace": ""
+  },
+  {
+    "id": "M10",
+    "breaks": "Cancelling skips the period",
+    "file": "src/AzaraDistributor.sol",
+    "find": "        nextPeriodStart = e.periodStart;\n",
+    "replace": ""
+  },
+  {
+    "id": "M11",
+    "breaks": "New operators take over without the delay",
+    "file": "src/AzaraDistributor.sol",
+    "find": "        if (block.timestamp < next.effectiveAt) revert TooEarly();\n",
+    "replace": ""
+  },
+  {
+    "id": "M12",
+    "breaks": "A new policy starts one second early",
+    "file": "src/AzaraDistributor.sol",
+    "find": "periodStart < next.effectiveAt) return;",
+    "replace": "periodStart + 1 < next.effectiveAt) return;"
+  },
+  {
+    "id": "M13",
+    "breaks": "The owner can take the payout asset",
+    "file": "src/AzaraDistributor.sol",
+    "find": "        if (token == asset) revert CannotRescueAsset();\n",
+    "replace": ""
+  },
+  {
+    "id": "M14",
+    "breaks": "A second address of the payout token is a way out",
+    "file": "src/AzaraDistributor.sol",
+    "find": "        if (_held() < held) revert CannotRescueAsset();\n",
+    "replace": ""
+  },
+  {
+    "id": "M15",
+    "breaks": "The leaf doesn't name the epoch",
+    "file": "src/AzaraDistributor.sol",
+    "find": "abi.encode(block.chainid, address(this), id, account, amount)",
+    "replace": "abi.encode(block.chainid, address(this), account, amount)"
+  },
+  {
+    "id": "M16",
+    "breaks": "A publisher can count reserved funds again during a claim",
+    "file": "src/AzaraDistributor.sol",
+    "find": "function propose(Proposal calldata p) external nonReentrant {",
+    "replace": "function propose(Proposal calldata p) external {"
+  },
+  {
+    "id": "M17",
+    "breaks": "The splitter rounds against the distributor",
+    "file": "src/RevenueSplitter.sol",
+    "find": "Math.Rounding.Ceil",
+    "replace": "Math.Rounding.Floor"
+  },
+  {
+    "id": "M18",
+    "breaks": "The splitter shares the beneficiary's part again",
+    "file": "src/RevenueSplitter.sol",
+    "find": "return held > owed ? held - owed : 0;",
+    "replace": "return held;"
+  },
+  {
+    "id": "M19",
+    "breaks": "The beneficiary can take the shared asset",
+    "file": "src/RevenueSplitter.sol",
+    "find": "        if (token == asset) revert CannotRescueAsset();\n",
+    "replace": ""
+  },
+  {
+    "id": "M20",
+    "breaks": "A splitter can feed a contract that isn't a distributor",
+    "file": "src/AzaraFactory.sol",
+    "find": "        if (!isDistributor[distributor]) revert UnknownDistributor();\n",
+    "replace": ""
+  }
+]

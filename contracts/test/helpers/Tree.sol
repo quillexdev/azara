@@ -13,7 +13,11 @@ struct Payout {
 library Tree {
     function build(bytes32[] memory leaves) internal pure returns (bytes32[] memory nodes) {
         uint256 count = leaves.length;
-        bytes32[] memory sorted = Arrays.sort(leaves);
+        bytes32[] memory sorted = new bytes32[](count);
+        for (uint256 i = 0; i < count; i++) {
+            sorted[i] = leaves[i];
+        }
+        Arrays.sort(sorted); // in place, so it works on a copy
         nodes = new bytes32[](2 * count - 1);
         for (uint256 i = 0; i < count; i++) {
             nodes[nodes.length - 1 - i] = sorted[i];

@@ -101,7 +101,7 @@ contract AzaraFactory {
         distributor = address(d);
         isDistributor[distributor] = true;
         // The constructor above calls nobody, so nothing can run between it and this event.
-        // forge-lint: disable-next-line(reentrancy-events)
+        // forge-lint: disable-next-item(reentrancy-events)
         emit DistributorCreated(
             distributor, p.owner, p.asset, msg.sender, p.policyHash, p.reviewPeriod, p.claimWindow, p.startAt
         );
