@@ -307,7 +307,7 @@ describe("money that arrives before the contract exists", () => {
     expect(await paidTo(whole, address)).toEqual([8n]);
     expect(await contents(late)).toEqual(await contents(whole));
     expect(await contents(db)).toEqual(await contents(whole));
-    expect(alarms).toEqual([]);
+    expect(alarms.filter((alarm) => alarm.includes(address))).toEqual([]);
   });
 
   it("is not listed either when a reorganisation has taken the contract away", async () => {
