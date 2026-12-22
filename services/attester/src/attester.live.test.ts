@@ -277,7 +277,12 @@ describe("an honest epoch", () => {
       if (call.method === "eth_getLogs") asked.push(...call.params[0].topics.flat());
       return chain.reader.request(call as never);
     }) as PublicClient["request"];
-    const services = await start(azara, { client: { ...chain.reader, request } });
+    // Like a public RPC some time after the proposal, which only has the state of its newest blocks.
+    const readContract = (async (call: { blockNumber?: bigint }) => {
+      if (call.blockNumber !== undefined && call.blockNumber < (await chain.reader.getBlockNumber())) throw new Error("missing trie node");
+      return await chain.reader.readContract(call as never);
+    }) as PublicClient["readContract"];
+    const services = await start(azara, { client: { ...chain.reader, request, readContract } });
     const distributor = await open(azara, services, fixed());
     const [closed] = encodeEventTopics({ abi: distributorAbi, eventName: "EpochClosed" });
     await chain.wait(PERIOD);
