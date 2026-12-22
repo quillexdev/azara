@@ -35,6 +35,14 @@ describe("firstBlockAtOrAfter", () => {
     expect(steady.requests.length).toBeLessThan(40);
   });
 
+  test("needs even fewer when a block that is a little earlier will do", async () => {
+    const steady = fakeChain(60_000_000n, (block) => 1_700_000_000n + block / 10n + (block % 7n));
+    const found = await firstBlockAtOrAfter(steady.client, 1_703_456_789n, { within: 600n });
+    expect(found).toBeLessThanOrEqual(34_567_890n);
+    expect(found).toBeGreaterThan(34_561_000n);
+    expect(steady.requests.length).toBeLessThan(8);
+  });
+
   test("stays short when the pace has changed", async () => {
     const uneven = fakeChain(60_000_000n, (block) => (block < 50_000_000n ? block / 100n : 500_000n + (block - 50_000_000n) * 2n));
     expect(await firstBlockAtOrAfter(uneven.client, 500_011n)).toBe(50_000_006n);

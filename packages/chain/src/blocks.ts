@@ -18,8 +18,11 @@ export async function blockTime(client: PublicClient, block: bigint | "latest" |
   return { number, timestamp };
 }
 
-/** The first block with a timestamp at or after `timestamp`. Throws BLOCK_NOT_FOUND when there is none yet. */
-export async function firstBlockAtOrAfter(client: PublicClient, timestamp: bigint): Promise<bigint> {
+/**
+ * The first block with a timestamp at or after `timestamp`. Throws BLOCK_NOT_FOUND when there is
+ * none yet. With `within`, any block that is less than so many seconds earlier will do.
+ */
+export async function firstBlockAtOrAfter(client: PublicClient, timestamp: bigint, { within = 0n } = {}): Promise<bigint> {
   let high = await blockTime(client, "latest");
   if (high.timestamp < timestamp) {
     throw new AzaraError("BLOCK_NOT_FOUND", `no block has reached timestamp ${timestamp} yet`);
@@ -40,6 +43,7 @@ export async function firstBlockAtOrAfter(client: PublicClient, timestamp: bigin
     const found = await blockTime(client, inside);
     if (found.timestamp >= timestamp) high = found;
     else low = found;
+    if (timestamp - low.timestamp < within) return low.number;
   }
   return high.number;
 }

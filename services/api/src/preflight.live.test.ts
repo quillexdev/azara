@@ -18,8 +18,9 @@ const DAY = 86_400;
 let chain: TestChain;
 let world: World;
 let token: Address;
-/** Any contract that holds tokens. */
+/** Two contracts that hold tokens. Nothing has moved those of the second one for days. */
 let pool: Address;
+let vault: Address;
 
 beforeAll(async () => {
   chain = await startChain();
@@ -28,6 +29,8 @@ beforeAll(async () => {
   pool = azara.factory;
   token = await azara.deployToken("StagingToken");
   await azara.mint(token, chain.address(DEPLOYER), 1_000_000n);
+  vault = await azara.deployToken("StagingUSD");
+  await azara.transfer(DEPLOYER, token, vault, 20_000n);
   await chain.wait(2 * DAY);
   await azara.transfer(DEPLOYER, token, pool, 400_000n);
   await azara.transfer(DEPLOYER, token, DEAD, 250_001n);
@@ -56,12 +59,13 @@ describe("a token that can be used", () => {
     const body = await inspect(fresh(), token);
     expect(body).toMatchObject({
       token: { address: token, symbol: "StagingToken", name: "Staging Token", decimals: 18 }, eligible: true, reasons: [], totalSupply: "1000000",
-      transfers24h: 3, // the first transfer is older than a day
+      transfers24h: 3, // the first two are older than a day
       projections: [{ periodSeconds: 60, transfers: 1, fits: true }, { periodSeconds: 3_600, transfers: 1, fits: true }],
     });
     expect(body.contracts).toEqual([
       { address: pool, name: null, balance: "400000", shareOfSupplyBps: 4_000, isBurn: false },
       { address: DEAD, name: null, balance: "250001", shareOfSupplyBps: 2_500, isBurn: true },
+      { address: vault, name: "Staging USD", balance: "20000", shareOfSupplyBps: 200, isBurn: false },
     ]);
     expect(body.contractsAmong).toBe("largest-holders");
     expect(body.asOfBlock).toBe(String(await chain.client.getBlockNumber()));
@@ -81,10 +85,7 @@ describe("a token that can be used", () => {
   it("gets the names of its holders from the explorer, and everything else from its transfers", async () => {
     const holders: Holder[] = [{ address: pool, balance: 200_000n, isContract: true, name: "Pool \u202e of <b>tokens</b>" }];
     const { contracts } = await inspect(fresh({ explorer: explorer(() => Promise.resolve(holders)) }), token);
-    expect(contracts).toEqual([
-      { address: pool, name: "Pool of <b>tokens</b>", balance: "400000", shareOfSupplyBps: 4_000, isBurn: false },
-      { address: DEAD, name: null, balance: "250001", shareOfSupplyBps: 2_500, isBurn: true },
-    ]);
+    expect(contracts).toMatchObject([{ address: pool, name: "Pool of <b>tokens</b>", balance: "400000" }, { address: DEAD, name: null }, { address: vault, name: "Staging USD" }]);
   });
 
   it("shows what contracts call themselves, and tells pools and borrowed code apart", async () => {
@@ -103,7 +104,7 @@ describe("a token that can be used", () => {
     for (const answer of [() => Promise.reject(new Error("the explorer is down")), () => Promise.resolve([])]) {
       const { contracts, eligible } = await inspect(fresh({ explorer: explorer(answer) }), token);
       expect(eligible).toBe(true);
-      expect(contracts.map(({ address }) => address)).toEqual([pool, DEAD]);
+      expect(contracts.map(({ address }) => address)).toEqual([pool, DEAD, vault]);
     }
   });
 
@@ -174,7 +175,7 @@ describe("a token that is busy", () => {
     // At this pace a week and a half has 300,000 transfers, which is as much as an epoch should have.
     const config = { ...world.config, allowedPeriods: [3_600n, 1_036_800n, 1_036_900n] };
     expect(await inspect(fresh({ config, strangers: busy(25_000) }), token)).toMatchObject({
-      eligible: true, transfers24h: 25_000, contracts: [{ address: pool }, { address: DEAD }],
+      eligible: true, transfers24h: 25_000, contracts: [{ address: pool }, { address: DEAD }, { address: vault }],
       projections: [{ periodSeconds: 3_600, transfers: 1_042, fits: true }, { periodSeconds: 1_036_800, transfers: 300_000, fits: true }, { periodSeconds: 1_036_900, transfers: 300_029, fits: false }],
     });
   });
@@ -196,7 +197,8 @@ describe("a token that is busy", () => {
   it("shows the contracts that move it when nobody can name its largest holders", async () => {
     const app = fresh({ strangers: busy(100_001, pool), explorer: explorer(() => Promise.reject(new Error("403"))) });
     expect(await inspect(app, token)).toMatchObject({
-      eligible: true, transfers24h: 100_001, contractsAmong: "active-accounts", contracts: [{ address: pool, balance: "400000", shareOfSupplyBps: 4_000 }],
+      eligible: true, transfers24h: 100_001, contractsAmong: "active-accounts",
+      contracts: [{ address: pool, balance: "400000", shareOfSupplyBps: 4_000 }, { address: DEAD }], // and not the vault
     });
   });
 

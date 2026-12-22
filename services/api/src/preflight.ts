@@ -115,7 +115,7 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
 
     const totalSupply = await client.readContract({ abi: erc20Abi, address: token, functionName: "totalSupply" });
     const described = { ...nothing, totalSupply };
-    const fromBlock = await dayStart("day", () => firstBlockAtOrAfter(client, at.timestamp - DAY));
+    const fromBlock = await dayStart("day", () => firstBlockAtOrAfter(client, at.timestamp - DAY, { within: 600n }));
     const activity = new Map<Address, number>();
     const transfers24h = await visitTransfers(token, fromBlock, at.number, MOST_PER_PERIOD, ({ from, to }) => {
       for (const account of [from, to]) activity.set(account, (activity.get(account) ?? 0) + 1);

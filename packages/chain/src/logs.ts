@@ -33,6 +33,8 @@ const LARGEST_SPAN = 10_000_000n;
 const SUSPICIOUS_LENGTH = 10_000;
 /** Ranges are chosen to hold about this many logs, which leaves room for a busier stretch. */
 const LOGS_PER_QUERY = 5_000n;
+/** How much longer the next range may be at most. */
+const GROWTH = 4n;
 const FAILURES_AT_ONE_BLOCK = 4;
 /** How often in a row an RPC may be too busy. The transport has waited a few seconds each time. */
 const TIMES_TOO_BUSY = 5;
@@ -81,7 +83,7 @@ function speedUp(pace: Pace, logs: number): void {
     pace.patience = FIRST_PATIENCE;
   }
   const byLogs = logs === 0 ? LARGEST_SPAN : (span * LOGS_PER_QUERY) / BigInt(logs);
-  const wanted = smallest(span * 2n, byLogs, LARGEST_SPAN);
+  const wanted = smallest(span * GROWTH, byLogs, LARGEST_SPAN);
   if (pace.refused === null || wanted < pace.refused) {
     pace.span = wanted > 0n ? wanted : 1n;
   } else if (pace.waited >= pace.patience) {

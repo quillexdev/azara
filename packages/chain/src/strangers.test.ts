@@ -6,6 +6,7 @@ import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult, multical
 import { afterEach, describe, expect, it } from "vitest";
 import { createReader } from "./clients.ts";
 import { ask } from "./strangers.ts";
+import type { Question } from "./strangers.ts";
 import { decodeNumber, readToken } from "./token.ts";
 
 const servers: Server[] = [];
@@ -32,7 +33,7 @@ async function serve(answers: Record<string, Hex>, special?: (method: string, si
       if (unusual !== undefined) return reply(unusual.body ?? {}, unusual.status);
       if (method === "eth_getCode") return reply({ result: "0x60" });
       const { args } = decodeFunctionData({ abi: multicall3Abi, data: params[0].data });
-      const calls = args?.[0] as readonly { target: Hex; callData: Hex }[];
+      const [calls] = args as unknown as [readonly { target: Hex; callData: Hex }[]];
       sizes.push(calls.length);
       if (calls.some(({ target }) => target.toLowerCase() === GREEDY)) return reply({ error: { code: -32000, message: "out of gas" } });
       const results = calls.map(({ callData }) => ({ success: answers[callData.slice(0, 10)] !== undefined, returnData: answers[callData.slice(0, 10)] ?? "0x" }));
@@ -50,7 +51,7 @@ const TOKEN_ANSWERS = { "0x18160ddd": word(1_000n), "0x70a08231": word(5n), "0x3
 describe("ask", () => {
   it("gets every answer although one contract uses up all the gas", async () => {
     const { client, sizes } = await serve(TOKEN_ANSWERS);
-    const questions = Array.from({ length: 8 }, (_, i) => ({ to: i === 5 ? GREEDY : HONEST, data: "0x18160ddd" as Hex }));
+    const questions = Array.from({ length: 8 }, (_, i): Question => ({ to: i === 5 ? GREEDY : HONEST, data: "0x18160ddd" }));
     const answers = await ask(client, questions);
     expect(answers.map(decodeNumber)).toEqual([1_000n, 1_000n, 1_000n, 1_000n, 1_000n, null, 1_000n, 1_000n]);
     expect(sizes).toEqual([8, 4, 4, 2, 1, 1, 2]);
