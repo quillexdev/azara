@@ -6,7 +6,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 /** The migration these definitions belong to. Services wait until the database has reached it. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 const address = () => text().$type<Address>();
 const hash = () => text().$type<Hex>();
@@ -347,6 +347,8 @@ export const knownDistributors = attesterSchema.table("known_distributors", {
   address: address().primaryKey(),
   asset: address().notNull(),
   createdBlock: int64().notNull(),
+  /** When this service saw itself as its attester again. 0 while it has never seen another one, null while it does. */
+  oursSince: int64().default(0n),
 });
 
 export const reviews = attesterSchema.table("reviews", {

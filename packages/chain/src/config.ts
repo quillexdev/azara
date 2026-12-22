@@ -64,6 +64,12 @@ export const urlList = z
   .transform((value) => value.split(",").map((url) => url.trim()).filter((url) => url !== ""))
   .pipe(z.array(z.url()).min(1));
 
+/** Where everybody reaches the API of this environment. */
+export const publicUrl = z.url().transform((url) => url.replace(/\/+$/, ""));
+
+/** Where a publisher says on chain that everybody finds a ledger. */
+export const ledgerUrl = (publicApiUrl: string, dataHash: Hex): string => `${publicApiUrl}/v1/ledgers/${dataHash}`;
+
 /** The message never repeats the value, and neither does any log. */
 export const privateKey = z
   .string()

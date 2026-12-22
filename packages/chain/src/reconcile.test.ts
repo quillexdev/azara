@@ -1,4 +1,5 @@
 import type { Address, Hex, HoldersLedgerInput, Transfer } from "@azara/protocol";
+import { decodeFunctionData, erc20Abi, HttpRequestError, numberToHex, RpcRequestError } from "viem";
 import type { PublicClient } from "viem";
 import { describe, expect, it } from "vitest";
 import type { TransferStore } from "./balances.ts";
@@ -21,18 +22,29 @@ const storeWith = (next: bigint, transfers: readonly Transfer[] = [], from = 0n)
   }),
 }) as unknown as TransferStore;
 
+type Multicall = { functionName: string; blockNumber: bigint; args: [{ target: Address; callData: Hex }[]] };
+/** Null stands for a token that refuses to say it. */
+type Amounts = Record<Address, bigint | null>;
+
 /** A public RPC: it tells the balances of its newest block only until the first log query, which has to begin at `from`. */
-function forgetfulClient(balances: Record<Address, bigint>, later: readonly Transfer[], supply = 100n, from = 1_000n) {
+function forgetfulClient(balances: Amounts, later: readonly Transfer[], supply: bigint | null = 100n, from = 1_000n) {
   let isGone = false;
   const asked: Address[] = [];
-  const answer = <T>(value: T) => (isGone ? Promise.reject(new Error("historical state is not available")) : Promise.resolve(value));
+  const tell = ({ callData }: { callData: Hex }) => {
+    const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: callData });
+    if (functionName === "totalSupply") return supply;
+    const holder = (args as [Address])[0].toLowerCase() as Address;
+    asked.push(holder);
+    return balances[holder] === undefined ? 0n : balances[holder];
+  };
   const client = {
     getBlock: () => Promise.resolve({ number: 5_000n, timestamp: 9_000n }),
-    readContract: () => answer(supply),
-    multicall: ({ contracts, blockNumber }: { contracts: { args: [Address] }[]; blockNumber: bigint }) => {
-      expect(blockNumber).toBe(5_000n);
-      asked.push(...contracts.map(({ args }) => args[0]));
-      return answer(contracts.map(({ args }) => balances[args[0]] ?? 0n));
+    readContract: ({ functionName, blockNumber, args: [calls] }: Multicall) => {
+      expect([functionName, blockNumber]).toEqual(["aggregate3", 5_000n]);
+      expect(new Set(calls.map(({ target }) => target))).toEqual(new Set([TOKEN]));
+      if (isGone) return Promise.reject(new Error("historical state is not available"));
+      return Promise.resolve(calls.map(tell).map((value) =>
+        ({ success: value !== null, returnData: value === null ? "0x" : numberToHex(value, { size: 32 }) })));
     },
     request: ({ params: [{ fromBlock, toBlock }] }: { params: [{ fromBlock: Hex; toBlock: Hex }] }) => {
       isGone = true;
@@ -86,5 +98,24 @@ describe("reconcileLedger", () => {
     const { ok, differences } = await reconcileLedger({ client, store: storeWith(1_000n) }, ledger, SEED);
     expect(ok).toBe(false);
     expect(differences).toEqual(["all balances add up to 100, the total supply is 99", `${ALICE} has 49, its transfers add up to 50`]);
+  });
+
+  it("takes a token for unreliable that refuses to say what it was asked", async () => {
+    const { client } = forgetfulClient({ [ALICE]: 50n, [CAROL]: null }, since, null);
+    const { ok, differences } = await reconcileLedger({ client, store: storeWith(1_000n) }, ledger, SEED);
+    expect(ok).toBe(false);
+    expect(differences).toEqual(["the token does not say what its total supply is", `the token does not say what ${CAROL} has`]);
+  });
+
+  it("does the same with one that uses up all the gas, but not with an RPC that is away", async () => {
+    const failing = (error: Error) => {
+      const { client } = forgetfulClient(AFTER, since);
+      return reconcileLedger({ client: { ...client, readContract: () => Promise.reject(error) } as PublicClient, store: storeWith(1_000n) }, ledger, SEED);
+    };
+    const url = "https://rpc.example";
+    const { ok, differences } = await failing(new RpcRequestError({ body: {}, error: { code: -32_000, message: "out of gas" }, url }));
+    expect(ok).toBe(false);
+    expect(differences).toHaveLength(3);
+    await expect(failing(new HttpRequestError({ url, details: "the connection broke" }))).rejects.toThrow("the connection broke");
   });
 });

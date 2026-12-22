@@ -7,9 +7,13 @@ import type { TransferStore } from "./balances.ts";
 import type { BlockFinder, BlockTime } from "./blocks.ts";
 import type { ChainConfig } from "./config.ts";
 import { parseTransfer, readLogs, transferTopics } from "./logs.ts";
+import { takeTurns } from "./turns.ts";
+import type { Candidate, TokenRounds } from "./turns.ts";
 
 /** How many seconds back a new distributor may start. START_RANGE in AzaraFactory.sol. */
 export const START_RANGE = 31n * 86_400n;
+/** What a distributor has paid out within so many seconds shows what it will pay again. */
+const RECENT = 2n * START_RANGE;
 const HOUR = 3_600n;
 
 /** How many new transfers arrive between two looks at the space that all of them take. */
@@ -57,49 +61,124 @@ export function createKeeper(finder: BlockFinder): (since: bigint, safe: BlockTi
   };
 }
 
-/** How much money waits for the holders of each token, in parts that can be compared. */
-export type MoneyBehind = () => Promise<ReadonlyMap<Address, bigint>>;
+/** A distributor that pays the holders of a token. */
+export type Payer = {
+  /** When the oldest period begins that it may still ask about. */
+  since: bigint;
+  /** What it could pay out now, together with what it paid last, in parts that can be compared. */
+  money: bigint;
+};
+/** The distributors behind each token. */
+export type Payers = ReadonlyMap<Address, readonly Payer[]>;
+
+/** Whether the last payout of a distributor still counts as money behind its token. Between two payments it often has nothing else. */
+export const isRecent = (paidAt: bigint, now: bigint): boolean => paidAt > now - RECENT;
+
+/** All the money behind a token. */
+export const moneyBehind = (payers: Payers, token: Address): bigint => (payers.get(token) ?? []).reduce((sum, { money }) => sum + money, 0n);
 
 export type SyncOptions = {
   /** The last block to read. It has to be a safe one, because nothing is read twice. */
   toBlock: bigint;
   /** Where to start with a token that is new. Null when that is not known yet. */
-  creationBlock: () => Promise<bigint | null>;
+  creationBlock: (token: Address) => Promise<bigint | null>;
   /** The first block that a period may still ask about. */
-  neededFrom: () => Promise<bigint>;
-  moneyBehind: MoneyBehind;
+  neededFrom: (token: Address) => Promise<bigint>;
+  payers: () => Promise<Payers>;
   limits: StoreLimits;
   signal?: AbortSignal;
   checkEvery?: number;
 };
 
-/** New transfers since the last look at how much is stored. */
-const unchecked = new WeakMap<TransferStore, number>();
+/** How many transfers each token got since the last look at how much is stored. */
+const unchecked = new WeakMap<TransferStore, Map<Address, number>>();
 
-/** Reads on from where the last call stopped. Throws TokenTooLarge when a token, not always this one, has to go. */
-export async function syncTransfers(client: PublicClient, store: TransferStore, token: Address, options: SyncOptions): Promise<void> {
-  const { toBlock, signal, neededFrom, moneyBehind, limits, checkEvery = CHECK_EVERY } = options;
-  let next = await store.nextBlock(token);
-  if (next === null) {
-    next = await options.creationBlock();
-    if (next === null) return;
-    await store.start(token, next);
+/**
+ * Reads on from where the last call stopped. Several tokens share their queries, so only one that
+ * comes alone can be new. Throws TokenTooLarge when a token, not always one of these, has to go.
+ */
+export async function syncTransfers(client: PublicClient, store: TransferStore, tokens: readonly Address[], options: SyncOptions): Promise<void> {
+  const { toBlock, signal, neededFrom, payers, limits, checkEvery = CHECK_EVERY } = options;
+  const next = await store.nextBlocks(tokens);
+  const [alone, ...company] = tokens;
+  if (alone !== undefined && company.length === 0 && !next.has(alone)) {
+    const created = await options.creationBlock(alone);
+    if (created === null) return;
+    await store.start(alone, created);
+    next.set(alone, created);
   }
-  const query = { address: token, topics: transferTopics(), fromBlock: next, toBlock, ...(signal === undefined ? {} : { signal }) };
+  const [first, ...others] = next.keys();
+  if (first === undefined) return;
+  let left: ReadonlySet<Address> = new Set([first, ...others]);
+  let from = [...next.values()].reduce((earliest, block) => (block < earliest ? block : earliest));
+  const query = {
+    address: others.length === 0 ? first : [first, ...others], topics: transferTopics(), fromBlock: from, toBlock,
+    ...(signal === undefined ? {} : { signal }),
+  };
   await readLogs(client, query, async (logs, upTo) => {
-    const transfers = logs.map(parseTransfer).filter((transfer): transfer is Transfer => transfer !== null);
-    await store.append(token, transfers, upTo + 1n);
-    const count = (unchecked.get(store) ?? 0) + transfers.length;
-    unchecked.set(store, count < checkEvery ? count : 0);
-    if (count < checkEvery) return;
-    await makeRoom(store, token, neededFrom, limits);
-    await shareRoom(store, limits, moneyBehind);
+    const parts = new Map<Address, Transfer[]>([...left].map((token) => [token, []]));
+    for (const log of logs) {
+      const transfer = parseTransfer(log);
+      if (transfer !== null) parts.get(log.address)?.push(transfer);
+    }
+    left = await store.append(parts, from, upTo + 1n);
+    from = upTo + 1n;
+    const news = unchecked.get(store) ?? new Map<Address, number>();
+    unchecked.set(store, news);
+    for (const [token, { length }] of parts) if (length > 0) news.set(token, (news.get(token) ?? 0) + length);
+    if ([...news.values()].reduce((sum, count) => sum + count, 0) >= checkEvery) {
+      for (const token of [...news.keys()]) {
+        news.delete(token);
+        await makeRoom(store, token, () => neededFrom(token), limits);
+      }
+      await shareRoom(store, limits, payers);
+    }
+    return left.size > 0;
   });
 }
 
+/** How long one group of tokens may keep the others waiting. The next round goes on from where it stopped. */
+const TURN_MS = 30_000;
+
+export type TurnOptions = Omit<SyncOptions, "signal"> & {
+  signal: AbortSignal;
+  /** Says how it went for a token. The error is null when it worked. One that is too large has to be given up. */
+  report: (token: Address, error: unknown) => Promise<void> | void;
+  turnMs?: number;
+};
+
+/** Reads one round of tokens. One that fails, or that takes very long, doesn't stop the others. */
+export async function syncInTurns(
+  client: PublicClient, store: TransferStore, candidates: readonly Candidate[], rounds: TokenRounds, options: TurnOptions,
+): Promise<void> {
+  const { signal, report, turnMs = TURN_MS, toBlock } = options;
+  const { apart } = rounds;
+  const wanted = new Set(candidates.map(({ token }) => token));
+  for (const token of apart) if (!wanted.has(token)) apart.delete(token);
+  const groups = takeTurns(candidates, toBlock, rounds);
+  rounds.round += 1;
+  for (const group of groups) {
+    signal.throwIfAborted();
+    const turn = AbortSignal.timeout(turnMs);
+    try {
+      await syncTransfers(client, store, group, { ...options, signal: AbortSignal.any([signal, turn]) });
+      for (const token of group) {
+        apart.delete(token);
+        await report(token, null);
+      }
+    } catch (error) {
+      if (signal.aborted) throw error;
+      if (error instanceof TokenTooLarge) await report(error.token, error);
+      else if (group.length > 1) for (const token of group) apart.add(token);
+      else if (!turn.aborted) for (const token of group) await report(token, error);
+    }
+  }
+}
+
 /**
- * Sums up the transfers that no epoch can ask about any more. A token with too many loses some
- * that one could ask about: an epoch that begins there would be too large anyway.
+ * Sums up the transfers that no epoch can ask about any more. A token with too many also loses some
+ * that one could ask about. That only hurts a distributor that has had nothing to pay for as long
+ * as three full epochs last, because the others never fall so far behind.
  */
 export async function makeRoom(store: TransferStore, token: Address, neededFrom: () => Promise<bigint>, limits: StoreLimits): Promise<void> {
   const [own, next] = [await store.count(token), await store.nextBlock(token)];
@@ -121,16 +200,48 @@ export async function makeRoom(store: TransferStore, token: Address, neededFrom:
  * the one with the most rows for the money that depends on it. Anybody can name busy tokens in
  * the rules of a distributor, and that must not push out those that somebody is paid for.
  */
-export async function shareRoom(store: TransferStore, { inTotal }: Pick<StoreLimits, "inTotal">, moneyBehind: MoneyBehind): Promise<void> {
-  let money: ReadonlyMap<Address, bigint> | null = null;
+export async function shareRoom(store: TransferStore, { inTotal }: Pick<StoreLimits, "inTotal">, payers: () => Promise<Payers>): Promise<void> {
+  let known: Payers | null = null;
   for (;;) {
     const sizes = (await store.sizes()).map((size) => ({ ...size, rows: size.transfers + size.accounts }));
     if (sizes.reduce((sum, { rows }) => sum + rows, 0) <= inTotal) return;
-    const behind = (money ??= await moneyBehind());
-    const share = ({ token, rows }: { token: Address; rows: number }) => (BigInt(rows) * 1_000_000n) / ((behind.get(token) ?? 0n) + 1n);
+    const behind = (known ??= await payers());
+    const share = ({ token, rows }: { token: Address; rows: number }) => (BigInt(rows) * 1_000_000n) / (moneyBehind(behind, token) + 1n);
     const [first] = sizes.sort((a, b) => (share(a) > share(b) ? -1 : share(a) < share(b) ? 1 : 0));
     if (first === undefined) return;
     if (first.accounts >= first.transfers) throw new TokenTooLarge(first.token, "takes more space than there is for it");
     await store.sumUp(first.token, await store.startOfNewest(first.token, Math.floor(first.transfers / 2)));
   }
+}
+
+/** Reading a token again can take hours, and it may end the same way. So one at a time, and each only once in a while. */
+const AGAIN_EVERY_MS = 6 * 3_600_000;
+const SAME_AGAIN_EVERY_MS = 7 * 86_400_000;
+
+/**
+ * A token can lose transfers that a distributor still needs, while there is no money behind it and
+ * others take the space. Once there is, it is read again from its start. Of all distributors that pay
+ * its holders, only the one with the most money counts: a stranger could otherwise have a token read
+ * again whenever he likes, and the others would have to wait each time. `times` says when each
+ * token was read again last. Returns the token, or null when there is none.
+ */
+export async function readLostAgain(
+  store: TransferStore, finder: BlockFinder, payers: Payers, safe: BlockTime, times: Map<Address, number>,
+): Promise<Address | null> {
+  const now = Date.now();
+  if ([...times.values()].some((time) => time > now - AGAIN_EVERY_MS)) return null;
+  const byMoney = (a: Payer, b: Payer) => (a.money > b.money ? -1 : a.money < b.money ? 1 : a.since < b.since ? -1 : 1);
+  const heaviest = [...payers]
+    .flatMap(([token, some]) => [...some].sort(byMoney).slice(0, 1).map((payer) => ({ token, ...payer })))
+    .filter(({ token, money, since }) => money > 0n && since <= safe.timestamp && (times.get(token) ?? 0) < now - SAME_AGAIN_EVERY_MS)
+    .sort(byMoney);
+  finder.settle(safe);
+  for (const { token, since } of heaviest) {
+    const stored = await store.read((view) => view.stored(token));
+    if (stored === null || stored.from === 0n || stored.from <= (await finder.firstAtOrAfter(since))) continue;
+    times.set(token, now);
+    await store.forget(token);
+    return token;
+  }
+  return null;
 }

@@ -82,15 +82,12 @@ export async function findSpan(
 
 /**
  * What an epoch pays out of the funds. When it covers only some of the periods that are over,
- * that is the same part of the funds, or the minimum pool if that is more. Otherwise those who
- * held the token early on would also get what belongs to the others, and anybody could bring
- * that about with many small transfers.
+ * that is the same part of the funds, also when that is less than the minimum pool. Otherwise
+ * those who held the token early on would also get what belongs to the others, and anybody could
+ * bring that about with many small transfers.
  */
-export function partOf(funds: bigint, { covered, over }: Coverage, minPool: bigint): bigint {
-  if (covered >= over) return funds;
-  const part = (funds * covered) / over;
-  const least = minPool < funds ? minPool : funds;
-  return part > least ? part : least;
+export function partOf(funds: bigint, { covered, over }: Coverage): bigint {
+  return covered >= over ? funds : (funds * covered) / over;
 }
 
 export async function buildLedgerInput(context: SnapshotContext): Promise<LedgerInput> {

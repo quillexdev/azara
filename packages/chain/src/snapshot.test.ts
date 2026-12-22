@@ -72,11 +72,10 @@ describe("findSpan", () => {
 });
 
 describe("partOf", () => {
-  it("pays the same part of the funds as of the periods, but at least the minimum pool", () => {
-    expect(partOf(900n, { covered: 3n, over: 3n }, 0n)).toBe(900n);
-    expect(partOf(900n, { covered: 5n, over: 3n }, 0n)).toBe(900n);
-    expect(partOf(1_000n, { covered: 1n, over: 3n }, 0n)).toBe(333n);
-    expect(partOf(1_000n, { covered: 1n, over: 3n }, 400n)).toBe(400n);
-    expect(partOf(1_000n, { covered: 1n, over: 3n }, 5_000n)).toBe(1_000n);
+  it("pays the same part of the funds as of the periods", () => {
+    expect(partOf(900n, { covered: 3n, over: 3n })).toBe(900n);
+    expect(partOf(900n, { covered: 5n, over: 3n })).toBe(900n);
+    expect(partOf(1_000n, { covered: 1n, over: 3n })).toBe(333n);
+    expect(partOf(1_000n, { covered: 2n, over: 3n })).toBe(666n);
   });
 });

@@ -26,10 +26,16 @@ export type TransferStore = {
   read<T>(work: (view: TransferView) => Promise<T>): Promise<T>;
   /** Every transfer before this block has been read. Null for a token nobody has started to read. */
   nextBlock(token: Address): Promise<bigint | null>;
+  /** The same for many tokens at once. Those that nobody has started to read are left out. */
+  nextBlocks(tokens: readonly Address[]): Promise<Map<Address, bigint>>;
   /** Starts a token at the block that created it, unless it was started before. */
   start(token: Address, block: bigint): Promise<void>;
-  /** Stores transfers and moves `nextBlock` forward in one step. */
-  append(token: Address, transfers: readonly Transfer[], nextBlock: bigint): Promise<void>;
+  /**
+   * Stores the transfers in the blocks [from, next) and moves the tokens on to `next`, all in one step. A
+   * token that is further already only gets what is new to it. One that is not as far as `from` was
+   * forgotten in the meantime, and gets nothing, because it would miss what comes before. Returns the others.
+   */
+  append(parts: ReadonlyMap<Address, readonly Transfer[]>, from: bigint, next: bigint): Promise<Set<Address>>;
   /** How many transfers of a token are stored, or how many of them before a block. */
   count(token: Address, before?: bigint): Promise<number>;
   /** What every token takes up. Slow, because it counts everything. */

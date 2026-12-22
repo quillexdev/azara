@@ -1,7 +1,7 @@
 import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Transfer } from "@azara/protocol";
 import type { TokenSize, TransferStore, TransferView } from "@azara/chain/balances";
-import { and, asc, count, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "./client.ts";
 import { balanceCheckpoints, chainCursors, tokenTransfers } from "./schema.ts";
 
@@ -16,6 +16,7 @@ export function chunk<T>(rows: readonly T[], size = ROWS_PER_INSERT): T[][] {
 }
 
 export const tokenStream = (token: Address) => `token:${token}`;
+const tokenOf = (stream: string) => stream.slice("token:".length) as Address;
 const cursorOf = (token: Address) => eq(chainCursors.stream, tokenStream(token));
 
 function createView(tx: Tx): TransferView {
@@ -77,6 +78,12 @@ export function createTransferStore(db: Db): TransferStore {
       return cursor?.next ?? null;
     },
 
+    async nextBlocks(tokens) {
+      const { stream, nextBlock } = chainCursors;
+      const rows = await db.select({ stream, next: nextBlock }).from(chainCursors).where(inArray(stream, tokens.map(tokenStream)));
+      return new Map(rows.map((row) => [tokenOf(row.stream), row.next]));
+    },
+
     async start(token, block) {
       await db
         .insert(chainCursors)
@@ -84,16 +91,34 @@ export function createTransferStore(db: Db): TransferStore {
         .onConflictDoNothing();
     },
 
-    async append(token, transfers, next) {
-      await db.transaction(async (tx) => {
-        const firstTransfer = sql`coalesce(${chainCursors.firstTransfer}, ${transfers[0]?.block ?? null}::bigint)`;
-        const { rowCount } = await tx.update(chainCursors).set({ nextBlock: next, firstTransfer, updatedAt: sql`now()` }).where(cursorOf(token));
-        // Another process may have forgotten the token to have it read again from the start.
-        if (rowCount !== 1) throw new Error(`${token} was forgotten while its transfers were read`);
-        const rows = transfers.map(({ block, logIndex, from, to, amount }) => ({
-          token, blockNumber: block, logIndex, fromAddress: from, toAddress: to, amount,
-        }));
+    async append(parts, from, next) {
+      return await db.transaction(async (tx) => {
+        const { stream, nextBlock, firstTransfer } = chainCursors;
+        const cursors = await tx
+          .select({ stream, next: nextBlock })
+          .from(chainCursors)
+          .where(and(inArray(stream, [...parts.keys()].map(tokenStream)), gte(nextBlock, from)))
+          .orderBy(asc(stream))
+          .for("update");
+        const found = cursors.map((cursor) => {
+          const token = tokenOf(cursor.stream);
+          return { ...cursor, token, transfers: (parts.get(token) ?? []).filter(({ block }) => block >= cursor.next) };
+        });
+        if (found.length > 0) {
+          await tx.execute(sql`
+            update ${chainCursors} set next_block = greatest(${nextBlock}, ${next}::bigint),
+              first_transfer = coalesce(${firstTransfer}, part.first_transfer), updated_at = now()
+            from unnest(
+              ${sql.param(found.map((one) => one.stream))}::text[], ${sql.param(found.map(({ transfers }) => transfers[0]?.block ?? null))}::bigint[]
+            ) as part (stream, first_transfer)
+            where ${stream} = part.stream`);
+        }
+        const rows = found.flatMap(({ token, transfers }) =>
+          transfers.map(({ block, logIndex, from: sender, to, amount }) => ({
+            token, blockNumber: block, logIndex, fromAddress: sender, toAddress: to, amount,
+          })));
         for (const part of chunk(rows)) await tx.insert(tokenTransfers).values(part).onConflictDoNothing();
+        return new Set(found.map(({ token }) => token));
       });
     },
 

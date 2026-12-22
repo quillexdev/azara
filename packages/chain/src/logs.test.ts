@@ -1,5 +1,5 @@
 import type { Hex } from "@azara/protocol";
-import { RpcRequestError } from "viem";
+import { numberToHex, RpcRequestError } from "viem";
 import type { PublicClient } from "viem";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { addressToTopic, parseTransfer, readLogs, transferTopics } from "./logs.ts";
@@ -29,7 +29,8 @@ const refusal = (message: string, code = -32_000) => new RpcRequestError({ body:
 function fakeClient(limits: { blocks?: bigint; logs?: number; step?: bigint; brokenFrom?: bigint }) {
   const { step = 1n } = limits;
   const queries: { from: bigint; to: bigint; refused: boolean }[] = [];
-  const request = ({ params }: { params: [Filter] }) => {
+  const request = ({ method, params }: { method: string; params: [Filter] }) => {
+    if (method === "eth_getBlockReceipts") return Promise.reject(refusal("no receipts either"));
     const from = BigInt(params[0].fromBlock);
     const to = BigInt(params[0].toBlock);
     const first = ((from + step - 1n) / step) * step;
@@ -151,6 +152,96 @@ describe("readLogs", () => {
     expect(queries.filter(({ from, to }) => to - from + 1n >= 10_000n).length).toBeGreaterThan(0);
   });
 
+  /** Block 50 has so many logs of two contracts that the RPC refuses every query about it. Its receipts hold them all. */
+  function withFullBlock(perContract: number, answer: "refused" | "cut off") {
+    const receipts: string[] = [];
+    const logsOf = (block: bigint, address: Hex, count: number, first = 0) => Array.from({ length: count }, (_, i) => ({
+      address, blockNumber: `0x${block.toString(16)}`, blockHash: "0x00", logIndex: `0x${(first + i).toString(16)}`,
+      transactionHash: "0x00", topics: [TRANSFER, addressToTopic(i % 2 === 0 ? ALICE : BOB)], data: "0x",
+    }));
+    const request = ({ method, params }: { method: string; params: [Filter & { address: Hex }] | [Hex] }) => {
+      if (method === "eth_getBlockReceipts") {
+        receipts.push(params[0] as Hex);
+        const full = [...logsOf(50n, ALICE, perContract), ...logsOf(50n, BOB, perContract, perContract)];
+        // Receipts spell addresses however the RPC likes, and a reverted transaction has no logs.
+        return Promise.resolve([{ logs: full.slice(0, 7) }, { logs: [] }, { logs: full.slice(7).map((log) => ({ ...log, address: log.address.toUpperCase().replace("X", "x") })) }]);
+      }
+      const [{ address, fromBlock, toBlock }] = params as [Filter & { address: Hex }];
+      const [from, to] = [BigInt(fromBlock), BigInt(toBlock)];
+      if (from <= 50n && to >= 50n) {
+        return answer === "refused" ? Promise.reject(refusal("logs matched by query exceeds limit of 10000")) : Promise.resolve(logsOf(50n, address, 10_000));
+      }
+      return Promise.resolve(from <= 60n && to >= 60n ? logsOf(60n, address, 1) : []);
+    };
+    return { client: { request } as unknown as PublicClient, receipts };
+  }
+
+  it.each(["refused", "cut off"] as const)("reads a block with more logs than the RPC returns, when the query is %s", async (answer) => {
+    const { client, receipts } = withFullBlock(12_000, answer);
+    const found: Log[] = [];
+    await readLogs(client, { address: ALICE, fromBlock: 0n, toBlock: 1_000n }, (logs) => {
+      found.push(...logs);
+      return Promise.resolve();
+    });
+    expect(found.map(({ blockNumber, logIndex }) => [blockNumber, logIndex])).toEqual([...Array.from({ length: 12_000 }, (_, i) => [50n, i]), [60n, 0]]);
+    expect(new Set(found.map(({ address }) => address))).toEqual(new Set([ALICE]));
+    expect(receipts).toEqual(["0x32"]);
+    expect(pauses).toEqual([]);
+  });
+
+  it("applies the same filter to the receipts of a block as the RPC would", async () => {
+    const { client } = withFullBlock(12_000, "refused");
+    const count = async (query: Partial<Parameters<typeof readLogs>[1]>) => {
+      let logs = 0;
+      await readLogs(client, { ...query, fromBlock: 50n, toBlock: 50n }, (part) => Promise.resolve(void (logs += part.length)));
+      return logs;
+    };
+    expect(await count({})).toBe(24_000);
+    expect(await count({ address: [ALICE, BOB] })).toBe(24_000);
+    expect(await count({ address: BOB, topics: [TRANSFER] })).toBe(12_000);
+    expect(await count({ address: BOB, topics: [null, [addressToTopic(ALICE)]] })).toBe(6_000);
+    expect(await count({ address: BOB, topics: [null, [addressToTopic(ALICE), addressToTopic(BOB)]] })).toBe(12_000);
+    expect(await count({ topics: ["0x01"] })).toBe(0);
+    expect(await count({ address: [], topics: [[], null] })).toBe(24_000);
+    expect(await count({ topics: [null, null, null] })).toBe(0); // they have only two topics
+  });
+
+  it.each([
+    [-32_701, "Please, specify an address in your request or, a maximum of 10 addresses is allowed."],
+    [-32_000, "1001 address and topic selectors specified in query, but only 1000 are allowed"],
+  ])("asks about fewer addresses at once when the RPC takes no more, as in %i %s", async (code, message) => {
+    const addresses = Array.from({ length: 60 }, (_, i): Hex => `0x${(i + 1).toString(16).padStart(40, "0")}`);
+    const asked: number[] = [];
+    const request = ({ params: [{ address, fromBlock }] }: { params: [Filter & { address: Hex[] }] }) => {
+      asked.push(address.length);
+      if (address.length > 10) return Promise.reject(refusal(message, code));
+      return Promise.resolve(address.map((one) => ({
+        address: one, blockNumber: fromBlock, blockHash: "0x00", logIndex: numberToHex(addresses.indexOf(one)), transactionHash: "0x00", topics: [], data: "0x",
+      })).reverse());
+    };
+    const client = { request } as unknown as PublicClient;
+    const read = async (fromBlock: bigint) => {
+      const found: Log[] = [];
+      asked.length = 0;
+      await readLogs(client, { address: addresses, fromBlock, toBlock: fromBlock + 99n }, (logs) => Promise.resolve(void found.push(...logs)));
+      return found.map(({ address }) => address);
+    };
+    expect(await read(0n)).toEqual(addresses);
+    expect(asked.filter((count) => count > 10)).toEqual([60, 30, 15]);
+    // It remembers that, and does not take it for a range that is too long.
+    expect(await read(100n)).toEqual(addresses);
+    expect(asked).toEqual([7, 7, 7, 7, 7, 7, 7, 7, 4]);
+    expect(pauses).toEqual([]);
+  });
+
+  it("stops as soon as the sink has enough", async () => {
+    const { client, queries } = fakeClient({ step: 100n });
+    const progress: bigint[] = [];
+    await readLogs(client, { fromBlock: 0n, toBlock: 1_000_000n }, (_, upTo) => Promise.resolve(progress.push(upTo) < 2));
+    expect(progress).toHaveLength(2);
+    expect(queries).toHaveLength(2);
+  });
+
   it("gives up when even one block cannot be read, and keeps what came before", async () => {
     const { client } = fakeClient({ step: 10n, brokenFrom: 100n });
     const seen: bigint[] = [];
@@ -159,7 +250,7 @@ describe("readLogs", () => {
         seen.push(upTo);
         return Promise.resolve();
       }),
-    ).rejects.toThrow("range too large");
+    ).rejects.toThrow("no receipts either");
     expect(seen.at(-1)).toBe(99n);
     expect(pauses).toEqual([500, 1_000, 2_000]);
   });

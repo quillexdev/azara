@@ -15,6 +15,8 @@ export type EpochOnChain = {
   periodStart: bigint;
   periodEnd: bigint;
   proposedAt: bigint;
+  /** When people can claim. Zero as long as nobody has confirmed it. */
+  claimableAt: bigint;
 };
 
 export type DistributorState = {
@@ -22,6 +24,7 @@ export type DistributorState = {
   asset: Address;
   publisher: Address;
   attester: Address;
+  reviewPeriod: bigint;
   staleAfter: bigint;
   /** What no epoch has reserved yet. */
   available: bigint;
@@ -46,11 +49,12 @@ export async function readDistributor(
   blockNumber: bigint,
 ): Promise<DistributorState> {
   const read = { abi: distributorAbi, address, blockNumber } as const;
-  const [asset, publisher, attester, staleAfter, available, nextPeriodStart, policyHash, pending, epochCount] =
+  const [asset, publisher, attester, reviewPeriod, staleAfter, available, nextPeriodStart, policyHash, pending, epochCount] =
     await Promise.all([
       client.readContract({ ...read, functionName: "asset" }),
       client.readContract({ ...read, functionName: "publisher" }),
       client.readContract({ ...read, functionName: "attester" }),
+      client.readContract({ ...read, functionName: "reviewPeriod" }),
       client.readContract({ ...read, functionName: "staleAfter" }),
       client.readContract({ ...read, functionName: "available" }),
       client.readContract({ ...read, functionName: "nextPeriodStart" }),
@@ -64,6 +68,7 @@ export async function readDistributor(
     asset: lower(asset),
     publisher: lower(publisher),
     attester: lower(attester),
+    reviewPeriod,
     staleAfter,
     available,
     nextPeriodStart,
@@ -88,8 +93,18 @@ export async function readEpoch(
   const name = EPOCH_STATUSES[status];
   if (name === undefined) throw new Error(`${address} reports the unknown status ${status} for epoch ${id}`);
   if (name === "None") return null;
-  const { root, dataHash, policyHash, total, periodStart, periodEnd, proposedAt } = epoch;
-  return { id, status: name, root, dataHash, policyHash, total, periodStart, periodEnd, proposedAt };
+  const { root, dataHash, policyHash, total, periodStart, periodEnd, proposedAt, claimableAt } = epoch;
+  return { id, status: name, root, dataHash, policyHash, total, periodStart, periodEnd, proposedAt, claimableAt };
+}
+
+const HOUR = 3_600n;
+
+/**
+ * The last moment to cancel a confirmed epoch that nobody could check, with some time to spare for
+ * the transaction. After that, people can claim, and nobody can stop it any more.
+ */
+export function lastCall({ claimableAt, reviewPeriod }: { claimableAt: bigint; reviewPeriod: bigint }): bigint {
+  return claimableAt - (reviewPeriod / 4n < HOUR ? reviewPeriod / 4n : HOUR);
 }
 
 /** The rules for a period that starts at `periodStart`, as the contract will choose them. */

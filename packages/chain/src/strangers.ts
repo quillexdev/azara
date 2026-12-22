@@ -27,10 +27,12 @@ export async function ask(client: PublicClient, questions: readonly Question[]):
   }
 }
 
-async function askTogether(client: PublicClient, questions: readonly Question[]): Promise<(Hex | null)[]> {
+/** The same in exactly one request, so that every answer is about the same block. It fails as well when a contract uses up the gas. */
+export async function askTogether(client: PublicClient, questions: readonly Question[], blockNumber?: bigint): Promise<(Hex | null)[]> {
   const answers = await client.readContract({
     abi: multicall3Abi, address: MULTICALL3, functionName: "aggregate3",
     args: [questions.map(({ to, data }) => ({ target: to, allowFailure: true, callData: data }))],
+    ...(blockNumber === undefined ? {} : { blockNumber }),
   });
   return answers.map(({ success, returnData }) => (success ? returnData : null));
 }

@@ -3,8 +3,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Address, Hex, Transfer } from "@azara/protocol";
 import { encodeEventTopics, erc20Abi, numberToHex } from "viem";
-import type { PublicClient } from "viem";
-import { isRefusal, isTooBusy } from "./rpc-errors.ts";
+import type { PublicClient, RpcLog } from "viem";
+import { hasTooManyAddresses, isRefusal, isTooBusy } from "./rpc-errors.ts";
 
 export type Log = {
   address: Address;
@@ -57,12 +57,14 @@ type Pace = {
   waited: number;
 };
 const paces = new WeakMap<PublicClient, Map<string, Pace>>();
+/** How many addresses fit into one query, once an RPC has refused some. */
+const mostAddresses = new WeakMap<PublicClient, number>();
 
-/** Every contract has its own pace, because a busy one allows only short ranges and a quiet one any. */
+/** Every contract has its own pace, because a busy one allows only short ranges and a quiet one any. Those that are read together share one. */
 function paceOf(client: PublicClient, address: LogQuery["address"]): Pace {
   const known = paces.get(client) ?? new Map<string, Pace>();
   paces.set(client, known);
-  const key = typeof address === "string" ? address : `${address?.length ?? "all"} contracts`;
+  const key = typeof address === "string" ? address : `${address?.[0] ?? "everything"} and ${address?.length ?? 0}`;
   const pace = known.get(key) ?? { span: FIRST_SPAN, worked: 0n, refused: null, patience: FIRST_PATIENCE, waited: 0 };
   known.delete(key);
   known.set(key, pace);
@@ -108,13 +110,34 @@ function slowDown(pace: Pace, asked: bigint): void {
 }
 
 async function getLogs(client: PublicClient, query: LogQuery, fromBlock: bigint, toBlock: bigint): Promise<Log[]> {
+  const addresses = typeof query.address === "object" ? query.address : [];
+  const most = mostAddresses.get(client) ?? Infinity;
+  if (addresses.length > most) {
+    let logs: Log[] = [];
+    for (let at = 0; at < addresses.length; at += most) {
+      query.signal?.throwIfAborted();
+      logs = logs.concat(await getLogs(client, { ...query, address: addresses.slice(at, at + most) }, fromBlock, toBlock));
+    }
+    return logs.sort(byPosition);
+  }
   const filter = {
     ...(query.address === undefined ? {} : { address: query.address as Hex | Hex[] }),
     ...(query.topics === undefined ? {} : { topics: query.topics as (Hex | Hex[] | null)[] }),
     fromBlock: numberToHex(fromBlock),
     toBlock: numberToHex(toBlock),
   };
-  const logs = await client.request({ method: "eth_getLogs", params: [filter] });
+  try {
+    return inOrder(await client.request({ method: "eth_getLogs", params: [filter] }));
+  } catch (error) {
+    if (addresses.length < 2 || !hasTooManyAddresses(error)) throw error;
+    mostAddresses.set(client, Math.floor(addresses.length / 2));
+    return await getLogs(client, query, fromBlock, toBlock);
+  }
+}
+
+const byPosition = (a: Log, b: Log) => (a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1);
+
+function inOrder(logs: readonly RpcLog[]): Log[] {
   return logs
     .flatMap(({ address, blockNumber, blockHash, logIndex, transactionHash, topics, data, removed }) => {
       const isMined = blockNumber !== null && blockHash !== null && logIndex !== null && transactionHash !== null;
@@ -129,17 +152,43 @@ async function getLogs(client: PublicClient, query: LogQuery, fromBlock: bigint,
         data,
       }];
     })
-    .sort((a, b) => (a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1));
+    .sort(byPosition);
+}
+
+/** Whether a query asks for this log. The same rules as those of `eth_getLogs`, where nothing and an empty list match anything. */
+function matches({ address, topics = [] }: LogQuery, log: Log): boolean {
+  const isWanted = (wanted: string | readonly string[] | null | undefined, found = "") => {
+    const values = [wanted ?? []].flat();
+    return values.length === 0 || values.some((value) => value.toLowerCase() === found.toLowerCase());
+  };
+  return topics.length <= log.topics.length && isWanted(address, log.address) && topics.every((topic, i) => isWanted(topic, log.topics[i]));
+}
+
+/**
+ * Reads one block. An RPC refuses a query that finds too many logs, also in a single block, and
+ * anybody can fill one for a few cents. The receipts of its transactions hold the same logs, and
+ * no limit applies to them.
+ */
+async function getLogsOfBlock(client: PublicClient, query: LogQuery, block: bigint): Promise<Log[]> {
+  const logs = await getLogs(client, query, block, block).catch((error: unknown) => {
+    if (isRefusal(error)) return null;
+    throw error;
+  });
+  if (logs !== null && logs.length < SUSPICIOUS_LENGTH) return logs;
+  const receipts = await client.request({ method: "eth_getBlockReceipts", params: [numberToHex(block)] });
+  if (receipts === null) throw new Error(`the RPC has no receipts for block ${block}`);
+  return inOrder(receipts.flatMap((receipt) => receipt.logs)).filter((log) => matches(query, log));
 }
 
 /**
  * Hands every matching log to `sink` in chain order, one range at a time. `upTo` is the
- * last block that is covered so far, so the caller can store it as its progress.
+ * last block that is covered so far, so the caller can store it as its progress. A sink
+ * that returns false has enough, and nothing more is read.
  */
 export async function readLogs(
   client: PublicClient,
   query: LogQuery,
-  sink: (logs: Log[], upTo: bigint) => Promise<void>,
+  sink: (logs: Log[], upTo: bigint) => Promise<unknown>,
 ): Promise<void> {
   const pace = paceOf(client, query.address);
   const rest = (ms: number) => sleep(ms, undefined, query.signal === undefined ? {} : { signal: query.signal });
@@ -153,7 +202,7 @@ export async function readLogs(
     const asked = last - from + 1n;
     let logs: Log[];
     try {
-      logs = await getLogs(client, query, from, last);
+      logs = asked === 1n ? await getLogsOfBlock(client, query, from) : await getLogs(client, query, from, last);
     } catch (error) {
       if (isTooBusy(error)) {
         timesTooBusy += 1;
@@ -175,8 +224,8 @@ export async function readLogs(
       slowDown(pace, asked);
       continue;
     }
-    await sink(logs, last);
     if (asked === span) speedUp(pace, logs.length); // a shorter query says nothing about the limit
+    if ((await sink(logs, last)) === false) return;
     from = last + 1n;
   }
 }

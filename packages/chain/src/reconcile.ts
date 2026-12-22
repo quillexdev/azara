@@ -2,12 +2,15 @@
 // tokens that change balances without an event, and logs that an RPC left out.
 import { AzaraError, hexToBytes, keccak256Hex } from "@azara/protocol";
 import type { Address, Hex, HoldersLedgerInput, Transfer } from "@azara/protocol";
-import { erc20Abi } from "viem";
+import { encodeFunctionData, erc20Abi } from "viem";
 import type { PublicClient } from "viem";
 import { applyTransfer } from "./balances.ts";
 import type { Balances, TransferStore } from "./balances.ts";
 import { blockTime } from "./blocks.ts";
 import { parseTransfer, readLogs, transferTopics } from "./logs.ts";
+import { isFaultOfContract } from "./rpc-errors.ts";
+import { askTogether } from "./strangers.ts";
+import { decodeNumber } from "./token.ts";
 
 const LARGEST = 200;
 const RANDOM = 100;
@@ -33,20 +36,20 @@ export function pickAccounts(balances: Balances, seed: Hex): Address[] {
   return picked;
 }
 
-type Reported = { supply: bigint; balances: readonly bigint[] };
+/** Null stands for a question that the token refused to answer. */
+type Reported = { supply: bigint | null; balances: readonly (bigint | null)[] };
 
+/** Asks in one request, because the state of the block may be gone soon. Fails only when the RPC does. */
 async function readBalances(client: PublicClient, token: Address, accounts: readonly Address[], blockNumber: bigint): Promise<Reported> {
-  const read = { abi: erc20Abi, address: token, blockNumber } as const;
-  const [supply, balances] = await Promise.all([
-    client.readContract({ ...read, functionName: "totalSupply" }),
-    client.multicall({
-      allowFailure: false,
-      batchSize: 0, // in one request, because the state of the block may be gone soon
-      blockNumber,
-      contracts: accounts.map((account) => ({ ...read, functionName: "balanceOf", args: [account] }) as const),
-    }),
-  ]);
-  return { supply, balances };
+  const questions = [
+    encodeFunctionData({ abi: erc20Abi, functionName: "totalSupply" }),
+    ...accounts.map((account) => encodeFunctionData({ abi: erc20Abi, functionName: "balanceOf", args: [account] })),
+  ];
+  const answers = await askTogether(client, questions.map((data) => ({ to: token, data })), blockNumber).catch((error: unknown) => {
+    if (isFaultOfContract(error)) return []; // it used up the gas of the whole request
+    throw error;
+  });
+  return { supply: decodeNumber(answers[0]), balances: accounts.map((_, i) => decodeNumber(answers[i + 1])) };
 }
 
 function compare(expected: Balances, accounts: readonly Address[], { supply, balances }: Reported): ReconcileReport {
@@ -54,11 +57,13 @@ function compare(expected: Balances, accounts: readonly Address[], { supply, bal
   const impossible = [...expected].find(([, balance]) => balance < 0n);
   if (impossible !== undefined) differences.push(`${impossible[0]} has sent more than its transfers ever gave it`);
   const sum = [...expected.values()].reduce((total, balance) => total + balance, 0n);
-  if (sum !== supply) differences.push(`all balances add up to ${sum}, the total supply is ${supply}`);
+  if (supply === null) differences.push("the token does not say what its total supply is");
+  else if (sum !== supply) differences.push(`all balances add up to ${sum}, the total supply is ${supply}`);
   accounts.forEach((account, i) => {
     const computed = expected.get(account) ?? 0n;
-    const reported = balances[i];
-    if (reported !== computed) differences.push(`${account} has ${reported}, its transfers add up to ${computed}`);
+    const reported = balances[i] ?? null;
+    if (reported === null) differences.push(`the token does not say what ${account} has`);
+    else if (reported !== computed) differences.push(`${account} has ${reported}, its transfers add up to ${computed}`);
   });
   return { ok: differences.length === 0, checked: accounts.length, differences };
 }

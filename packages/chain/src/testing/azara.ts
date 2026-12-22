@@ -87,8 +87,8 @@ export async function deployAzara(chain: TestChain) {
       chain.deploy(DEPLOYER, concatHex([artifact(name, "Tokens").bytecode, encodeAbiParameters([{ type: "address" }], [chain.address(DEPLOYER)])])),
     mint: (token: Address, to: Address, amount: bigint) => call(DEPLOYER, token, mintAbi, "mint", [to, amount]),
     transfer: (from: number, token: Address, to: Address, amount: bigint) => call(from, token, erc20Abi, "transfer", [to, amount]),
-    /** Computes and proposes an epoch with fixed shares as the publisher. */
-    async propose(distributor: Address, epoch: FixedEpoch): Promise<EpochResult & { ledger: Uint8Array }> {
+    /** Computes and proposes an epoch with fixed shares as the publisher. `change` puts something else into the proposal. */
+    async propose(distributor: Address, epoch: FixedEpoch, change: { root?: Hex; total?: bigint; recipients?: number } = {}): Promise<EpochResult & { ledger: Uint8Array }> {
       const latest = await chain.client.getBlockNumber();
       const window = { startBlock: latest - 1n, endBlock: latest };
       const ledger = writeLedger({ mode: "fixed-split", chainId, distributor, minAmount: 0n, ...window, ...epoch });
@@ -97,7 +97,7 @@ export async function deployAzara(chain: TestChain) {
       const { root, dataHash, total } = result;
       await call(PUBLISHER, distributor, distributorAbi, "propose", [{
         epochId, root, dataHash, total, pool, periodStart, periodEnd, ...window,
-        recipients: result.payouts.length, dataURI: `https://api.example/v1/ledgers/${dataHash}`,
+        recipients: result.payouts.length, dataURI: `https://api.example/v1/ledgers/${dataHash}`, ...change,
       }]);
       return { ...result, ledger };
     },

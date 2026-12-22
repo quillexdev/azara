@@ -19,6 +19,11 @@ export function isRefusal(error: unknown): boolean {
   return has(error, (cause) => cause instanceof RpcRequestError) && !isTooBusy(error);
 }
 
+/** The query names more addresses than the RPC takes. Those that Azara uses take ten, a thousand, or more. */
+export function hasTooManyAddresses(error: unknown): boolean {
+  return has(error, ({ message }) => /address/i.test(String(message)) && /allowed|maximum|limit|too many|exceed/i.test(String(message)));
+}
+
 /** The RPC ran the call, and a contract reverted or used up the gas. */
 export function isFaultOfContract(error: unknown): boolean {
   return has(error, ({ message }) => /revert|out ?of ?gas|gas required exceeds|invalid opcode/i.test(String(message)));
