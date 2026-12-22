@@ -60,3 +60,6 @@ Agent menambah entri di sini saat membuat keputusan baru. Format: tanggal, keput
 |---|---|
 | 2026-12-22 | Spesifikasi versi 1 dibuat |
 | 2026-12-22 | Versi 2: satu pengerjaan utuh, `rehearsal`, autopilot, blueprint, perbaikan mesin acuan (D-14 sampai D-20) |
+| 2026-12-22 | **D-21.** Workspace Railway ternyata paket **Hobby**, bukan Pro. Batas yang terbaca lewat API Railway: 8 vCPU dan 8 GB per replika, volume maksimal 5 GB, build maksimal 40 menit, satu environment baru per 30 detik. Paket tidak dinaikkan (`AGENTS.md` §9). Akibat: ukuran service dan volume di `11` §2 mengikuti batas ini |
+| 2026-12-22 | **D-22.** Bootstrap Rattle butuh RAM 32 GiB dan 4–6 jam. Replika Hobby hanya 8 GB, di bawah ambang "coba satu kali" (20 GiB) di `05` §4, dan `RATTLE_SSH_TARGET` tidak ada. Mesin kedua memakai L0 (Rust). `rattle-forge` tetap ditulis supaya L1 dan L2 bisa dijalankan di mesin 32 GiB |
+| 2026-12-22 | **D-23.** TypeScript 5.9.3, bukan 7.1.2. `typescript-eslint` 8.76.0 hanya menerima `typescript >=4.8.4 <6.1.0`, dan aturan lint berbasis tipe (misalnya `no-floating-promises`) dibutuhkan untuk menangkap `await` yang hilang. Cadangan resmi di `15` §6 |

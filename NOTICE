@@ -1,0 +1,13 @@
+Azara
+Copyright 2026 Azara contributors
+
+Unless a file says otherwise, this repository is licensed under the MIT
+License. See LICENSE.
+
+Any file under engine/rattle that is derived from anthropics/rattle
+(https://github.com/anthropics/rattle) is licensed under the Apache License,
+Version 2.0, and says so in its header. A copy of that license is available at
+https://www.apache.org/licenses/LICENSE-2.0.
+
+The smart contracts import OpenZeppelin Contracts, which is licensed under the
+MIT License. Copyright (c) 2016-2026 Zeppelin Group Ltd.
