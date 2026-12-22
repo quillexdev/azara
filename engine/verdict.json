@@ -1,0 +1,16 @@
+{
+  "level": "rust",
+  "engineSha256": "994aee8fa3454844667a114406a2cb6bc0a001721e533244679def21db468341",
+  "sourceCommit": "aa194d74be747d162e5a25310d0f754e7e8de62e",
+  "rattleCommit": null,
+  "axioms": [],
+  "provedAt": null,
+  "properties": [
+    { "id": "P1", "statement": "Payouts never exceed the pool", "status": "tested" },
+    { "id": "P2", "statement": "Without a minimum payout, rounding leaves less than one unit per weighted account in the pool", "status": "tested" },
+    { "id": "P3", "statement": "Every payout follows the published formula exactly", "status": "tested" },
+    { "id": "P4", "statement": "Every recipient is listed once, in rising order, comes from the ledger and is not excluded", "status": "tested" },
+    { "id": "P5", "statement": "Every proof verifies against the root", "status": "tested" },
+    { "id": "P6", "statement": "The same ledger always gives the same bytes", "status": "tested" }
+  ]
+}

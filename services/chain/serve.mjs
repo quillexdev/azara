@@ -3,6 +3,10 @@
 //
 // Browsers and services get the ordinary RPC methods. Methods that change time, balances
 // or code need the secret too, so that a passing visitor cannot disturb a rehearsal.
+//
+// Each path is a door of its own, for example /a1, /a2 and /b. A fault test shuts one with
+// POST /doors {"b":"closed"}, or makes it swallow the answer to a sent transaction with
+// {"a1":"silent"}. Everything opens again with {}.
 import { spawn } from "node:child_process";
 import { timingSafeEqual } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
@@ -18,6 +22,7 @@ if (SECRET.length < 32) throw new Error("CHAIN_ADMIN_SECRET is missing or too sh
 
 let anvil;
 let restarting = false;
+let doors = {};
 
 function start() {
   anvil = spawn("anvil", [
@@ -39,6 +44,7 @@ async function reset() {
   });
   if (existsSync(STATE)) rmSync(STATE);
   restarting = false;
+  doors = {};
   start();
 }
 
@@ -82,6 +88,13 @@ const server = http.createServer(async (request, response) => {
       return answer(response, 200, { ok: true });
     }
     const body = await readBody(request);
+    if (request.url === "/doors") {
+      if (!isAdmin(request)) return answer(response, 403, { error: "forbidden" });
+      doors = JSON.parse(body.toString("utf8"));
+      return answer(response, 200, { ok: true, doors });
+    }
+    const door = doors[(request.url ?? "/").split("?")[0].slice(1)];
+    if (door === "closed") return answer(response, 503, { error: "this RPC is switched off for a test" });
     const calls = [JSON.parse(body.toString("utf8"))].flat();
     if (!calls.every(({ method }) => ORDINARY.test(method)) && !isAdmin(request)) {
       return answer(response, 403, { jsonrpc: "2.0", id: null, error: { code: -32601, message: "method not available" } });
@@ -89,8 +102,10 @@ const server = http.createServer(async (request, response) => {
     const inner = await fetch(`http://127.0.0.1:${INNER}`, {
       body, headers: { "content-type": "application/json" }, method: "POST", signal: AbortSignal.timeout(30_000),
     });
+    const result = Buffer.from(await inner.arrayBuffer());
+    if (door === "silent" && calls.some(({ method }) => method === "eth_sendRawTransaction")) return;
     response.writeHead(inner.status, { ...cors, "content-type": "application/json" });
-    response.end(Buffer.from(await inner.arrayBuffer()));
+    response.end(result);
   } catch (error) {
     answer(response, 502, { jsonrpc: "2.0", id: null, error: { code: -32603, message: String(error.message ?? error) } });
   }

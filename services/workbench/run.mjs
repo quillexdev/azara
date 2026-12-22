@@ -5,9 +5,12 @@
 //   node /opt/run.mjs status <job> [--tail 60]
 //   node /opt/run.mjs wait <job> [--for 540] [--tail 60]
 //   node /opt/run.mjs jobs
+//   node /opt/run.mjs get <folder>
 //
 // Commands given together run at the same time in the same checkout. Each commit
-// has its own checkout, so a long job never sees files from a later commit.
+// has its own checkout, so a long job never sees files from a later commit. Only
+// `SLOTS` commands run at once, whoever started them. The others wait, because the
+// machine has little memory. `get` prints a folder as a tar.gz file in base64.
 // A command may be written as b64:<base64url> to survive every shell on the way.
 // The last line is always EXIT:<code>, because `railway ssh` does not document
 // how it reports the exit code of a remote command.
@@ -27,8 +30,11 @@ const INSTANCE_FILE = path.join(WORK, "instance");
 const ENV_FILE = path.join(WORK, "env.json");
 // An SSH session may not carry the variables set in the image, so the service
 // writes these down and every command reads them back. None of them is secret.
-const SHARED_ENV = ["PATH", "RUSTUP_HOME", "CARGO_HOME", "CARGO_TARGET_DIR", "CI", "NO_COLOR"];
-const TREES_TO_KEEP = 4;
+const SHARED_ENV = [
+  "PATH", "RUSTUP_HOME", "CARGO_HOME", "CARGO_TARGET_DIR", "PLAYWRIGHT_BROWSERS_PATH", "CI", "NO_COLOR",
+];
+const TREES_TO_KEEP = 6;
+const SLOTS = 4;
 const KILL_GRACE_MS = 5_000;
 const EXIT_TIMED_OUT = 124;
 
@@ -159,9 +165,41 @@ function createJob(commit, command, timeout) {
   return job;
 }
 
-function runJob(job, onChunk = () => {}) {
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Creating a folder either works or fails, so two jobs never get the same slot. */
+async function takeSlot(onWaiting) {
+  const dir = path.join(WORK, "slots", currentInstance());
+  fs.mkdirSync(dir, { recursive: true });
+  for (let round = 0; ; round++) {
+    for (let i = 0; i < SLOTS; i++) {
+      const slot = path.join(dir, String(i));
+      const owner = Number(readJson(path.join(slot, "pid.json")) ?? 0);
+      if (owner > 0 && !isAlive(owner)) fs.rmSync(slot, { recursive: true, force: true });
+      try {
+        fs.mkdirSync(slot);
+      } catch {
+        continue;
+      }
+      fs.writeFileSync(path.join(slot, "pid.json"), String(process.pid));
+      return () => fs.rmSync(slot, { recursive: true, force: true });
+    }
+    if (round === 0) onWaiting();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
+async function runJob(job, onChunk = () => {}) {
   const dir = path.join(LOGS, job.id);
   const log = fs.createWriteStream(path.join(dir, "output.log"), { flags: "a" });
+  const release = await takeSlot(() => onChunk(Buffer.from("waiting for other commands to finish\n")));
   return new Promise((resolve) => {
     const child = spawn("bash", ["-o", "pipefail", "-c", job.command], {
       cwd: treeOf(job.commit),
@@ -193,6 +231,7 @@ function runJob(job, onChunk = () => {}) {
     child.on("exit", () => signalGroup("SIGTERM"));
     child.on("close", (code, signal) => {
       clearTimeout(timer);
+      release();
       const exit = timedOut ? EXIT_TIMED_OUT : (code ?? 128 + (os.constants.signals[signal] ?? 0));
       if (timedOut) receive(Buffer.from(`stopped after ${job.timeout} s\n`));
       log.end(() => {
@@ -300,6 +339,16 @@ function listJobs() {
   return 0;
 }
 
+/** Prints a folder so that a caller without any other access can save it. */
+function printFolder(folder) {
+  if (folder === undefined || !fs.existsSync(folder)) throw new UsageError(`no folder ${folder}`);
+  const done = spawnSync("tar", ["-czf", "-", "-C", folder, "."], { maxBuffer: 256 * 1024 * 1024 });
+  if (done.status !== 0) throw new Error(String(done.stderr));
+  const text = done.stdout.toString("base64");
+  for (let at = 0; at < text.length; at += 4_000) console.log(text.slice(at, at + 4_000));
+  return 0;
+}
+
 // ------------------------------------------------------------------ service
 
 function serve() {
@@ -339,8 +388,10 @@ async function main() {
     }
     case "jobs":
       return listJobs();
+    case "get":
+      return printFolder(args[0]);
     case undefined:
-      throw new UsageError("usage: run.mjs <commit> \"<command>\" ... | status <job> | wait <job> | jobs | serve");
+      throw new UsageError("usage: run.mjs <commit> \"<command>\" ... | status <job> | wait <job> | jobs | get <folder> | serve");
     default:
       return await runCommands(first, args);
   }

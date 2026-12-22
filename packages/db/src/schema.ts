@@ -35,6 +35,14 @@ export type HeartbeatDetail = {
   alerts?: { code: string; message: string; at: string }[];
   [key: string]: unknown;
 };
+/** What /launch shows of a step, and whatever else the step has to remember. */
+export type LaunchStepDetail = {
+  message?: string;
+  transactions?: Hex[];
+  /** Unix seconds. Set while a step waits for a certain time to pass. */
+  endsAt?: number;
+  [key: string]: unknown;
+};
 export type ReviewCheck = { id: string; passed: boolean; detail: string };
 
 // -------------------------------------------------------------------- chain
@@ -287,7 +295,7 @@ export const launchSteps = pgTable("launch_steps", {
   id: text().primaryKey(),
   state: text({ enum: ["pending", "running", "done", "waiting", "needs_agent"] }).notNull(),
   attempt: integer().notNull().default(0),
-  detail: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+  detail: jsonb().$type<LaunchStepDetail>().notNull().default({}),
   startedAt: time(),
   finishedAt: time(),
 });

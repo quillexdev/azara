@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { openDatabase, schemaVersion } from "./client.ts";
 import { migrate } from "./migrate.ts";
 import * as schema from "./schema.ts";
+import { readSetting, writeSetting } from "./settings.ts";
 import { createTestDatabase } from "./testing/index.ts";
 import type { TestDatabase } from "./testing/index.ts";
 import { createTransferStore, reachesBackTo } from "./transfers.ts";
@@ -152,6 +153,16 @@ describe("transfer store", () => {
     for await (const batch of store.transfers(TOKEN, 0n, 10_000n)) amounts.push(...batch.map(({ amount }) => amount));
     expect(amounts).toEqual(transfers.map(({ amount }) => amount));
     await store.forget(TOKEN);
+  });
+});
+
+describe("settings", () => {
+  it("come back as they were written, and the last one counts", async () => {
+    const { db } = database.app;
+    expect(await readSetting(db, "site_open")).toBeNull();
+    await writeSetting(db, "site_open", { open: false });
+    await writeSetting(db, "site_open", { open: true });
+    expect(await readSetting(db, "site_open")).toEqual({ open: true });
   });
 });
 

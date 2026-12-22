@@ -36,7 +36,11 @@ RUN python3 -m venv /opt/slither \
 
 FROM base
 ARG PNPM_VERSION=12.30.1
+ARG PLAYWRIGHT_VERSION=1.66.1
 RUN npm install --global "pnpm@${PNPM_VERSION}"
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
+RUN npx --yes "playwright@${PLAYWRIGHT_VERSION}" install --with-deps chromium \
+  && rm -rf /var/lib/apt/lists/* /root/.npm
 COPY --from=foundry /opt/foundry/ /usr/local/bin/
 COPY --from=rust /opt/rustup /opt/rustup
 COPY --from=rust /opt/cargo /opt/cargo

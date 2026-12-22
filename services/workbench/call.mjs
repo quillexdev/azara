@@ -2,6 +2,7 @@
 //
 //   node services/workbench/call.mjs "<command>" ["<command>" ...] [--timeout 600] [--tail 40] [--detach]
 //   node services/workbench/call.mjs status <job> | wait <job> [--for 540] | jobs
+//   node services/workbench/call.mjs get <folder on the workbench> <local folder>
 //
 // Commands given together run at the same time. The pushed HEAD commit is used
 // unless --commit is given. Full output goes to .run/workbench/, and only the end
@@ -37,10 +38,17 @@ function pushedCommit(wanted) {
 const args = process.argv.slice(2);
 const tail = Number(takeValue(args, "--tail") ?? 40);
 const commit = takeValue(args, "--commit");
+const isDownload = args[0] === "get";
 const isQuery = ["status", "wait", "jobs"].includes(args[0] ?? "");
 
 const remote = [];
-if (isQuery) {
+let target = "";
+if (isDownload) {
+  const [, from, to] = args;
+  if (from === undefined || to === undefined) throw new Error("get needs a remote folder and a local folder");
+  target = path.resolve(to);
+  remote.push("get", from);
+} else if (isQuery) {
   remote.push(...args);
   if (args[0] !== "jobs") remote.push("--tail", String(tail));
 } else {
@@ -55,7 +63,7 @@ if (isQuery) {
 
 const logDir = path.join(ROOT, ".run", "workbench");
 fs.mkdirSync(logDir, { recursive: true });
-const logFile = path.join(logDir, `${new Date().toISOString().replace(/[:.]/g, "-")}.log`);
+const logFile = path.join(logDir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}.log`);
 const log = fs.createWriteStream(logFile);
 
 const child = spawn(
@@ -76,6 +84,16 @@ child.on("close", () => {
   log.end();
   const lines = output.replaceAll("\r", "").split("\n").filter((line) => line !== "");
   const exitLine = lines.findLast((line) => line.startsWith("EXIT:"));
+  if (isDownload && exitLine === "EXIT:0") {
+    fs.mkdirSync(target, { recursive: true });
+    const archive = path.join(target, "download.tar.gz");
+    fs.writeFileSync(archive, Buffer.from(lines.filter((line) => line !== exitLine).join(""), "base64"));
+    execFileSync("tar", ["-xzf", "download.tar.gz"], { cwd: target });
+    fs.rmSync(archive);
+    fs.rmSync(logFile, { force: true });
+    console.log(`saved to ${target}`);
+    return;
+  }
   const groups = new Map();
   for (const line of lines) {
     if (line === exitLine) continue;

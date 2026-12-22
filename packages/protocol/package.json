@@ -10,7 +10,8 @@
     "./abi": "./src/abi.ts",
     "./api": "./src/api.ts",
     "./errors": "./src/errors.ts",
-    "./testing": "./src/testing/index.ts"
+    "./testing": "./src/testing/index.ts",
+    "./launch": "./src/launch.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
