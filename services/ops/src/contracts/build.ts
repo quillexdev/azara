@@ -1,7 +1,8 @@
 // Compiles the contracts into one file that holds everything a deployment and its checks
 // need. It is part of the image, so what gets deployed is exactly what was tested.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Address, Hex } from "@azara/protocol";
@@ -47,8 +48,7 @@ export type ContractBuilds = {
 };
 
 const SOURCES = fileURLToPath(new URL("../../../../contracts/", import.meta.url));
-const DIST = fileURLToPath(new URL("../../dist/", import.meta.url));
-const FILE = path.join(DIST, "contracts.json");
+const FILE = fileURLToPath(new URL("../../dist/contracts.json", import.meta.url));
 
 type Artifact = {
   abi: Abi;
@@ -70,9 +70,24 @@ function immutableNames(node: unknown, names = new Map<string, string>()): Map<s
 
 /** Runs the compiler and writes the file that `loadBuilds` reads. */
 export function buildContracts(): ContractBuilds {
-  const forge = (...args: string[]) => execFileSync("forge", args, { cwd: SOURCES, encoding: "utf8", maxBuffer: 1 << 28 });
-  const out = path.join(DIST, "forge");
-  forge("build", "--ast", "--out", out, "--cache-path", path.join(DIST, "forge-cache"), "src", TOKENS, WALLETS);
+  // A folder of its own, because tests build at the same time as others.
+  const folder = mkdtempSync(path.join(tmpdir(), "azara-contracts-"));
+  try {
+    const builds = compile(path.join(folder, "out"), path.join(folder, "cache"));
+    mkdirSync(path.dirname(FILE), { recursive: true });
+    const part = `${FILE}.${process.pid}`;
+    writeFileSync(part, JSON.stringify(builds));
+    renameSync(part, FILE);
+    return builds;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+function compile(out: string, cache: string): ContractBuilds {
+  const forge = (command: string, ...args: string[]) =>
+    execFileSync("forge", [command, "--out", out, "--cache-path", cache, ...args], { cwd: SOURCES, encoding: "utf8", maxBuffer: 1 << 28 });
+  forge("build", "--ast", "src", TOKENS, WALLETS);
 
   const compilers = new Set<string>();
   const contracts = Object.fromEntries(
@@ -99,10 +114,7 @@ export function buildContracts(): ContractBuilds {
   ) as ContractBuilds["contracts"];
   const [compiler] = compilers;
   if (compiler === undefined || compilers.size !== 1) throw new Error("the contracts were built with several compilers");
-  const builds = { compiler, contracts };
-  mkdirSync(DIST, { recursive: true });
-  writeFileSync(FILE, JSON.stringify(builds));
-  return builds;
+  return { compiler, contracts };
 }
 
 export function loadBuilds(): ContractBuilds {

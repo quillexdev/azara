@@ -63,7 +63,7 @@ export class Sourcify {
     for (;;) {
       await sleep(ASK_EVERY_MS);
       const job = jobSchema.parse((await this.#request(`/v2/verify/${verificationId}`)).json);
-      if (job.contract?.match != null) return;
+      if (typeof job.contract?.match === "string") return;
       if (job.isJobCompleted) throw new Error(`Sourcify could not verify the source: ${job.error?.message ?? "no reason given"}`);
       if (Date.now() > deadline) throw new Error("Sourcify is still working on the source");
     }

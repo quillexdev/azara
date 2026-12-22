@@ -20,7 +20,7 @@ export type FactoryContext = Pick<DeployContext, "config" | "client" | "builds" 
 export async function checkFactory({ config, client, builds, operators, treasury }: FactoryContext): Promise<Check[]> {
   const address = config.factory;
   const { immutables } = constructionOf("AzaraFactory", { appEnv: config.appEnv, operators, minter: null });
-  const compare = (name: string, found: Address | bigint | string, wanted: Address | bigint | string | undefined): Check =>
+  const compare = (name: string, found: bigint | string, wanted: bigint | string | undefined): Check =>
     found === wanted
       ? { name, passed: true, detail: String(found) }
       : { name, passed: false, detail: `it is ${String(found)}, not ${String(wanted)}` };

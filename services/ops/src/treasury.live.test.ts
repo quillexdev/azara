@@ -1,0 +1,191 @@
+import { startChain } from "@azara/chain/testing/anvil";
+import type { TestChain } from "@azara/chain/testing/anvil";
+import { createOutboxStore } from "@azara/db";
+import { createTestDatabase } from "@azara/db/testing";
+import type { TestDatabase } from "@azara/db/testing";
+import { ZERO_ADDRESS } from "@azara/protocol";
+import type { Address, Hex } from "@azara/protocol";
+import { factoryAbi } from "@azara/protocol/abi";
+import { encodeFunctionData, parseEventLogs, toHex } from "viem";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { lowercase } from "./context.ts";
+import { buildContracts } from "./contracts/build.ts";
+import type { ContractBuilds } from "./contracts/build.ts";
+import { deployFactory, deployTestAssets } from "./contracts/deploy.ts";
+import { distributeGas, estimateFunding } from "./funding.ts";
+import { operatorNeeds, readGasPrices } from "./gas.ts";
+import { ETHER, lying, newAddress, setUpTreasury } from "./testing/setup.ts";
+import type { SetupOptions, TestTreasury } from "./testing/setup.ts";
+
+let chain: TestChain;
+let database: TestDatabase;
+let builds: ContractBuilds;
+
+beforeAll(async () => {
+  builds = buildContracts();
+  [chain, database] = await Promise.all([startChain(), createTestDatabase(inject("postgresPort"))]);
+  await chain.client.mine({ blocks: 60 }); // the fee of a new chain falls for a while, and the needs with it
+});
+afterAll(async () => {
+  chain.stop();
+  await database.drop();
+});
+
+const setUp = (options?: SetupOptions) => setUpTreasury({ chain, database: database.app, builds }, options);
+const balanceOf = (address: Address) => chain.client.getBalance({ address });
+const pay = (ops: TestTreasury, to: Address, value: bigint, purpose = `pay:${to}`) =>
+  ops.open(({ treasury }) => treasury.send({ purpose, to, data: "0x", value }));
+
+/** A Treasury whose contracts all exist, as after step T4 of the launch. */
+async function deployed(options?: SetupOptions): Promise<TestTreasury> {
+  const ops = await setUp(options);
+  await ops.open(async (context) => {
+    await deployFactory(context);
+    await deployTestAssets(context);
+  });
+  return ops;
+}
+
+describe("the Treasury", () => {
+  it("sends nothing before the factory exists", async () => {
+    const friend = newAddress();
+    const ops = await setUp({ wallets: [friend] });
+    await expect(pay(ops, friend, 1n)).rejects.toThrow("transaction 0 of the Treasury has to create AzaraFactory");
+    await expect(ops.open(distributeGas)).rejects.toThrow("transaction 0 of the Treasury has to create AzaraFactory");
+    expect(await ops.transactions()).toBe(0);
+  });
+
+  it("keeps the next transactions for the test tokens", async () => {
+    const friend = newAddress();
+    const ops = await setUp({ wallets: [friend] });
+    await ops.open(deployFactory);
+    await expect(pay(ops, friend, 1n)).rejects.toThrow("transaction 1 of the Treasury has to create StagingUSD");
+    await ops.open(deployTestAssets);
+    await pay(ops, friend, 1n, "later");
+    expect(await balanceOf(friend)).toBe(1n);
+  });
+
+  it("pays nobody else than the wallets of its environment", async () => {
+    const friend = newAddress();
+    const ops = await deployed({ wallets: [friend] });
+    await pay(ops, friend, ETHER);
+    expect(await balanceOf(friend)).toBe(ETHER);
+    const stranger = newAddress();
+    await expect(pay(ops, stranger, 1n)).rejects.toThrow(`${stranger} is not a wallet of this environment`);
+    expect(await balanceOf(stranger)).toBe(0n);
+  });
+
+  it("gives an operator no more than it needs in 30 days", async () => {
+    const ops = await deployed();
+    const { publisher } = operatorNeeds(await readGasPrices(chain.reader));
+    await expect(pay(ops, ops.operators.publisher, 40n * publisher)).rejects.toThrow("would hold more than it needs in 30 days");
+    await pay(ops, ops.operators.publisher, 20n * publisher);
+    await expect(pay(ops, ops.operators.publisher, 20n * publisher, "again")).rejects.toThrow("would hold more than it needs in 30 days");
+    expect(await balanceOf(ops.operators.publisher)).toBe(20n * publisher);
+  });
+
+  it("funds a distributor of its own, but not one of somebody else", async () => {
+    const ops = await deployed();
+    const create = async (owner: Address, salt: number) => {
+      const params = {
+        owner, asset: ZERO_ADDRESS, reviewPeriod: 60n, claimWindow: 600n, startAt: await chain.now(),
+        policyHash: toHex(1, { size: 32 }), salt: toHex(salt, { size: 32 }),
+      };
+      const data = encodeFunctionData({ abi: factoryAbi, functionName: "createDistributor", args: [params] });
+      const { hash } = await ops.open(({ treasury }) => treasury.send({ purpose: `create:${salt}`, to: ops.plan[0].address, data }));
+      const { logs } = await chain.client.getTransactionReceipt({ hash });
+      const [created] = parseEventLogs({ abi: factoryAbi, eventName: "DistributorCreated", logs });
+      if (created === undefined) throw new Error("no distributor was created");
+      return lowercase(created.args.distributor);
+    };
+    const own = await create(ops.address, 1);
+    await pay(ops, own, 5n);
+    expect(await balanceOf(own)).toBe(5n);
+    const foreign = await create(newAddress(), 2);
+    await expect(pay(ops, foreign, 5n)).rejects.toThrow(`${foreign} belongs to somebody else`);
+    expect(await balanceOf(foreign)).toBe(0n);
+  });
+});
+
+describe("distributeGas", () => {
+  const share = (ops: TestTreasury) => ops.open(distributeGas);
+
+  it("fills both operators for less than 30 days, and only when they run low", async () => {
+    const ops = await deployed();
+    const shares = await share(ops);
+    expect(shares.map(({ operator, missing }) => [operator, missing])).toEqual([["publisher", 0n], ["attester", 0n]]);
+    for (const { address, sent, needPerDay, hash } of shares) {
+      expect(await balanceOf(address)).toBe(sent);
+      expect(sent).toBe(25n * needPerDay);
+      expect(hash).not.toBeNull();
+    }
+    expect(await ops.transactions()).toBe(6);
+
+    expect((await share(ops)).map(({ sent }) => sent)).toEqual([0n, 0n]);
+    expect(await ops.transactions()).toBe(6);
+
+    const [first] = shares;
+    if (first === undefined) throw new Error("nobody got anything");
+    await chain.client.setBalance({ address: first.address, value: 6n * first.needPerDay });
+    const [topUp, other] = await share(ops);
+    expect(topUp?.sent).toBeGreaterThan(18n * first.needPerDay);
+    expect(other?.sent).toBe(0n);
+  });
+
+  it("pays once when it stopped before the transaction went out", async () => {
+    const ops = await deployed();
+    const dying = lying(chain.reader, {
+      sendRawTransaction: () => Promise.reject(new Error("the connection broke")),
+      getTransactionReceipt: () => Promise.reject(new Error("killed")),
+    });
+    await expect(ops.open(distributeGas, { client: dying })).rejects.toThrow("killed");
+    const [waiting] = await createOutboxStore(database.app.db).open(ops.address);
+    expect(waiting).toMatchObject({ status: "sent", to: ops.operators.publisher });
+
+    const shares = await share(ops);
+    expect(shares[0]).toMatchObject({ hash: waiting?.hash, sent: waiting?.value });
+    expect(await balanceOf(ops.operators.publisher)).toBe(waiting?.value);
+    expect(await ops.transactions()).toBe(6);
+  });
+
+  it("says what is missing when the Treasury is nearly empty", async () => {
+    const ops = await deployed();
+    const { publisher } = operatorNeeds(await readGasPrices(chain.reader));
+    await chain.client.setBalance({ address: ops.address, value: 10n * publisher });
+    const [first, second] = await share(ops);
+    expect(first?.sent).toBeGreaterThan(8n * publisher);
+    expect(first?.missing).toBeGreaterThan(14n * publisher);
+    expect(second).toMatchObject({ sent: 0n, hash: null });
+    expect(second?.missing).toBeGreaterThan(0n);
+  });
+});
+
+describe("estimateFunding", () => {
+  it("covers three deployments, three test runs, 90 days of gas and the first payout", async () => {
+    const ops = await setUp({ balance: 0n });
+    const { config, operators, minter, address } = ops;
+    const estimate = await estimateFunding({ client: chain.reader, config, builds, operators, minter, treasury: address });
+    const { deploy, tests, reserve, canary, required, prices, balance } = estimate;
+    expect(balance).toBe(0n);
+    expect(deploy / prices.price).toBeGreaterThan(3n * 4_000_000n);
+    expect(required).toBeGreaterThanOrEqual(deploy + tests + reserve + canary);
+    expect(required).toBeLessThan(((deploy + tests + reserve + canary) * 111n) / 100n);
+    const needs = operatorNeeds(prices);
+    expect(reserve).toBe(90n * (needs.publisher + needs.attester));
+  });
+
+  it("counts the L1 share of every byte", async () => {
+    // As on the real networks: bytes that can't be compressed cost more.
+    const l1 = lying(chain.reader, {
+      estimateGas: async (args) => {
+        const data = (args as { data?: Hex }).data ?? "0x";
+        const bytes = BigInt((data.length - 2) / 2);
+        return (await chain.reader.estimateGas(args)) + (new Set(data.slice(2)).size > 2 ? 16n * bytes : 0n);
+      },
+    });
+    const without = await readGasPrices(chain.reader);
+    const withShare = await readGasPrices(l1);
+    expect([without.l1GasPerByte, withShare.l1GasPerByte]).toEqual([0n, 16n]);
+    expect(operatorNeeds(withShare).publisher).toBeGreaterThan((operatorNeeds(without).publisher * withShare.price) / without.price);
+  });
+});

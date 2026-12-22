@@ -53,6 +53,8 @@ export async function distributeGas({ client, operators, treasury }: { client: P
     const address = operators[operator];
     const prices = await readGasPrices(client);
     const needPerDay = operatorNeeds(prices)[operator];
+    // Read before the balance. A transfer that is mined in between then keeps its name.
+    const nonce = await client.getTransactionCount({ address: treasury.address });
     const balance = await client.getBalance({ address });
     const share: GasShare = { operator, address, balance, needPerDay, sent: 0n, hash: null, missing: 0n };
     shares.push(share);
@@ -63,11 +65,10 @@ export async function distributeGas({ client, operators, treasury }: { client: P
     const value = own < wanted ? own : wanted;
     if (value > 0n) {
       // Named after the transaction it will be, so that a run after a crash finds it again.
-      const nonce = await client.getTransactionCount({ address: treasury.address });
-      share.hash = await treasury.send({ purpose: `gas:${address}:${nonce}`, to: address, data: "0x", value });
-      share.sent = value;
+      const { hash, value: sent } = await treasury.send({ purpose: `gas:${address}:${nonce}`, to: address, data: "0x", value });
+      Object.assign(share, { hash, sent });
     }
-    share.missing = wanted - share.sent;
+    if (share.sent < wanted) share.missing = wanted - share.sent;
   }
   return shares;
 }

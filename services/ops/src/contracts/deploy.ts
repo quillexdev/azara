@@ -16,7 +16,7 @@ import type { PlannedContract } from "./plan.ts";
 
 /** The outbox leaves the same room: 30% more gas than estimated, at twice the current fee. */
 const COST_MARGIN_PERCENT = 260n;
-const NODES_AGREE_WITHIN_MS = 15_000;
+const NODES_AGREE_WITHIN_MS = 5_000;
 
 export type DeployContext = {
   config: ChainConfig;
@@ -34,7 +34,8 @@ export type DeployContext = {
 export type Deployment = {
   name: ContractName;
   address: Address;
-  hash: Hex;
+  /** Null when the database has forgotten the transaction, for example after it was restored. */
+  hash: Hex | null;
   /** False when an earlier run had finished it already. */
   isNew: boolean;
 };
@@ -110,13 +111,15 @@ async function deployOnce(context: DeployContext, contract: PlannedContract): Pr
   const known = await treasury.find(purpose);
   // Once it was signed, only the outbox knows what to do. Before that, everything has to fit.
   if (known === null || known.status === "queued" || known.status === "failed") {
+    // Nobody but the Treasury can put a contract here, so the same code is the same contract.
+    if ((await client.getCode({ address })) === code) return { name, address, hash: null, isNew: false };
     if (config.appEnv === "production") await requireGate(db, commit);
     await requireUnused(context, contract);
     const result = await client.call({ account: treasury.address, data, batch: false });
     if (result.data !== code) throw new Error(`a trial run of ${name} did not leave the code that was built`);
     await requireFunds(context, name, data);
   }
-  const hash = await treasury.send({ purpose, to: null, data });
+  const { hash } = await treasury.send({ purpose, to: null, data });
   const found = await eventually(() => client.getCode({ address }), (value) => value !== undefined);
   if (found !== code) throw new Error(`${name} at ${address} does not have the code that was built`);
   return { name, address, hash, isNew: known?.status !== "confirmed" };
@@ -128,7 +131,7 @@ async function eventually<T>(read: () => Promise<T>, isEnough: (value: T) => boo
   for (;;) {
     const value = await read();
     if (isEnough(value) || Date.now() > deadline) return value;
-    await sleep(500);
+    await sleep(250);
   }
 }
 

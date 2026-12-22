@@ -86,5 +86,5 @@ it("matches what the transactions really use", async () => {
     const real = found[action as Action];
     return real === undefined || Math.abs(Number(gas) - real.gas) > real.gas * 0.05 || Number(bytes) !== real.bytes;
   });
-  expect(off.map(([action]) => [action, found[action as Action]])).toEqual([]);
+  expect(off.map(([action]) => action), JSON.stringify(found)).toEqual([]);
 });

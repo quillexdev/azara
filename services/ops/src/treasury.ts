@@ -18,7 +18,12 @@ import type { ContractPlan } from "./contracts/plan.ts";
 import { operatorNeeds, readGasPrices } from "./gas.ts";
 
 const SETTLE_WITHIN_MS = 5 * 60_000;
-const TRY_AGAIN_MS = 3_000;
+/** A receipt takes a second or two. After this long, the same bytes are sent once more. */
+const RECEIPT_WAIT_MS = 5_000;
+const TRY_AGAIN_MS = 2_000;
+
+/** A transaction that is on chain and did what it should. */
+export type SettledTx = OutboxTx & { hash: Hex };
 
 export type Treasury = {
   address: Address;
@@ -28,7 +33,7 @@ export type Treasury = {
    * Sends a transaction and waits until it is on chain. When it was sent before, also by a
    * process that died, that one counts. Throws when it failed.
    */
-  send(intent: TxIntent): Promise<Hex>;
+  send(intent: TxIntent): Promise<SettledTx>;
 };
 
 export type TreasuryOptions = {
@@ -54,9 +59,10 @@ export async function withTreasury<T>(options: TreasuryOptions, use: (treasury: 
     "treasury",
     async (signal) => {
       const held = new Map<string, string>();
+      const store = createOutboxStore(database.db);
       const outbox = new Outbox({
-        store: createOutboxStore(database.db),
-        client, account, maxFee,
+        store, client, account, maxFee,
+        receiptWaitMs: RECEIPT_WAIT_MS,
         refuse: (tx, nonce) => whyNot(options, plan, tx, nonce),
         onEvent: (event) => {
           // One that is too expensive right now is tried again and again. Saying so once is enough.
@@ -65,18 +71,22 @@ export async function withTreasury<T>(options: TreasuryOptions, use: (treasury: 
           else held.delete(event.purpose);
         },
       });
-      const send = async (intent: TxIntent): Promise<Hex> => {
+      const send = async (intent: TxIntent): Promise<SettledTx> => {
+        const { purpose, to, data, value = 0n } = intent;
+        const earlier = await outbox.find(purpose);
+        // It was never signed, so what is wanted now takes its place, for example a newer build.
+        if (earlier?.status === "queued" && !(earlier.to === to && earlier.data === data && earlier.value === value)) {
+          await store.markFailed(earlier.id, "replaced before it was signed");
+        }
         await outbox.enqueue(intent);
         const deadline = Date.now() + SETTLE_WITHIN_MS;
         for (;;) {
           await outbox.pump(signal);
-          const tx = await outbox.find(intent.purpose);
-          if (tx?.status === "confirmed" && tx.hash !== null) return tx.hash;
-          if (tx?.status === "failed") throw new Error(`${intent.purpose} failed: ${tx.error ?? "no reason given"}`);
+          const tx = await outbox.find(purpose);
+          if (tx?.status === "confirmed" && tx.hash !== null) return { ...tx, hash: tx.hash };
+          if (tx?.status === "failed") throw new Error(`${purpose} failed: ${tx.error ?? "no reason given"}`);
           signal.throwIfAborted();
-          if (Date.now() > deadline) {
-            throw new Error(`${intent.purpose} is not on chain yet: ${held.get(intent.purpose) ?? "there is no receipt"}`);
-          }
+          if (Date.now() > deadline) throw new Error(`${purpose} is not on chain yet: ${held.get(purpose) ?? "there is no receipt"}`);
           await pause(TRY_AGAIN_MS, signal);
         }
       };
