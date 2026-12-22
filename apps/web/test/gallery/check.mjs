@@ -16,6 +16,12 @@ async function open({ storage = {}, hasWallet = true, ...options } = {}) {
   await context.addInitScript((entries) => {
     for (const [name, value] of Object.entries(entries)) if (localStorage.getItem(name) === null) localStorage.setItem(name, value);
   }, storage);
+  // The browser is silent about some of them.
+  await context.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", ({ effectiveDirective, blockedURI }) => {
+      console.error(`${effectiveDirective} blocks ${blockedURI}`);
+    });
+  });
   if (hasWallet) await context.addInitScript({ content: wallet });
   const page = await context.newPage();
   page.problems = [];
