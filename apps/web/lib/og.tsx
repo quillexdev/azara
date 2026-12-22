@@ -1,6 +1,7 @@
 // The image that social networks show for a link: what the page is about, beside a white sheet with
-// the branch of its epoch. The library that draws it knows neither classes nor tokens, so this file
-// and the opengraph-image.tsx files are the only ones with style attributes.
+// the branch of its epoch. Without a branch, the text has the whole width. The library that draws it
+// knows neither classes nor tokens, so this file and the opengraph-image.tsx files are the only ones
+// with style attributes.
 //
 //   export const alt = "…";
 //   export const size = OG_SIZE;
@@ -19,8 +20,9 @@ import { LEAF_PATH, VEINS_PATH, VIEW } from "@/components/branch/geometry.ts";
 import { MARK, NAME } from "@/components/ui/logo-paths.ts";
 
 export const OG_SIZE = { width: 1_200, height: 630 };
-/** What the sheet leaves for the text beside it. */
-const TEXT_WIDTH = 544;
+/** In px. The length of a title decides which of its sizes it gets. */
+const BESIDE_SHEET = { width: 544, short: 72, medium: 56, long: 46, label: 22, value: 28 };
+const WHOLE_WIDTH = { width: 1_080, short: 104, medium: 88, long: 72, label: 26, value: 36 };
 /** Many servers ask for the image of a popular link at the same time. They can share one for some minutes. */
 const CACHING = "public, max-age=0, s-maxage=300";
 
@@ -34,46 +36,54 @@ const [regular, bold] = await Promise.all([
 ]);
 
 type Props = {
+  /** Strangers choose names, so it ends after three lines. */
   title: string;
-  /** Up to three figures below the title. */
+  /** One line below the title. */
+  note?: string | null;
+  /** Up to three figures. */
   facts?: readonly { label: string; value: string }[];
-  /** Without one, the sheet shows the logo. */
   branch?: Branch | null;
 };
 
-export function drawOgImage({ title, facts = [], branch = null }: Props): ImageResponse {
-  const fontSize = title.length > 60 ? 46 : title.length > 40 ? 56 : 72;
+export function drawOgImage({ title, note = null, facts = [], branch = null }: Props): ImageResponse {
+  const drawn = branch === null || branch.leaves.length === 0 ? null : branch;
+  const sizes = drawn === null ? WHOLE_WIDTH : BESIDE_SHEET;
+  const fontSize = title.length > 40 ? sizes.long : title.length > 24 ? sizes.medium : sizes.short;
   return new ImageResponse(
     (
       <div style={{ display: "flex", width: "100%", height: "100%", padding: 60, gap: 56, background: COLOUR.bg, color: COLOUR.ink }}>
-        <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+        <div style={{ display: "flex", flexDirection: "column", width: sizes.width }}>
           <Drawing height={64} viewBox="0 0 98 32" width={196}>{LOGO}</Drawing>
-          <div style={{ marginTop: "auto", fontSize, fontWeight: 700, lineHeight: 1.1, letterSpacing: "-0.015em", wordBreak: "break-word" }}>
+          <div
+            style={{
+              display: "block", marginTop: "auto", fontSize, fontWeight: 700, lineHeight: 1.1, letterSpacing: "-0.015em",
+              wordBreak: "break-word", textWrap: "balance", lineClamp: 3,
+            }}
+          >
             {title}
           </div>
+          {note !== null && <div style={{ marginTop: 12, fontSize: sizes.value, color: COLOUR.muted }}>{note}</div>}
           {facts.length > 0 && (
-            <div style={{ display: "flex", flexWrap: "wrap", columnGap: 36, rowGap: 12, marginTop: 32 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", columnGap: 40, rowGap: 12, marginTop: 32 }}>
               {facts.map(({ label, value }) => (
                 <div key={label} style={{ display: "flex", flexDirection: "column" }}>
-                  <div style={{ fontSize: 22, color: COLOUR.muted }}>{label}</div>
-                  <div style={{ maxWidth: TEXT_WIDTH, fontSize: 28, wordBreak: "break-word" }}>{value}</div>
+                  <div style={{ fontSize: sizes.label, color: COLOUR.muted }}>{label}</div>
+                  <div style={{ fontSize: sizes.value }}>{value}</div>
                 </div>
               ))}
             </div>
           )}
         </div>
-        <div
-          style={{
-            display: "flex", alignItems: "center", justifyContent: "center", width: 480, background: COLOUR.surface,
-            border: `1px solid ${COLOUR.line}`, borderRadius: 8,
-          }}
-        >
-          {branch === null || branch.leaves.length === 0 ? (
-            <Drawing height={300} viewBox="0 0 32 32" width={300}>{`<path d="${MARK}" fill="${COLOUR.leaf}"/>`}</Drawing>
-          ) : (
-            <Drawing height={429} viewBox={`0 0 ${VIEW.width} ${VIEW.height}`} width={460}>{drawBranch(branch)}</Drawing>
-          )}
-        </div>
+        {drawn !== null && (
+          <div
+            style={{
+              display: "flex", alignItems: "center", justifyContent: "center", width: 480, background: COLOUR.surface,
+              border: `1px solid ${COLOUR.line}`, borderRadius: 8,
+            }}
+          >
+            <Drawing height={429} viewBox={`0 0 ${VIEW.width} ${VIEW.height}`} width={460}>{drawBranch(drawn)}</Drawing>
+          </div>
+        )}
       </div>
     ),
     {

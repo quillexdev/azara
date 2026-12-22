@@ -2,7 +2,7 @@ import { readAddress } from "@/lib/address.ts";
 import { epochPicture, NOTHING } from "@/lib/og/load.ts";
 import { drawOgImage, OG_SIZE } from "@/lib/og.tsx";
 
-export const alt = "An epoch of a distributor on Azara, drawn as a branch. Every leaf is one payout, and claimed ones are filled.";
+export const alt = "Pool, recipients and period of an epoch on Azara.";
 export const size = OG_SIZE;
 export const contentType = "image/png";
 
