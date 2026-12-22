@@ -713,8 +713,8 @@ describe("the database", () => {
   });
 
   it("knows it as well when the issuer was faster, unless all of its own records are gone", async () => {
-    const azara = await deployAzara(chain);
     for (const hasRecords of [false, true]) {
+      const azara = await deployAzara(chain);
       const { db, round, epochs, alerts, outbox } = await start(azara);
       if (hasRecords) {
         await outbox.enqueue({ purpose: "something older", to: azara.factory, data: "0x" });

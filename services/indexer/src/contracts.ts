@@ -210,7 +210,7 @@ async function readRange(
 
 /** A call without any ether announces itself as well. It costs next to nothing, and says nothing. */
 const [FUNDED] = encodeEventTopics({ abi: distributorAbi, eventName: "Funded" });
-const isEmptyPayment = ({ topics, data }: { topics: readonly Hex[]; data: Hex }) => topics[0] === FUNDED && BigInt(data) === 0n;
+const isEmptyPayment = ({ topics, data }: { topics: readonly string[]; data: Hex }) => topics[0] === FUNDED && BigInt(data) === 0n;
 
 function toEvent(log: Log, distributor: Address): FoundEvent {
   const { address, blockNumber, blockHash, logIndex, transactionHash: txHash, topics, data } = log;
