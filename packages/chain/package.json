@@ -1,0 +1,18 @@
+{
+  "name": "@azara/chain",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "sideEffects": false,
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@azara/protocol": "workspace:*",
+    "viem": "catalog:"
+  }
+}

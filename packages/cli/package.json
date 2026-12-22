@@ -1,0 +1,15 @@
+{
+  "name": "@azara/cli",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@azara/chain": "workspace:*",
+    "@azara/protocol": "workspace:*",
+    "viem": "catalog:"
+  }
+}
