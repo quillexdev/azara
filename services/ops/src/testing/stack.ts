@@ -97,8 +97,9 @@ export async function startStack({ isEmpty = false, logs }: StackOptions = {}): 
   // Programs get only their own variables, so that a missing one shows here and not on Railway.
   const own = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", NODE_ENV: "production" };
   const run = async (file: string, args: string[], env: Env = {}) => {
-    const options = { cwd: ROOT, env: { ...own, ...env }, encoding: "utf8", maxBuffer: 1 << 26 } as const;
-    return await promisify(execFile)(file, args, options).then(
+    const running = promisify(execFile)(file, args, { cwd: ROOT, env: { ...own, ...env }, encoding: "utf8", maxBuffer: 1 << 26 });
+    undo.push(() => { running.child.kill(); });
+    return await running.then(
       ({ stdout, stderr }) => ({ code: 0, output: `${stdout}${stderr}` }),
       (error: unknown) => {
         const { code, stdout = "", stderr = "" } = error as { code?: number | string; stdout?: string; stderr?: string };
