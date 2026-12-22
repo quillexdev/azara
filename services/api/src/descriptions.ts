@@ -46,6 +46,7 @@ export const SCHEMA_TEXTS: Record<string, string> = {
   "Stats.epochsOpened": "Epochs whose payouts could be claimed at some time.",
   "Stats.claimed": "What recipients have claimed, by asset.",
   "Stats.latestOpenEpoch": "The newest epoch that is open for claims now.",
+  "Stats.latestOpenEpoch.epochId": "The number of the epoch.",
 
   EpochStatus:
     "`proposed`: waits for the attester. `stale`: waited too long, anybody can cancel it. `review`: the owner can still stop it. `open`: can be claimed. `ended`: the time to claim is over. `closed`: what nobody claimed went back to the pool. `cancelled`: nothing was paid.",

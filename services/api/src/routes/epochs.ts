@@ -147,12 +147,12 @@ export function addEpochs(app: App, context: ApiContext): void {
 
   app.openapi(proofRoute, async (c) => {
     const { address, id, account } = c.req.valid("param");
-    const { epoch } = await readEpoch(address, id);
+    const { epoch, ledgerBytes } = await readEpoch(address, id);
     const [payout] = await db
       .select({ dataHash: payouts.dataHash, treeIndex: payouts.treeIndex, amount: payouts.amount })
       .from(payouts)
       .where(and(eq(payouts.distributor, address), eq(payouts.epochId, id), eq(payouts.account, account), eq(payouts.dataHash, epoch.dataHash)));
-    if (payout === undefined) throw new AzaraError("PAYOUT_NOT_FOUND");
+    if (payout === undefined) throw new AzaraError(ledgerBytes === null ? "LEDGER_NOT_FOUND" : "PAYOUT_NOT_FOUND");
     const [proof] = await readProofs(db, [payout]);
     if (proof === undefined || proof === null) throw new AzaraError("LEDGER_NOT_FOUND");
     const body: ProofResponse = { account, amount: String(payout.amount), proof };
