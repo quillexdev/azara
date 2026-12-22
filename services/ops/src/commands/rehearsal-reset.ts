@@ -5,9 +5,8 @@ import type { Database } from "@azara/db";
 import { attesterHeartbeats, heartbeats } from "@azara/db/schema";
 import { pause } from "@azara/shared";
 import type { Logger } from "@azara/shared";
-import { z } from "zod";
 import { defineCommand } from "../command.ts";
-import { chainAccess } from "../context.ts";
+import { rehearsalAccess } from "../context.ts";
 import { databaseAdmin, lockServices, prepareDatabase, rebuildDatabase } from "../database.ts";
 import { openRehearsalChain } from "../rehearsal-chain.ts";
 
@@ -18,7 +17,7 @@ const READY_WITHIN_MS = 5 * 60_000;
 
 export default defineCommand({
   name: "rehearsal-reset",
-  variables: { ...chainAccess, ...databaseAdmin, CHAIN_ADMIN_SECRET: z.string().min(32) },
+  variables: { ...rehearsalAccess, ...databaseAdmin },
   environments: ["rehearsal"],
   rebuildsDatabase: true,
   run: async ({ env, args, database, log, signal }) => {

@@ -1,6 +1,6 @@
 // The settings and connections that commands share. Each command lists the variables that
 // it needs, so it never fails for one that belongs to something else. See docs/11 section 7.
-import { chainVariables, lowercaseAddress, privateKey, readChainConfig, urlList, weiAmount } from "@azara/chain/config";
+import { chainVariables, lowercaseAddress, optionalUrl, privateKey, readChainConfig, urlList, weiAmount } from "@azara/chain/config";
 import type { AppEnv, ChainConfig } from "@azara/chain/config";
 import type { Address } from "@azara/protocol";
 import { connect } from "@azara/shared";
@@ -34,7 +34,23 @@ const account = privateKey.transform((key, context) => {
   }
 });
 
+const sharedSecret = z.string().min(32);
+const withoutSlash = (url: string) => url.replace(/\/+$/, "");
+const baseUrl = z.url().transform(withoutSlash);
+
 export const chainAccess = { ...chainVariables, RPC_URLS_A: urlList };
+
+/** The private chain with its test functions, which only the rehearsal has. */
+export const rehearsalAccess = { ...chainAccess, CHAIN_ADMIN_SECRET: sharedSecret };
+
+/** The API and the website of this environment. The secret opens the site while it is still closed. */
+export const siteAccess = { PUBLIC_API_URL: baseUrl, WEB_URL: baseUrl, SITE_PREVIEW_SECRET: sharedSecret };
+
+/** The API of the other public network, and what signs a request to it. In the rehearsal the URL is null. */
+export const peerAccess = {
+  PEER_API_URL: optionalUrl.transform((url) => (url === null ? null : withoutSlash(url))),
+  INTERNAL_HMAC_SECRET: sharedSecret,
+};
 
 /** Only the addresses of the operators. Their keys never leave their own services. */
 export const operatorAddresses = { PUBLISHER_ADDRESS: lowercaseAddress, ATTESTER_ADDRESS: lowercaseAddress };
