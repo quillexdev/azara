@@ -1,0 +1,49 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import type { Logger } from "./log.ts";
+
+const LONGEST_PAUSE_MS = 60_000;
+/** How long a task may go on after its time limit before the process is taken to be stuck. */
+const GRACE_MS = 60_000;
+
+export type RepeatOptions = {
+  name: string;
+  everyMs: number;
+  /** One round is told to stop after this long. */
+  limitMs: number;
+  signal: AbortSignal;
+  log: Logger;
+};
+
+/** Waits, and returns early when `signal` fires. */
+export async function pause(ms: number, signal: AbortSignal): Promise<void> {
+  await sleep(ms, undefined, { signal }).catch(() => undefined);
+}
+
+/**
+ * Runs `round` again and again until `signal` fires. A round that fails is logged and
+ * tried again, each time after a longer pause.
+ */
+export async function repeat(options: RepeatOptions, round: (signal: AbortSignal) => Promise<void>): Promise<void> {
+  const { name, everyMs, limitMs, signal, log } = options;
+  let failures = 0;
+  while (!signal.aborted) {
+    const startedAt = Date.now();
+    // A round that ignores its limit would block this task for good. Railway starts a new process.
+    const stuck = setTimeout(() => {
+      log.fatal({ task: name }, "a round never ended, so this process gives up");
+      process.exit(1);
+    }, limitMs + GRACE_MS);
+    try {
+      await round(AbortSignal.any([signal, AbortSignal.timeout(limitMs)]));
+      failures = 0;
+    } catch (error) {
+      if (signal.aborted) return;
+      failures += 1;
+      log.warn({ err: error, task: name, failures }, "a round failed");
+    } finally {
+      clearTimeout(stuck);
+    }
+    const wanted = Math.max(everyMs, Math.min(everyMs * 2 ** failures, LONGEST_PAUSE_MS));
+    await pause(Math.max(failures > 0 ? 1_000 : 0, wanted - (Date.now() - startedAt)), signal);
+  }
+}

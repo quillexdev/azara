@@ -6,4 +6,5 @@ export { createOutboxStore } from "./outbox.ts";
 export { prepareRoles } from "./roles.ts";
 export type { RolePasswords } from "./roles.ts";
 export { SCHEMA_VERSION } from "./schema.ts";
-export { chunk, createTransferStore, pruneTransfers, reachesBackTo, tokenStream } from "./transfers.ts";
+export type { HeartbeatDetail } from "./schema.ts";
+export { chunk, createTransferStore, reachesBackTo, tokenStream } from "./transfers.ts";

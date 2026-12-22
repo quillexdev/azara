@@ -8,7 +8,7 @@ import { migrate } from "./migrate.ts";
 import * as schema from "./schema.ts";
 import { createTestDatabase } from "./testing/index.ts";
 import type { TestDatabase } from "./testing/index.ts";
-import { createTransferStore, pruneTransfers, reachesBackTo } from "./transfers.ts";
+import { createTransferStore, reachesBackTo } from "./transfers.ts";
 
 let database: TestDatabase;
 beforeAll(async () => void (database = await createTestDatabase(inject("postgresPort"))));
@@ -122,7 +122,7 @@ describe("transfer store", () => {
     for (const block of [3n, 9n, 15n]) await store.saveCheckpoint(TOKEN, { block, balances: await at(block) });
     expect(await at(9n)).toEqual(beforeBurn);
     // Block 9 is still needed, and it is the second newest checkpoint, so only older data goes.
-    await pruneTransfers(db, TOKEN, 12n);
+    await store.prune(TOKEN, 12n);
     expect(await store.checkpoint(TOKEN, 8n)).toBeNull();
     expect(await at(9n)).toEqual(beforeBurn);
     expect(await at(20n)).toEqual(new Map([[BOB, 30n]]));

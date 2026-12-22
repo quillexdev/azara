@@ -25,6 +25,7 @@ export type EngineErrorCode = keyof typeof ENGINE_EXIT_CODES;
 /** Reasons to hold an epoch back until something changes. See docs/06 section 5. */
 export const HOLD_CODES = [
   "POLICY_UNKNOWN",
+  "POLICY_MISMATCH",
   "CAPACITY_EXCEEDED",
   "RECONCILIATION_FAILED",
   "CANCELLED_BY_ISSUER",

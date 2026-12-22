@@ -21,6 +21,8 @@ export type TransferStore = {
   /** The newest checkpoint at or before `block`. */
   checkpoint(token: Address, block: bigint): Promise<Checkpoint | null>;
   saveCheckpoint(token: Address, checkpoint: Checkpoint): Promise<void>;
+  /** Deletes what a checkpoint already sums up, if nobody asks about blocks before `needed`. */
+  prune(token: Address, needed: bigint): Promise<void>;
   /** Forgets a token, so that it is read again from the start. */
   forget(token: Address): Promise<void>;
 };

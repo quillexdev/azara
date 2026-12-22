@@ -27,7 +27,10 @@ export function createTransferStore(db: Db): TransferStore {
     nextBlock: (token) => nextBlock(token),
 
     async start(token, block) {
-      await db.insert(chainCursors).values({ stream: tokenStream(token), nextBlock: block }).onConflictDoNothing();
+      await db
+        .insert(chainCursors)
+        .values({ stream: tokenStream(token), startBlock: block, nextBlock: block })
+        .onConflictDoNothing();
     },
 
     async append(token, transfers, next) {
@@ -94,6 +97,23 @@ export function createTransferStore(db: Db): TransferStore {
       });
     },
 
+    /** Keeps the newest two checkpoints and everything from the older one on. */
+    async prune(token, needed) {
+      await db.transaction(async (tx) => {
+        const checkpoints = await tx
+          .selectDistinct({ block: balanceCheckpoints.blockNumber })
+          .from(balanceCheckpoints)
+          .where(eq(balanceCheckpoints.token, token))
+          .orderBy(desc(balanceCheckpoints.blockNumber));
+        const keepFrom = checkpoints.slice(1).find(({ block }) => block <= needed)?.block;
+        if (keepFrom === undefined) return;
+        const isOld = (table: typeof tokenTransfers | typeof balanceCheckpoints) =>
+          and(eq(table.token, token), lt(table.blockNumber, keepFrom));
+        await tx.delete(tokenTransfers).where(isOld(tokenTransfers));
+        await tx.delete(balanceCheckpoints).where(isOld(balanceCheckpoints));
+      });
+    },
+
     async forget(token) {
       await db.transaction(async (tx) => {
         await tx.delete(tokenTransfers).where(eq(tokenTransfers.token, token));
@@ -102,28 +122,6 @@ export function createTransferStore(db: Db): TransferStore {
       });
     },
   };
-}
-
-/**
- * Deletes what a checkpoint at or before `needed` already sums up, except the newest two
- * checkpoints. `needed` is the first block that an epoch may still ask about.
- */
-export async function pruneTransfers(db: Db, token: Address, needed: bigint): Promise<void> {
-  await db.transaction(async (tx) => {
-    const blocks = await tx
-      .selectDistinct({ block: balanceCheckpoints.blockNumber })
-      .from(balanceCheckpoints)
-      .where(eq(balanceCheckpoints.token, token))
-      .orderBy(desc(balanceCheckpoints.blockNumber));
-    const usable = blocks.map(({ block }) => block).filter((block) => block <= needed);
-    const secondNewest = blocks[1]?.block;
-    const keepFrom = usable.find((block) => secondNewest !== undefined && block <= secondNewest);
-    if (keepFrom === undefined) return;
-    await tx.delete(tokenTransfers).where(and(eq(tokenTransfers.token, token), lt(tokenTransfers.blockNumber, keepFrom)));
-    await tx
-      .delete(balanceCheckpoints)
-      .where(and(eq(balanceCheckpoints.token, token), lt(balanceCheckpoints.blockNumber, keepFrom)));
-  });
 }
 
 /** Whether everything from `block` on can still be answered from what is stored. */

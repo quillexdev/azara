@@ -15,6 +15,7 @@ create table chain_head (
 
 create table chain_cursors (
   stream text primary key,                      -- 'contracts' or 'token:0x…'
+  start_block bigint not null,
   next_block bigint not null,                   -- every block before this one is stored and final
   updated_at timestamptz not null default now()
 );

@@ -1,0 +1,23 @@
+{
+  "name": "@azara/shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "sideEffects": false,
+  "exports": {
+    ".": "./index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@azara/chain": "workspace:*",
+    "@azara/db": "workspace:*",
+    "@azara/protocol": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "pino": "10.4.0",
+    "viem": "catalog:",
+    "zod": "catalog:"
+  }
+}

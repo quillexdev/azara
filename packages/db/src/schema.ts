@@ -28,6 +28,13 @@ export type FactoryParams = {
   minClaimWindow: string;
   maxClaimWindow: string;
 };
+/** What a service says about itself every 30 seconds. */
+export type HeartbeatDetail = {
+  state: "awaiting_contracts" | "working";
+  /** The last alarms, newest first. */
+  alerts?: { code: string; message: string; at: string }[];
+  [key: string]: unknown;
+};
 export type ReviewCheck = { id: string; passed: boolean; detail: string };
 
 // -------------------------------------------------------------------- chain
@@ -43,6 +50,7 @@ export const chainHead = pgTable("chain_head", {
 
 export const chainCursors = pgTable("chain_cursors", {
   stream: text().primaryKey(),
+  startBlock: int64().notNull(),
   nextBlock: int64().notNull(),
   updatedAt: time().notNull().defaultNow(),
 });
@@ -296,7 +304,7 @@ export const opsRuns = pgTable("ops_runs", {
 export const heartbeats = pgTable("heartbeats", {
   service: text().primaryKey(),
   version: text().notNull(),
-  detail: jsonb().$type<Record<string, unknown>>().notNull(),
+  detail: jsonb().$type<HeartbeatDetail>().notNull(),
   at: time().notNull().defaultNow(),
 });
 
@@ -328,6 +336,6 @@ export const reviews = attesterSchema.table("reviews", {
 export const attesterHeartbeats = attesterSchema.table("heartbeats", {
   service: text().primaryKey(),
   version: text().notNull(),
-  detail: jsonb().$type<Record<string, unknown>>().notNull(),
+  detail: jsonb().$type<HeartbeatDetail>().notNull(),
   at: time().notNull().defaultNow(),
 });

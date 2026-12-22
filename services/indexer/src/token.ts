@@ -1,0 +1,99 @@
+// Reads the history of every token whose holders get paid.
+import { firstBlockAtOrAfter } from "@azara/chain/blocks";
+import type { BlockTime } from "@azara/chain/blocks";
+import { creationBlock } from "@azara/chain/explorer";
+import type { Explorer } from "@azara/chain/explorer";
+import { readToken } from "@azara/chain/token";
+import { syncTransfers } from "@azara/chain/transfers";
+import { createTransferStore } from "@azara/db";
+import type { Db } from "@azara/db";
+import { distributors, epochs, factories, ledgers, policies, tokens } from "@azara/db/schema";
+import { AzaraError, ZERO_ADDRESS } from "@azara/protocol";
+import type { Address } from "@azara/protocol";
+import type { Logger } from "@azara/shared";
+import { eq, sql } from "drizzle-orm";
+import type { PublicClient } from "viem";
+
+export type TokenContext = { db: Db; client: PublicClient; explorer: Explorer | null; log: Logger; signal: AbortSignal };
+
+/** Tokens in the current or the next policy of a distributor that Azara's publisher serves. */
+export async function followedTokens(db: Db): Promise<Address[]> {
+  const { rows } = await db.execute<{ token: Address }>(sql`
+    select distinct ${policies.body} ->> 'token' as token
+    from ${distributors}
+    join ${factories} on ${factories.address} = ${distributors.factory} and ${factories.publisher} = ${distributors.publisher}
+    join ${policies} on ${policies.hash} in (${distributors.policyHash}, ${distributors.pendingPolicy} ->> 'policyHash')
+    where ${policies.body} ->> 'mode' = 'holders-twab'
+    order by 1`);
+  return rows.map(({ token }) => token);
+}
+
+/**
+ * The first block whose balances may still be needed: for the next period of a
+ * distributor, for an epoch that can still be cancelled, or for one whose ledger is missing.
+ */
+export async function neededFrom(db: Db, client: PublicClient, token: Address, safe: BlockTime): Promise<bigint> {
+  const { rows } = await db.execute<{ time: string | null; block: string | null }>(sql`
+    with served as (
+      select ${distributors.address} as address, ${distributors.nextPeriodStart} as next_start,
+        ${distributors.policyHash} as policy, ${distributors.pendingPolicy} ->> 'policyHash' as next_policy
+      from ${distributors}
+      join ${factories} on ${factories.address} = ${distributors.factory} and ${factories.publisher} = ${distributors.publisher}
+    )
+    select
+      (select min(next_start) from served
+        join ${policies} on ${policies.hash} in (policy, next_policy)
+        where ${policies.body} ->> 'token' = ${token})::text as time,
+      (select min(${epochs.startBlock}) from ${epochs}
+        join served on served.address = ${epochs.distributor}
+        join ${policies} on ${policies.hash} = ${epochs.policyHash}
+        left join ${ledgers} on ${ledgers.dataHash} = ${epochs.dataHash}
+        where ${policies.body} ->> 'token' = ${token} and ${epochs.status} <> 'cancelled'
+          and (${epochs.status} = 'proposed' or ${epochs.claimableAt} > ${safe.timestamp}
+            or ${ledgers.dataHash} is null))::text as block`);
+  const [row] = rows;
+  const time = row?.time === undefined || row.time === null ? safe.timestamp : BigInt(row.time);
+  const byTime = time >= safe.timestamp ? safe.number : await firstBlockAtOrAfter(client, time);
+  const byEpoch = row?.block === undefined || row.block === null ? byTime : BigInt(row.block);
+  return byEpoch < byTime ? byEpoch : byTime;
+}
+
+/** Reads every followed token up to the safe block. A token that fails doesn't stop the others. */
+export async function syncTokens(context: TokenContext, safe: BlockTime): Promise<void> {
+  const { db, client, explorer, log, signal } = context;
+  const store = createTransferStore(db);
+  await describeTokens(db, client);
+  for (const token of await followedTokens(db)) {
+    signal.throwIfAborted();
+    try {
+      await syncTransfers(client, store, token, {
+        toBlock: safe.number,
+        creationBlock: () => creationBlock(client, token, explorer),
+        neededFrom: () => neededFrom(db, client, token, safe),
+        signal,
+      });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      if (error instanceof AzaraError && error.code === "RECONCILIATION_FAILED") {
+        await db.update(tokens).set({ status: "unreliable", checkedAt: sql`now()` }).where(eq(tokens.address, token));
+      }
+      log.warn({ err: error, token }, "could not read the transfers of a token");
+    }
+  }
+}
+
+/** Stores the names of tokens that appear for the first time, as payout asset or in a policy. */
+async function describeTokens(db: Db, client: PublicClient): Promise<void> {
+  const { rows } = await db.execute<{ address: Address }>(sql`
+    select address from (
+      select ${distributors.asset} as address from ${distributors}
+      union
+      select ${policies.body} ->> 'token' from ${policies} where ${policies.body} ->> 'mode' = 'holders-twab'
+    ) as used
+    where address <> ${ZERO_ADDRESS} and address not in (select ${tokens.address} from ${tokens})`);
+  for (const { address } of rows) {
+    const info = await readToken(client, address);
+    const values = info ?? { address, symbol: "?", name: address, decimals: 0 };
+    await db.insert(tokens).values({ ...values, status: info === null ? "unreliable" : "ok" }).onConflictDoNothing();
+  }
+}

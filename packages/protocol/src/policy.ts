@@ -2,24 +2,30 @@
 import { z } from "zod";
 import { AzaraError } from "./errors.ts";
 import { keccak256Hex } from "./keccak.ts";
-import { isAddress, isDecimal, MAX_UINT256, ZERO_ADDRESS } from "./ledger.ts";
+import { isDecimal, MAX_UINT256, ZERO_ADDRESS } from "./ledger.ts";
 import type { Address, Hex, Policy } from "./types.ts";
 
 export const MAX_EXCLUDED = 200;
 export const MAX_SHARES = 500;
 
-const address = z.custom<Address>(
-  (value) => typeof value === "string" && isAddress(value),
-  "must be a lowercase address",
-);
-const realAddress = z.custom<Address>(
-  (value) => typeof value === "string" && isAddress(value) && value !== ZERO_ADDRESS,
-  "must be a lowercase address other than the zero address",
-);
-const decimal = z.string().refine(isDecimal, "must be a whole number written without leading zeros");
-const positiveDecimal = z
+/** Lowercase hex of a fixed length. It is a plain string schema, so OpenAPI can describe it. */
+export function hexSchema(bytes: number, message: string): z.ZodType<Hex, Hex> {
+  return z.string().regex(new RegExp(`^0x[0-9a-f]{${2 * bytes}}$`), message) as unknown as z.ZodType<Hex, Hex>;
+}
+
+export const addressSchema: z.ZodType<Address, Address> = hexSchema(20, "must be a lowercase address");
+export const decimalSchema = z
   .string()
-  .refine((value) => isDecimal(value) && value !== "0", "must be a whole number above zero");
+  .regex(/^(0|[1-9][0-9]{0,77})$/, "must be a whole number written without leading zeros")
+  .refine(isDecimal, "must fit in 256 bits");
+
+const address = addressSchema;
+const decimal = decimalSchema;
+const realAddress = z
+  .string()
+  .regex(/^0x[0-9a-f]{40}$/, "must be a lowercase address")
+  .refine((value) => value !== ZERO_ADDRESS, "must not be the zero address") as unknown as z.ZodType<Address, Address>;
+const positiveDecimal = decimal.refine((value) => value !== "0", "must be above zero");
 
 function isAscending(accounts: readonly string[]): boolean {
   return accounts.every((account, index) => index === 0 || (accounts[index - 1] ?? "") < account);
@@ -40,7 +46,7 @@ const common = {
   minAmount: decimal,
 };
 
-const policySchema = z.discriminatedUnion("mode", [
+export const policySchema = z.discriminatedUnion("mode", [
   z.strictObject({
     ...common,
     mode: z.literal("holders-twab"),
