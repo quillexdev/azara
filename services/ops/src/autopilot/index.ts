@@ -63,7 +63,7 @@ export function startAutopilot(tools: Tools = TOOLS, hurry: Partial<Pace> = {}):
       const backup = createBackupJob(ops, { url: env.DATABASE_ADMIN_URL, folder: backupFolderOf(env) });
       await Promise.all([
         isProduction ? launchMainnet(ops, pace, tools, work) : launchTestnet(ops, pace, tools, work),
-        every("peer", MINUTE, 30 * SECOND, (roundSignal) => askPeer(ops, roundSignal)),
+        every("peer", pace.peerMs, 30 * SECOND, (roundSignal) => askPeer(ops, roundSignal)),
         every("gate", pace.gateMs, 5 * MINUTE, isProduction ? checkOwnHalf : (roundSignal) => keepGateFresh(ops, tools, roundSignal)),
         every("gas-watch", 5 * MINUTE, 10 * MINUTE, (roundSignal) => watchGas(ops, roundSignal)),
         keepRunning(ops, createDriftCheck(ops), { everyMs: pace.driftMs, retryMs: Math.min(pace.driftMs, 5 * MINUTE) }, signal),

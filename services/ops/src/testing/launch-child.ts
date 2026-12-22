@@ -16,4 +16,4 @@ await startAutopilot({
   recomputeOnSite: async (_site, distributor, epoch) => {
     await ask("recompute", { distributor, epoch: String(epoch) });
   },
-}, { balanceMs: 200, retryMs: 200, pollMs: 200, gateMs: 1_000, driftMs: 1_000 });
+}, { balanceMs: 200, retryMs: 200, pollMs: 200, peerMs: 200, gateMs: 1_000, driftMs: 1_000 });

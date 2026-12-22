@@ -13,10 +13,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { startChain } from "@azara/chain/testing/anvil";
 import { freePort } from "@azara/chain/testing/ports";
-import { launchSteps, opsRuns } from "@azara/db/schema";
+import { launchSteps, opsRuns, outboxTxs } from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
 import type { Address, Hex } from "@azara/protocol";
+import { factoryAbi } from "@azara/protocol/abi";
 import type { LaunchStepId } from "@azara/protocol/launch";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 import pg from "pg";
 import { keccak256, recoverTransactionAddress } from "viem";
 import { lowercase } from "../context.ts";
@@ -24,8 +26,10 @@ import { createWallets } from "../wallets.ts";
 import { COMMIT } from "./setup.ts";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-const SECRET = "a secret that both environments share, 32";
+/** Both environments know it. */
+export const SECRET = "a secret that both environments share, 32";
 const START_AGAIN_MS = 100;
+const TICK_MS = 300;
 
 type Env = Record<string, string>;
 export type Answer = { status?: number; body: unknown };
@@ -34,7 +38,7 @@ export type Stage = {
   /** Whether a suite passes. */
   suite: (command: string) => boolean;
   evidence: () => unknown;
-  /** What the other environment says to a request with these headers. */
+  /** What the other environment answers to `GET /v1/internal/launch`. */
   peer: (request: IncomingMessage) => Answer;
   claim: (question: { account: Address; distributor: Address }) => Promise<Hex>;
   recompute: (question: { distributor: Address; epoch: string }) => void;
@@ -102,6 +106,7 @@ export async function startLaunch(options: { appEnv: "rehearsal" | "production";
     throw new Error(`killed at: ${place}`);
   };
 
+  let clock: NodeJS.Timeout | undefined;
   const suites: string[] = [];
   const stage: Stage = {
     suite: () => true, evidence: () => ({}), peer: () => ({ status: 404, body: {} }),
@@ -114,8 +119,12 @@ export async function startLaunch(options: { appEnv: "rehearsal" | "production";
     if (url === "/rpc") return { body: await passOn(body) };
     if (url === "/v1/internal/launch") return stage.peer(request);
     if (url === "/explore") return { status: (await stage.isSiteOpen()) ? 200 : 307, body: {} };
-    reach(url === "/tools/run" ? `the suite ${body}` : url);
-    const question: unknown = JSON.parse(body);
+    reach(`before ${url} ${body}`);
+    const result = await play(url, JSON.parse(body));
+    reach(`after ${url} ${body}`);
+    return result;
+  };
+  const play = async (url: string, question: unknown): Promise<Answer> => {
     switch (url) {
       case "/tools/run": {
         const command = String(question);
@@ -211,6 +220,31 @@ export async function startLaunch(options: { appEnv: "rehearsal" | "production";
     addresses, chain, database, db, deaths, env, autopilot, suites, stage, readSteps,
     /** From now on, the autopilot dies once at every place that it gets to. */
     haunt: () => { isDeadly = true; },
+    /** Lets the chain run ahead, a little at a time, so that every service still keeps up. */
+    hurry: (seconds: number) => {
+      clearInterval(clock);
+      clock = setInterval(() => void chain.wait(seconds).catch(() => undefined), TICK_MS);
+    },
+    /**
+     * What each transaction of the Treasury was for, in the order of their nonces. Throws unless
+     * all of them succeeded, the chain has not one more, and each new distributor was wanted.
+     */
+    spent: async (): Promise<string[]> => {
+      // One that was never signed has no nonce, and nobody can send it any more.
+      const isSigned = and(eq(outboxTxs.sender, treasury), isNotNull(outboxTxs.nonce));
+      const rows = await db.select().from(outboxTxs).where(isSigned).orderBy(asc(outboxTxs.nonce));
+      const purposes = rows.map(({ purpose }) => purpose);
+      const wrong = rows.find(({ status, nonce }, i) => status !== "confirmed" || nonce !== i);
+      if (wrong !== undefined) throw new Error(`${wrong.purpose} is ${wrong.status} with nonce ${String(wrong.nonce)}: ${wrong.error ?? ""}`);
+      const count = await chain.client.getTransactionCount({ address: treasury });
+      if (count !== rows.length) throw new Error(`the Treasury has sent ${count} transactions, not ${rows.length}`);
+      const created = count === 0 ? [] : await chain.client.getContractEvents({
+        abi: factoryAbi, address: shared.FACTORY_ADDRESS as Address, eventName: "DistributorCreated", args: { owner: treasury }, fromBlock: 0n,
+      });
+      const wanted = purposes.filter((purpose) => purpose.endsWith(":create"));
+      if (created.length !== wanted.length) throw new Error(`there are ${created.length} distributors, and only ${wanted.length} were wanted`);
+      return purposes;
+    },
     /** What a program wrote, for the message of a test that fails. */
     logOf: (name: string) => readFileSync(logOf(name), "utf8"),
     /** The services look for the factory only once a minute. A new process looks at once. */
@@ -226,6 +260,7 @@ export async function startLaunch(options: { appEnv: "rehearsal" | "production";
     },
     stop: async () => {
       isDeadly = false;
+      clearInterval(clock);
       await Promise.all([autopilot, ...services].map(async (program) => {
         const stopping = program.stop();
         await Promise.race([stopping, sleep(5_000)]);
