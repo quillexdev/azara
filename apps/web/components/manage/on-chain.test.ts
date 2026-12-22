@@ -35,7 +35,7 @@ function network({ state = {}, token = {}, code, isSilent = false }: Network) {
       return encodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", result: calls.map(({ callData }) => askToken(callData)) });
     }
     const { functionName } = decodeFunctionData({ abi: distributorAbi, data });
-    return encodeFunctionResult({ abi: distributorAbi, functionName, result: answers[functionName] });
+    return encodeFunctionResult({ abi: distributorAbi, functionName, result: answers[functionName] as never });
   };
   const askToken = (data: Hex) => {
     const { functionName } = decodeFunctionData({ abi: erc20Abi, data });

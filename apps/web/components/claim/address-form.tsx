@@ -18,17 +18,21 @@ type Props = {
 /** The address whose payouts are shown. It becomes part of the link, so that the page can be shared. */
 export function AddressForm({ asked, wallet }: Props) {
   const router = useRouter();
+  const [typed, setTyped] = useState<{ text: string; isChecked: boolean } | null>(null);
+  const [shown, setShown] = useState(asked);
   // What is typed counts until the page shows another address, for example after going back.
-  const [typed, setTyped] = useState<{ text: string; asked: string | null; isChecked: boolean } | null>(null);
-  const isTyping = typed !== null && typed.asked === asked;
-  const text = isTyping ? typed.text : (asked ?? wallet ?? "");
+  if (shown !== asked) {
+    setShown(asked);
+    setTyped(null);
+  }
+  const text = typed?.text ?? asked ?? wallet ?? "";
   const reading = readAddress(text);
-  const error = (isTyping ? typed.isChecked : asked !== null) ? reading.problem : null;
+  const error = (typed?.isChecked ?? asked !== null) ? reading.problem : null;
 
   const show = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
-    setTyped({ text, asked, isChecked: true });
+    setTyped({ text, isChecked: true });
     if (reading.address !== null) router.push(claimPage(reading.address), { scroll: false });
     // The field is marked as wrong in the next render.
     else requestAnimationFrame(() => { focusFirstError(form); });
@@ -41,7 +45,7 @@ export function AddressForm({ asked, wallet }: Props) {
           <Input
             {...control}
             isMono
-            onChange={(event) => { setTyped({ text: event.target.value, asked, isChecked: false }); }}
+            onChange={(event) => { setTyped({ text: event.target.value, isChecked: false }); }}
             placeholder="0x"
             spellCheck={false}
             value={text}
