@@ -40,6 +40,12 @@ const step = async (id: (typeof IDS)[number] = "T1") => {
   return row;
 };
 
+const untilStopped = async (id: (typeof IDS)[number] = "T1") => {
+  await vi.waitFor(async () => {
+    expect((await step(id)).state).toBe("needs_agent");
+  });
+};
+
 describe("a step", () => {
   it("is done once, and never runs again", async () => {
     const run = vi.fn(() => Promise.resolve("It works."));
@@ -57,12 +63,14 @@ describe("a step", () => {
     const run = vi.fn(() => (isBroken ? Promise.reject(new Error("the RPC at https://user:key@rpc.example/secret is away\nand more")) : Promise.resolve("It works.")));
     const { alert, work } = start();
     const isDone = work({ tries: 3, run });
-    await vi.waitFor(async () => expect((await step()).state).toBe("needs_agent"));
+    await untilStopped();
     expect(run).toHaveBeenCalledTimes(3);
     // Everybody can read this on /launch, so an address keeps its password and its path to itself.
     expect((await step()).detail.message).toBe("the RPC at https://…@rpc.example/… is away");
     expect(await isStopped(database.app.db)).toBe(true);
-    await vi.waitFor(() => expect(alert).toHaveBeenCalledWith("LAUNCH_STOPPED", expect.stringContaining("step T1 needs attention")));
+    await vi.waitFor(() => {
+      expect(alert).toHaveBeenCalledWith("LAUNCH_STOPPED", expect.stringContaining("step T1 needs attention"));
+    });
     expect(run).toHaveBeenCalledTimes(3);
 
     isBroken = false;
@@ -77,7 +85,7 @@ describe("a step", () => {
     const run = vi.fn(() => Promise.reject(new NeedsAgent("The factory is not what was built.")));
     const { stop, work } = start();
     const running = work({ tries: Infinity, run });
-    await vi.waitFor(async () => expect((await step()).state).toBe("needs_agent"));
+    await untilStopped();
     stop();
     await expect(running).rejects.toThrow("stopped");
     expect(run).toHaveBeenCalledTimes(1);
@@ -122,7 +130,7 @@ describe("a new release", () => {
     const { work, stop } = start();
     await work({ id: "T1", tries: 1, run: () => Promise.resolve("It works.") });
     const running = work({ id: "T2", tries: 1, run: () => Promise.reject(new Error("broken")) }).catch(() => undefined);
-    await vi.waitFor(async () => expect((await step("T2")).state).toBe("needs_agent"));
+    await untilStopped("T2");
     stop();
     await running;
   });

@@ -47,6 +47,9 @@ export type Stage = {
 
 export type Launch = Awaited<ReturnType<typeof startLaunch>>;
 
+/** Nobody is left who could hear an answer. */
+class Killed extends Error {}
+
 /** Runs a program from its source, and starts it again whatever ended it, as Railway does. */
 function keepRunning(file: string, env: Env, logFile: string) {
   let child: ChildProcess | null = null;
@@ -103,7 +106,7 @@ export async function startLaunch(options: { appEnv: "rehearsal" | "production";
     if (!isDeadly || deaths.has(place)) return;
     deaths.add(place);
     autopilot.kill();
-    throw new Error(`killed at: ${place}`);
+    throw new Killed(place);
   };
 
   let clock: NodeJS.Timeout | undefined;
@@ -159,8 +162,9 @@ export async function startLaunch(options: { appEnv: "rehearsal" | "production";
   const server = createServer((request, response) => {
     answer(request).then(({ status = 200, body }) => {
       response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
-    }, () => {
-      response.destroy();
+    }, (error: unknown) => {
+      if (error instanceof Killed) response.destroy();
+      else response.writeHead(500).end(String(error));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

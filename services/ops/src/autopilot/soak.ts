@@ -3,8 +3,9 @@
 //
 // Nobody claims from them. When the time for claims is over, the money goes back into the next
 // pool, so a tiny amount keeps them busy.
+import { maxPoolOf } from "@azara/chain/config";
 import { chainHead, epochJobs, epochs, opsRuns } from "@azara/db/schema";
-import { ZERO_ADDRESS } from "@azara/protocol";
+import { lowestMinAmount, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Hex, Policy } from "@azara/protocol";
 import { pause } from "@azara/shared";
 import { and, asc, eq, gte, inArray, isNotNull } from "drizzle-orm";
@@ -20,8 +21,8 @@ import type { Pace } from "./pace.ts";
 import { explain, NeedsAgent } from "./steps.ts";
 import type { Progress } from "./steps.ts";
 
-/** They don't divide evenly, so there is always something to round. */
-const POOL_WEI = 1_000_000_000_007n;
+/** They don't divide evenly, so there is always something to round. A holder of 1% still gets a payout that is large enough. */
+const POOL_WEI = 100_000_000_000_007n;
 const POOL_DOLLARS = 1_000_003n;
 /** For the few times that the first test wallet makes test tokens. */
 const MINT_GAS = 2_000_000n;
@@ -60,12 +61,16 @@ async function start(ops: Ops, { note }: Progress, signal: AbortSignal, { soak, 
   if (minter === undefined) throw new Error("there are no test wallets");
   const accounts = others.map(({ address }) => lowercase(address)).slice(0, 5);
 
-  const common = { version: "azara-policy-1", chainId: String(config.chainId), periodSeconds: String(soak.period), minPool: "1000", minAmount: "0" } as const;
+  const common = { version: "azara-policy-1", chainId: String(config.chainId), periodSeconds: String(soak.period), minAmount: "0" } as const;
+  // What is left over from rounding is not worth an epoch.
+  const ether = { ...common, asset: ZERO_ADDRESS, minPool: String(POOL_WEI / 2n) };
+  const dollars = { ...common, asset: dollar, minPool: String(POOL_DOLLARS / 2n) };
   const shares = sorted(accounts, (account) => account).map((account, i) => ({ account, share: String(i + 1) }));
+  const minAmount = String(lowestMinAmount(maxPoolOf(config, ZERO_ADDRESS)));
   const plans: { kind: string; policy: Policy }[] = [
-    { kind: "fixed", policy: { ...common, asset: ZERO_ADDRESS, mode: "fixed-split", shares } },
-    { kind: "holders", policy: { ...common, asset: ZERO_ADDRESS, mode: "holders-twab", token, exclude: [] } },
-    { kind: "dollars", policy: { ...common, asset: dollar, mode: "fixed-split", shares } },
+    { kind: "fixed", policy: { ...ether, mode: "fixed-split", shares } },
+    { kind: "holders", policy: { ...ether, mode: "holders-twab", token, exclude: [], minAmount } },
+    { kind: "dollars", policy: { ...dollars, mode: "fixed-split", shares } },
   ];
 
   await note({ message: "Creating three test distributors." });

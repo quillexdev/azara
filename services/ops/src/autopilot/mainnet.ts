@@ -56,7 +56,7 @@ export async function launchMainnet(ops: Ops, pace: Pace, tools: Tools, work: (s
   });
   await work({ id: "M4", tries: 6, run: (progress, signal) => supplyServices(ops, pace, progress, signal) });
   await work({
-    id: "M5", tries: 3,
+    id: "M5", tries: 5,
     run: async ({ note }, signal) => {
       const { distributor } = await payFirstEpoch(ops, { tools, pace, signal, note: (message, transactions) => note({ message, transactions }) });
       return `Three payouts of ${distributor} were claimed through the website, which also computed them again with the same result.`;

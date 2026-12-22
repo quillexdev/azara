@@ -12,6 +12,9 @@ import { BaseError } from "viem";
 /** What the steps belong to. Another commit is another release, another factory another launch. */
 export type Release = { commit: string; factory: Address };
 
+/** The pause between two tries doubles, up to this many times the first one. */
+const LONGEST_PAUSE = 10;
+
 /** A problem that no other try can solve. The step stops at once. */
 export class NeedsAgent extends Error {}
 
@@ -29,8 +32,6 @@ export type Step = {
   id: LaunchStepId;
   /** How often it may fail before it needs an agent. */
   tries: number;
-  /** How long to wait after this many failures in a row. */
-  pauseMs?: (failures: number) => number;
   /** Returns the sentence that /launch shows from then on. Whatever it does has to be safe to repeat. */
   run: (progress: Progress, signal: AbortSignal) => Promise<string>;
 };
@@ -80,7 +81,7 @@ export async function readStep(db: Db, id: LaunchStepId): Promise<typeof launchS
 
 export type RunnerOptions = Pick<Service<unknown>, "log" | "alert" | "signal"> & {
   db: Db;
-  /** The pause after a failure, and between two looks at a step that has given up. */
+  /** The pause after the first failure, and between two looks at a step that has given up. */
   retryMs: number;
 };
 
@@ -91,7 +92,7 @@ export type RunnerOptions = Pick<Service<unknown>, "log" | "alert" | "signal"> &
  */
 export function createRunner({ db, log, alert, signal, retryMs }: RunnerOptions): (step: Step) => Promise<void> {
   /** Returns null when the step is done, and otherwise how long to wait before the next look. */
-  const work = async ({ id, tries, run, pauseMs = () => retryMs }: Step): Promise<number | null> => {
+  const work = async ({ id, tries, run }: Step): Promise<number | null> => {
     const row = await readStep(db, id);
     if (row === null) throw new Error(`nobody has prepared step ${id}`);
     if (row.state === "done") return null;
@@ -126,7 +127,7 @@ export function createRunner({ db, log, alert, signal, retryMs }: RunnerOptions)
         attempt: failures,
         detail: { ...detail, message: isOver ? reason : `Trying again after a problem: ${reason}` },
       });
-      return isOver ? 0 : pauseMs(failures);
+      return isOver ? 0 : retryMs * Math.min(2 ** (failures - 1), LONGEST_PAUSE);
     }
   };
 
