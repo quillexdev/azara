@@ -1,6 +1,7 @@
 // The order in which the publisher does its work. Everything it sends goes through one
 // outbox, one transaction after the other.
 import { blockTime } from "@azara/chain/blocks";
+import { checkLag } from "@azara/shared";
 import { publishRound } from "./submit.ts";
 import type { Publisher } from "./submit.ts";
 import { checkProposals, closeEnded, releaseSplitters } from "./upkeep.ts";
@@ -19,6 +20,7 @@ export function createRound(
   let lastSlot: bigint | null = null;
   return async (signal) => {
     const latest = await blockTime(client, "latest");
+    await checkLag(context, latest.timestamp);
     await closeEnded(context, latest.timestamp);
     await checkProposals(context, strangers, latest, signal);
     const slot = latest.timestamp / slotSeconds;

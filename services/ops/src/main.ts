@@ -23,6 +23,7 @@ const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   "recompute-audit": () => import("./commands/recompute-audit.ts"),
   "rehearsal-fund": () => import("./commands/rehearsal-fund.ts"),
   "rehearsal-reset": () => import("./commands/rehearsal-reset.ts"),
+  "release-hold": () => import("./commands/release-hold.ts"),
   restore: () => import("./commands/restore.ts"),
   "retry-step": () => import("./commands/retry-step.ts"),
   status: () => import("./commands/status.ts"),

@@ -20,9 +20,8 @@ import { asc, eq } from "drizzle-orm";
 import { custom, createPublicClient, erc20Abi, numberToHex } from "viem";
 import type { PublicClient } from "viem";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
-import { storeHead, syncContracts } from "./contracts.ts";
+import { syncContracts } from "./contracts.ts";
 import { noteWaiting, registerFactory } from "./factory.ts";
-import { checkLag } from "./jobs/check-lag.ts";
 import { prune } from "./jobs/prune.ts";
 import { verifySources } from "./jobs/verify-source.ts";
 import { followedTokens, moneyBehind, neededFrom, syncTokens } from "./token.ts";
@@ -459,21 +458,6 @@ describe("tokens", () => {
     const kept = await neededFrom(context, token, later);
     expect(kept).toBeLessThanOrEqual(now.number + 1n);
     expect(kept).toBeGreaterThan(0n);
-  });
-});
-
-describe("the age of what is stored", () => {
-  it("is worth an alarm after five minutes, whatever the task that reads the chain is doing", async () => {
-    const db = await newDatabase();
-    const raised: string[] = [];
-    const alert = (code: string, message: string) => void raised.push(`${code} ${message}`);
-    const now = 1_800_000_000_000;
-    await checkLag({ db, alert }, now);
-    await storeHead(db, { number: 10n, timestamp: 1_800_000_000n - 300n }, { number: 9n, timestamp: 1_799_999_000n });
-    await checkLag({ db, alert }, now);
-    expect(raised).toEqual([]);
-    await checkLag({ db, alert }, now + 1_000);
-    expect(raised).toEqual(["INDEXER_LAG the newest block that is stored is 301 seconds old"]);
   });
 });
 

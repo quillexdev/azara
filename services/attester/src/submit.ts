@@ -68,7 +68,7 @@ export async function attestRound(context: Attester, states: readonly Distributo
   // A round can run out of time, so the next one goes on behind the last distributor that had its turn.
   const next = Math.max(states.findIndex(({ address }) => address > context.lastServed), 0);
   for (const state of [...states.slice(next), ...states.slice(0, next)]) {
-    signal.throwIfAborted();
+    if (signal.aborted) return;
     context.lastServed = state.address;
     const epoch = state.last;
     if (epoch === null) continue;
@@ -77,8 +77,11 @@ export async function attestRound(context: Attester, states: readonly Distributo
       if (epoch.status === "Proposed") await decide(context, subject, signal);
       else if (epoch.status === "Review" || epoch.status === "Open") await vouch(context, subject, signal);
     } catch (error) {
-      if (signal.aborted) throw error;
       const about = { distributor: state.address, epochId: epoch.id.toString() };
+      if (signal.aborted) {
+        log.info(about, "the time for this round is over, the next one goes on from here");
+        return;
+      }
       const isWaiting = error instanceof NotYet || (error instanceof AzaraError && error.code === "BLOCK_NOT_FOUND");
       // The publisher raises an alarm when this lasts too long, because it also sees when this service is down.
       if (isWaiting) log.info({ ...about, reason: error.message }, "no verdict yet");
@@ -161,7 +164,7 @@ async function decide(context: Attester, subject: Subject, signal: AbortSignal):
   }
 
   const attempt = known === null ? 1 : 2;
-  const result = await review(context, state, epoch, { withMoney: true, safe });
+  const result = await review(context, state, epoch, { withMoney: true, safe, signal });
   const failed = result.checks.filter(({ passed }) => !passed);
   if (result.verdict === "passed") {
     log.info(about, "every check passed, confirming the epoch");
@@ -190,7 +193,7 @@ async function vouch(context: Attester, subject: Subject, signal: AbortSignal): 
   const known = await readReview(context, subject);
   if (known?.verdict === "attested") return;
   later.set(name, Date.now() + 60_000); // in case something is still missing
-  const result = await review(context, state, epoch, { withMoney: false, safe });
+  const result = await review(context, state, epoch, { withMoney: false, safe, signal });
   if (result.verdict === "passed") {
     await saveReview(db, context, subject, { attempt: known?.attempt ?? 1, verdict: "attested", checks: result.checks });
     return;

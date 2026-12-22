@@ -23,7 +23,7 @@ import type { Address, FixedPolicy, Hex, HoldersPolicy, LedgerInput, Policy } fr
 import { distributorAbi, EPOCH_STATUSES } from "@azara/protocol/abi";
 import { createLogger, createWatch } from "@azara/shared";
 import { asc, eq } from "drizzle-orm";
-import { erc20Abi, parseAbi } from "viem";
+import { encodeEventTopics, erc20Abi, parseAbi } from "viem";
 import type { PublicClient } from "viem";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { registerFactory } from "../../indexer/src/factory.ts";
@@ -270,6 +270,31 @@ describe("an honest epoch", () => {
     expect(services.alerts).toEqual([]);
   });
 
+  it("that pays out everything costs no look at what has arrived since", async () => {
+    const azara = await deployAzara(chain);
+    const asked: unknown[] = [];
+    const request = ((call: { method: string; params: [{ topics: unknown[] }] }) => {
+      if (call.method === "eth_getLogs") asked.push(...call.params[0].topics.flat());
+      return chain.reader.request(call as never);
+    }) as PublicClient["request"];
+    const services = await start(azara, { client: { ...chain.reader, request } });
+    const distributor = await open(azara, services, fixed());
+    const [closed] = encodeEventTopics({ abi: distributorAbi, eventName: "EpochClosed" });
+    await chain.wait(PERIOD);
+    await services.publish();
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Review");
+    expect(asked).not.toContain(closed);
+
+    await chain.send(7, distributor, "0x", ETHER);
+    await chain.wait(PERIOD);
+    await services.publish();
+    await chain.send(7, distributor, "0x", ETHER / 50n); // two percent more than the pool
+    await services.attest();
+    expect(await statusOf(distributor, 2n)).toBe("Review");
+    expect(asked).toContain(closed);
+  });
+
   it("of another attester, another factory or an unsupported asset is left alone", async () => {
     const azara = await deployAzara(chain);
     const other = await deployAzara(chain);
@@ -456,6 +481,18 @@ describe("a false proposal", () => {
     expect(await rejected(services, distributor, 1)).toEqual(["A3"]);
   });
 
+  it("about another period is cancelled at once, even while the transfers are not read yet", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { distributor, policy } = await withHolders(azara, services);
+    await forge(azara, services, distributor, policy, { input: (input) => ({ ...input, epochId: 2n }) });
+    expect(await statusOf(distributor)).toBe("Proposed");
+    await syncDistributors({ db: services.db, client: chain.reader, explorer: null }, azara.factory, signal);
+    await attestRound(services.context, await readStates(services.context), signal);
+    expect(await statusOf(distributor)).toBe("Cancelled");
+    expect((await services.reviews(distributor))[0]?.checks.filter(({ passed }) => !passed).map(({ id }) => id)).toEqual(["A3"]);
+  });
+
   it("whose ledger follows other rules is cancelled at once", async () => {
     const azara = await deployAzara(chain);
     const services = await start(azara);
@@ -564,7 +601,7 @@ describe("trouble of its own", () => {
       outOfTime.abort(new Error("out of time"));
       return Promise.resolve(false);
     });
-    await expect(attestRound(services.context, states, outOfTime.signal)).rejects.toThrow("out of time");
+    await attestRound(services.context, states, outOfTime.signal); // not a failure, because it got something done
     expect(pump).toHaveBeenCalledTimes(2);
     pump.mockRestore();
     const order: unknown[] = [];

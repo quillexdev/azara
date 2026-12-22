@@ -3,6 +3,7 @@ export { connect, waitForFactory } from "./contracts.ts";
 export { readEnv } from "./env.ts";
 export { startHealthServer } from "./health.ts";
 export type { Health } from "./health.ts";
+export { checkLag } from "./lag.ts";
 export { censor, createLogger } from "./log.ts";
 export type { Logger } from "./log.ts";
 export { isSignedRequest, SIGNATURE_HEADER, signRequest } from "./peer.ts";

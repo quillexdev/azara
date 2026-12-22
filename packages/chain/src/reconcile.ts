@@ -1,11 +1,11 @@
 // Compares balances computed from events with what the token itself reports. It finds
 // tokens that change balances without an event, and logs that an RPC left out.
-import { hexToBytes, keccak256Hex } from "@azara/protocol";
-import type { Address, Hex, HoldersLedgerInput } from "@azara/protocol";
+import { AzaraError, hexToBytes, keccak256Hex } from "@azara/protocol";
+import type { Address, Hex, HoldersLedgerInput, Transfer } from "@azara/protocol";
 import { erc20Abi } from "viem";
 import type { PublicClient } from "viem";
 import { applyTransfer } from "./balances.ts";
-import type { Balances } from "./balances.ts";
+import type { Balances, TransferStore } from "./balances.ts";
 import { blockTime } from "./blocks.ts";
 import { parseTransfer, readLogs, transferTopics } from "./logs.ts";
 
@@ -75,22 +75,40 @@ export async function reconcile(
   return compare(expected, accounts, await readBalances(client, token, accounts, blockNumber));
 }
 
+/** `signal` stops it between two requests. */
+export type ReconcileContext = { client: PublicClient; store: TransferStore; signal?: AbortSignal };
+
 /**
  * Checks the balances at the end of a ledger's window. A public RPC keeps the state of a
  * block for as little as 13 seconds, so the newest block is compared instead. Its balances
- * are read first. After that, reading the transfers up to it may take as long as it needs.
+ * are read first. After that, adding the transfers up to it may take as long as it needs:
+ * most of them are in the store, and only the last ones come from the RPC.
  */
-export async function reconcileLedger(client: PublicClient, input: HoldersLedgerInput, seed: Hex): Promise<ReconcileReport> {
-  const balances: Balances = new Map(input.opening.map(({ account, balance }) => [account, balance]));
-  for (const transfer of input.transfers) applyTransfer(balances, transfer);
+export async function reconcileLedger(context: ReconcileContext, input: HoldersLedgerInput, seed: Hex): Promise<ReconcileReport> {
+  const { client, store, signal } = context;
+  const { token, opening, transfers, endBlock } = input;
+  const balances: Balances = new Map(opening.map(({ account, balance }) => [account, balance]));
+  const apply = (some: readonly Transfer[]) => {
+    for (const transfer of some) applyTransfer(balances, transfer);
+  };
+  apply(transfers);
   const accounts = pickAccounts(balances, seed);
   const { number } = await blockTime(client, "latest");
-  const reported = await readBalances(client, input.token, accounts, number);
-  await readLogs(client, { address: input.token, topics: transferTopics(), fromBlock: input.endBlock, toBlock: number }, (logs) => {
-    for (const log of logs) {
-      const transfer = parseTransfer(log);
-      if (transfer !== null) applyTransfer(balances, transfer);
+  if (number < endBlock - 1n) throw new AzaraError("BLOCK_NOT_FOUND", `the RPC is at block ${number}, before the end of the period`);
+  const reported = await readBalances(client, token, accounts, number);
+  const next = await store.read(async (view) => {
+    const stored = await view.stored(token);
+    if (stored === null || stored.from > endBlock || stored.next <= endBlock) return endBlock;
+    const end = stored.next <= number ? stored.next : number + 1n;
+    for await (const batch of view.transfers(token, endBlock, end)) {
+      signal?.throwIfAborted();
+      apply(batch);
     }
+    return end;
+  });
+  const query = { address: token, topics: transferTopics(), fromBlock: next, toBlock: number, ...(signal === undefined ? {} : { signal }) };
+  await readLogs(client, query, (logs) => {
+    apply(logs.map(parseTransfer).filter((transfer) => transfer !== null));
     return Promise.resolve();
   });
   return compare(balances, accounts, reported);

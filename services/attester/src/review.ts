@@ -10,7 +10,7 @@ import { isFullPool, maxPoolOf } from "@azara/chain/config";
 import type { ChainConfig } from "@azara/chain/config";
 import type { DistributorState, EpochOnChain } from "@azara/chain/distributor";
 import { readLogs, transferTopics } from "@azara/chain/logs";
-import type { Log } from "@azara/chain/logs";
+import type { Log, LogQuery } from "@azara/chain/logs";
 import { reconcileLedger } from "@azara/chain/reconcile";
 import { buildLedgerInput, findWindow, fitsLedger, partOf } from "@azara/chain/snapshot";
 import type { Db } from "@azara/db";
@@ -61,7 +61,7 @@ const topicOf = (eventName: "EpochProposed" | "EpochContext" | "EpochAttested" |
   (encodeEventTopics({ abi: distributorAbi, eventName }) as Hex[])[0] ?? "0x";
 const idTopic = (epochId: bigint) => numberToHex(epochId, { size: 32 });
 
-async function collectLogs(client: PublicClient, query: Parameters<typeof readLogs>[1]): Promise<Log[]> {
+async function collectLogs(client: PublicClient, query: LogQuery): Promise<Log[]> {
   const found: Log[] = [];
   await readLogs(client, query, (logs) => {
     found.push(...logs);
@@ -119,10 +119,14 @@ export type ReviewOptions = {
   /** Money is only looked at while the proposal is fresh: later, nobody can say what was there before it. */
   withMoney: boolean;
   safe: BlockTime;
+  /** Stops it between two requests, because an old proposal can take thousands of them. */
+  signal: AbortSignal;
 };
 
 /** Throws when it can't tell, for example because an RPC doesn't answer. */
-export async function review(reviewer: Reviewer, state: DistributorState, epoch: EpochOnChain, { withMoney, safe }: ReviewOptions): Promise<Review> {
+export async function review(
+  reviewer: Reviewer, state: DistributorState, epoch: EpochOnChain, { withMoney, safe, signal }: ReviewOptions,
+): Promise<Review> {
   const { db, client, finder, store, config, engine } = reviewer;
   const checks: ReviewCheck[] = [];
   /** Notes what is wrong, or `fine` when `problem` is null. */
@@ -149,8 +153,24 @@ export async function review(reviewer: Reviewer, state: DistributorState, epoch:
     check("A3", `The header of the ledger can't be read: ${String(error)}`, "");
     return conclude("wrong input");
   }
+  const unlikeState = difference([
+    ["chain", header.chainId, BigInt(config.chainId)],
+    ["distributor", header.distributor, state.address],
+    ["epoch", header.epochId, epoch.id],
+    ["policy", header.policyHash, epoch.policyHash],
+    ["start of the period", header.periodStart, epoch.periodStart],
+    ["end of the period", header.periodEnd, epoch.periodEnd],
+  ]);
+  const unlikePolicy = difference([
+    ["mode", header.mode, policy.mode],
+    ["token", "token" in header ? header.token : null, policy.mode === "holders-twab" ? policy.token : null],
+    ["minimum payout", header.minAmount, BigInt(policy.minAmount)],
+    ["asset of the policy", policy.asset, state.asset],
+    ["chain of the policy", policy.chainId, String(config.chainId)],
+  ]);
   // Everything after this costs requests, which others need while this one has to wait anyway.
-  if (policy.mode === "holders-twab" && header.mode === "holders-twab" && header.token === policy.token && header.endBlock <= safe.number) {
+  const isLikely = unlikeState === null && unlikePolicy === null && header.endBlock <= safe.number;
+  if (isLikely && policy.mode === "holders-twab") {
     const next = await store.nextBlock(policy.token);
     if (next === null || next < header.endBlock) {
       throw new NotYet(`the transfers of ${policy.token} are read up to block ${next ?? 0n}, and the period ends at block ${header.endBlock}`);
@@ -159,25 +179,12 @@ export async function review(reviewer: Reviewer, state: DistributorState, epoch:
 
   const proposal = await readProposal(reviewer, state.address, epoch);
   const { pool, startBlock, endBlock } = proposal;
-  const unlikeChain = difference([
-    ["chain", header.chainId, BigInt(config.chainId)],
-    ["distributor", header.distributor, state.address],
-    ["epoch", header.epochId, epoch.id],
-    ["policy", header.policyHash, epoch.policyHash],
-    ["start of the period", header.periodStart, epoch.periodStart],
-    ["end of the period", header.periodEnd, epoch.periodEnd],
+  const unlikeEvents = difference([
     ["first block", header.startBlock, startBlock],
     ["block after the last", header.endBlock, endBlock],
     ["pool", header.pool, pool],
   ]);
-  check("A3", unlikeChain, "The header of the ledger says the same as the contract.");
-  const unlikePolicy = difference([
-    ["mode", header.mode, policy.mode],
-    ["token", "token" in header ? header.token : null, policy.mode === "holders-twab" ? policy.token : null],
-    ["minimum payout", header.minAmount, BigInt(policy.minAmount)],
-    ["asset of the policy", policy.asset, state.asset],
-    ["chain of the policy", policy.chainId, String(config.chainId)],
-  ]);
+  check("A3", unlikeState ?? unlikeEvents, "The header of the ledger says the same as the contract.");
   const tooSmall = pool < BigInt(policy.minPool) ? `The pool is ${pool}, and the policy wants at least ${policy.minPool}.` : null;
   check("A4", unlikePolicy ?? tooSmall, "The ledger follows the policy that the contract applied to this period.");
   if (checks.some(({ passed }) => !passed)) return conclude("wrong input");
@@ -189,12 +196,14 @@ export async function review(reviewer: Reviewer, state: DistributorState, epoch:
   // How many periods were over when it was proposed, and how many at least when it was computed.
   const over = (epoch.proposedAt - epoch.periodStart) / step;
   const overBefore = (epoch.proposedAt - LONGEST_DELAY - epoch.periodStart) / step;
-  /** Whether it could not cover more, because one more period would not fit into its ledger. */
-  const isCut = async (): Promise<boolean> => {
+  const lookIfCut = async (): Promise<boolean> => {
     if (policy.mode === "fixed-split" || covered >= over) return false;
     const longer = await findWindow(finder, { start: epoch.periodStart, end: epoch.periodEnd + step }, safe);
     return !(await fitsLedger({ store, maxTransfers: config.maxTransfers }, policy.token, longer));
   };
+  let cut: Promise<boolean> | undefined;
+  /** Whether it could not cover more, because one more period would not fit into its ledger. */
+  const isCut = () => (cut ??= lookIfCut());
   const wrongWindow = difference([
     ["first block", startBlock, window.startBlock],
     ["block after the last", endBlock, window.endBlock],
@@ -213,12 +222,20 @@ export async function review(reviewer: Reviewer, state: DistributorState, epoch:
   if (withMoney) {
     const limit = maxPoolOf(config, state.asset);
     const minPool = BigInt(policy.minPool);
-    const held = state.available + epoch.total;
-    const most = partOf(held < limit ? held : limit, { covered, over: overBefore }, minPool);
+    // Only payouts ever leave a distributor, so before the proposal there can't have been more than this.
+    const held = state.available + epoch.total < limit ? state.available + epoch.total : limit;
+    const most = partOf(held, { covered, over: overBefore }, minPool);
     check("A7", pool <= most ? null : `The pool is ${pool}, and may be at most ${most}.`, "The pool is within the limit and what the distributor holds.");
-    let least = await leastPool(reviewer, state, epoch, proposal, limit);
-    if (!isFullPool(pool, least, limit) && (await isCut())) least = partOf(least, { covered, over }, minPool);
-    check("A8", isFullPool(pool, least, limit) ? null : `The pool is ${pool}, and should be at least ${least}.`, "The pool pays out what was there.");
+    /** What the pool should have been if this much was there. Null when it is enough. */
+    const missedPool = async (free: bigint): Promise<bigint | null> => {
+      if (isFullPool(pool, free, limit)) return null;
+      const least = (await isCut()) ? partOf(free, { covered, over }, minPool) : free;
+      return isFullPool(pool, least, limit) ? null : least;
+    };
+    // To find out what has arrived since takes many requests. Most of the time it makes no difference.
+    let missed = await missedPool(held);
+    if (missed !== null) missed = await missedPool(await leastPool(reviewer, state, epoch, proposal, limit, signal));
+    check("A8", missed === null ? null : `The pool is ${pool}, and should be at least ${missed}.`, "The pool pays out what was there.");
   }
 
   const answer = await engine.run(bytes);
@@ -236,7 +253,7 @@ export async function review(reviewer: Reviewer, state: DistributorState, epoch:
   } else if ("problem" in own || own.mode !== "holders-twab") {
     check("A10", "The balances can't be compared, because the rows could not be built.", "");
   } else {
-    const compared = await reconcileLedger(client, own, epoch.dataHash).catch(asProblem);
+    const compared = await reconcileLedger({ client, store, signal }, own, epoch.dataHash).catch(asProblem);
     const problem = "problem" in compared ? compared.problem : compared.ok ? null : compared.differences.slice(0, 3).join("; ");
     check("A10", problem, "The total supply and the compared balances match what the token itself says.");
   }
@@ -267,36 +284,32 @@ function firstDifference(theirs: Uint8Array, ours: Uint8Array): string | null {
  * publisher may have looked before that. Otherwise anybody could have an epoch rejected
  * by sending a little, or by closing an old epoch, at the right moment.
  */
-async function leastPool({ client, finder }: Reviewer, state: DistributorState, epoch: EpochOnChain, proposal: Proposal, limit: bigint): Promise<bigint> {
-  const { address, asset } = state;
+async function leastPool(
+  { client, finder }: Reviewer, { address, asset }: DistributorState, epoch: EpochOnChain, proposal: Proposal, limit: bigint, signal: AbortSignal,
+): Promise<bigint> {
   const read = { abi: distributorAbi, address, functionName: "available" } as const;
   const atMost = (free: bigint) => (free < limit ? free : limit);
   let free = await client.readContract({ ...read, blockNumber: proposal.block - 1n }).catch(() => null);
   if (free === null) {
     // The RPC has forgotten that state. Undo what has happened since instead.
     const latest = await client.getBlockNumber();
-    const since = { client, address, asset, fromBlock: proposal.block, toBlock: latest };
     const now = await client.readContract({ ...read, blockNumber: latest });
-    free = now + epoch.total - (await fundedIn(since)) - (await returnedIn(since));
+    free = now + epoch.total - (await arrivedIn(client, { address, asset, fromBlock: proposal.block, toBlock: latest, signal }));
   }
   if (isFullPool(proposal.pool, free, limit)) return atMost(free);
-  const before = { client, address, asset, fromBlock: await finder.firstAtOrAfter(epoch.proposedAt - RECENT_SECONDS), toBlock: proposal.block - 1n };
-  const recent = (await fundedIn(before)) + (await returnedIn(before));
+  const first = await finder.firstAtOrAfter(epoch.proposedAt - RECENT_SECONDS);
+  const recent = await arrivedIn(client, { address, asset, fromBlock: first, toBlock: proposal.block - 1n, signal });
   return free > recent ? atMost(free - recent) : 0n;
 }
 
-type LogRange = { client: PublicClient; address: Address; asset: Address; fromBlock: bigint; toBlock: bigint };
+type LogRange = { address: Address; asset: Address; fromBlock: bigint; toBlock: bigint; signal: AbortSignal };
 
-async function fundedIn({ client, address, asset, fromBlock, toBlock }: LogRange): Promise<bigint> {
-  const query = asset === ZERO_ADDRESS ? { address, topics: [topicOf("Funded")] } : { address: asset, topics: transferTopics([address]) };
-  const logs = await collectLogs(client, { ...query, fromBlock, toBlock });
-  // Both events carry the amount alone, so it can be read without decoding the rest.
-  return logs.reduce((sum, { data }) => sum + BigInt(data), 0n);
-}
-
-/** What closed epochs gave back. */
-async function returnedIn({ client, address, fromBlock, toBlock }: LogRange): Promise<bigint> {
-  const logs = await collectLogs(client, { address, topics: [topicOf("EpochClosed")], fromBlock, toBlock });
+/** What was sent to a distributor, and what closed epochs gave back to it. */
+async function arrivedIn(client: PublicClient, { address, asset, ...range }: LogRange): Promise<bigint> {
+  const isEther = asset === ZERO_ADDRESS;
+  const logs = await collectLogs(client, { address, topics: [[topicOf("EpochClosed"), ...(isEther ? [topicOf("Funded")] : [])]], ...range });
+  if (!isEther) logs.push(...(await collectLogs(client, { address: asset, topics: transferTopics([address]), ...range })));
+  // Each of these events carries the amount alone, so it can be read without decoding the rest.
   return logs.reduce((sum, { data }) => sum + BigInt(data), 0n);
 }
 

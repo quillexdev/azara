@@ -159,7 +159,7 @@ async function recover(context: Publisher, readAgain: Set<Address>, epoch: Epoch
   }
   if (epoch.status === "cancelled") return Infinity;
   // Before anybody is blamed, make sure that our own copy of the transfers is right.
-  if (built?.input.mode === "holders-twab" && !(await reconcileLedger(client, built.input, dataHash)).ok) return await startOver();
+  if (built?.input.mode === "holders-twab" && !(await reconcileLedger({ client, store }, built.input, dataHash)).ok) return await startOver();
   alert("UNEXPECTED_PROPOSAL", `epoch ${epoch.id} of ${distributor} was proposed with our key, but not by us`, {
     distributor, epochId: epoch.id, txHash: epoch.proposeTx,
   });

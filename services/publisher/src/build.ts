@@ -51,7 +51,7 @@ export async function buildEpoch(
     throw new AzaraError("CAPACITY_EXCEEDED", `the ledger would have ${built.bytes.length} bytes, the limit is ${LARGEST_LEDGER}`);
   }
   if (input.mode === "holders-twab") {
-    const { ok, differences } = await reconcileLedger(context.client, input, result.dataHash);
+    const { ok, differences } = await reconcileLedger(context, input, result.dataHash);
     if (!ok) throw new AzaraError("RECONCILIATION_FAILED", differences.slice(0, 3).join("; "));
   }
   return built;

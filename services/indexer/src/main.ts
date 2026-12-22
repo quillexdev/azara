@@ -8,7 +8,6 @@ import { createTransferStore } from "@azara/db";
 import { connect, createWatch, repeat, startService, waitForFactory } from "@azara/shared";
 import { storeHead, syncContracts } from "./contracts.ts";
 import { noteWaiting, registerFactory } from "./factory.ts";
-import { checkLag } from "./jobs/check-lag.ts";
 import { prune } from "./jobs/prune.ts";
 import { verifySources } from "./jobs/verify-source.ts";
 import { syncTokens } from "./token.ts";
@@ -45,7 +44,6 @@ await startService({
         const { latest } = await syncContracts({ db, client, config, log, watch, signal: round });
         report({ latestBlock: latest.number.toString(), behindSeconds: Math.floor(Date.now() / 1_000) - Number(latest.timestamp) });
       }),
-      repeat({ ...task, name: "check-lag", everyMs: MINUTE, limitMs: MINUTE }, () => checkLag({ db, alert })),
       repeat({ ...task, name: "tokens", everyMs: 2 * everyMs, limitMs: 30 * MINUTE }, async (round) => {
         await syncTokens(tokens, await safeBlock(client, config.safeMode), round);
       }),

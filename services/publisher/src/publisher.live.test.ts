@@ -448,6 +448,23 @@ describe("a crash", () => {
   });
 });
 
+describe("an indexer that has stopped", () => {
+  it("is noticed after five minutes", async () => {
+    const azara = await deployAzara(chain);
+    const { index, publish, alerts } = await start(azara);
+    await index();
+    await chain.wait(290);
+    await publish();
+    expect(alerts).toEqual([]);
+    await chain.wait(20);
+    await publish();
+    expect(alerts).toEqual(["INDEXER_LAG"]);
+    await index();
+    await publish();
+    expect(alerts).toEqual(["INDEXER_LAG"]);
+  });
+});
+
 describe("the database", () => {
   it("is filled again from the chain after a total loss, without an alarm", async () => {
     const azara = await deployAzara(chain);
