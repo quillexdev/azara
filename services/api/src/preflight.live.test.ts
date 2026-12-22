@@ -7,7 +7,7 @@ import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
 import { preflightResponse } from "@azara/protocol/api";
 import { encodeEventTopics, erc20Abi, numberToHex, pad } from "viem";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiContext, App } from "./context.ts";
 import { createWorld, get, readError, rpc, send } from "./testing/world.ts";
 import type { World } from "./testing/world.ts";
@@ -154,8 +154,9 @@ describe("a token that is busy", () => {
   it("fits only into periods that are short enough", async () => {
     // At this pace a week and a half has 300,000 transfers, which is as much as an epoch should have.
     const config = { ...world.config, allowedPeriods: [3_600n, 1_036_800n, 1_036_900n] };
-    const found = await inspect(fresh({ config, strangers: busy(25_000), explorer: explorer(() => Promise.resolve([])) }), token).catch((error: unknown) => error);
-    expect(found).toMatchObject({
+    const holder: Holder = { address: chain.address(5), balance: 1n, isContract: false, name: null };
+    const app = fresh({ config, strangers: busy(25_000), explorer: explorer(() => Promise.resolve([holder])) });
+    expect(await inspect(app, token)).toMatchObject({
       eligible: true, transfers24h: 25_000,
       projections: [{ periodSeconds: 3_600, transfers: 1_042, fits: true }, { periodSeconds: 1_036_800, transfers: 300_000, fits: true }, { periodSeconds: 1_036_900, transfers: 300_029, fits: false }],
     });
@@ -190,11 +191,15 @@ describe("a chain that does not answer", () => {
     const held = new Promise<void>((resolve) => { release = resolve; });
     const app = fresh({ strangers: through(async (_method, _params, answer) => { await held; return answer(); }) });
     const wanted = Array.from({ length: 25 }, (_, i): Address => `0x${(i + 256).toString(16).padStart(40, "0")}`);
-    const answers = wanted.map((address) => send(app, `/v1/tokens/${address}/preflight`));
-    // Two are looked at and twenty wait, so three are one too many.
-    const refused = await Promise.all(answers.slice(22).map((answer) => readError(answer)));
-    expect(refused.map(({ code }) => code)).toEqual(Array<string>(3).fill("UPSTREAM_UNAVAILABLE"));
+    const seen: number[] = [];
+    const answers = wanted.map(async (address) => {
+      const { status } = await send(app, `/v1/tokens/${address}/preflight`);
+      seen.push(status);
+    });
+    // Two are looked at and twenty wait. Whoever comes last is told so at once.
+    await vi.waitFor(() => { expect(seen).toEqual([503, 503, 503]); });
     release();
-    for (const answer of await Promise.all(answers.slice(0, 22))) expect(answer.status).toBe(200);
+    await Promise.all(answers);
+    expect(seen.slice(3)).toEqual(Array<number>(22).fill(200));
   });
 });

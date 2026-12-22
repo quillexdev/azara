@@ -131,11 +131,11 @@ describe("the metrics", () => {
     const hidden = await world.open(policy);
     const own = await world.open(policy);
     await chain.wait(PERIOD);
-    const epoch = { id: 1, start: punctual.startAt, pool: 1_000n };
-    for (const { address } of [punctual, hidden, own]) await world.payOut(address, policy, epoch);
+    const payOut = ({ address, startAt }: typeof late) => world.payOut(address, policy, { id: 1, start: startAt, pool: 1_000n });
+    for (const distributor of [punctual, hidden, own]) await payOut(distributor);
     // The period ended two hours ago, and only then the review begins.
     await chain.wait(7_200);
-    await world.payOut(late.address, policy, epoch);
+    await payOut(late);
     // Whoever runs other operators is not measured.
     await world.azara.call(ISSUER, own.address, distributorAbi, "scheduleRoles", [chain.address(5), chain.address(6)]);
     await chain.wait(120);
@@ -144,12 +144,12 @@ describe("the metrics", () => {
     const app = world.another({ hidden: [hidden.address] });
     expect(await read(app)).toMatchObject({ heldEpochs: 0, metrics: { onTimeEpochs: 1, totalEpochs: 2 } });
 
-    const start = punctual.startAt + PERIOD;
+    const next = ({ address, startAt }: typeof late) => ({ distributor: address, periodStart: startAt + PERIOD });
     await world.db.insert(epochJobs).values([
-      { distributor: punctual.address, periodStart: start, state: "held", lastErrorCode: "CAPACITY_EXCEEDED" },
-      { distributor: hidden.address, periodStart: start, state: "held", lastErrorCode: "CAPACITY_EXCEEDED" },
-      { distributor: late.address, periodStart: start, state: "building" },
-      { distributor: late.address, periodStart: start - PERIOD, state: "held", lastErrorCode: "ATTESTER_REJECTED" },
+      { ...next(punctual), state: "held", lastErrorCode: "CAPACITY_EXCEEDED" },
+      { ...next(hidden), state: "held", lastErrorCode: "CAPACITY_EXCEEDED" },
+      { ...next(late), state: "building" },
+      { ...next(late), periodStart: late.startAt, state: "held", lastErrorCode: "ATTESTER_REJECTED" }, // an old one
     ]);
     expect((await read(app)).heldEpochs).toBe(1);
   });
