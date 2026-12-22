@@ -98,4 +98,11 @@ export default defineConfig(
       },
     },
   },
+  {
+    // These hand functions to a browser and run them there.
+    files: ["services/ops/scripts/shots.mjs", "apps/web/test/fixture-wallet.js"],
+    languageOptions: {
+      globals: { CustomEvent: "readonly", document: "readonly", localStorage: "readonly", window: "readonly" },
+    },
+  },
 );
