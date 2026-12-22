@@ -34,6 +34,8 @@ import { VISITOR } from "@/test/fixture-api.mjs";
 import { FormDemo, OverlayDemo, WizardDemo } from "./demos.tsx";
 
 const HASH = `0x${"5a7b".repeat(16)}` as const;
+/** As remark-gfm writes it for a column that is aligned to the right. */
+const RIGHT = { style: { textAlign: "right" } } as const;
 
 function Show({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -58,8 +60,9 @@ async function load() {
     if (found === undefined) throw new Error(`the fixture has no ${name}`);
     return await api.distributor(found.address);
   };
-  const [rose, fern, sage, solo] = await Promise.all(["Rose Garden", "The Fern and Bracken Exchange Fee Return", "Sage Collective", "Solo"].map(named));
-  if (rose === undefined || fern === undefined || sage === undefined || solo === undefined) throw new Error("not found");
+  const [rose, fern, sage, solo] = await Promise.all([
+    named("Rose Garden"), named("The Fern and Bracken Exchange Fee Return"), named("Sage Collective"), named("Solo"),
+  ]);
   const epochs = await Promise.all([
     api.epoch(rose.address, 6), api.epoch(rose.address, 7), api.epoch(fern.address, 1), api.epoch(sage.address, 38), api.epoch(solo.address, 1),
   ]);
@@ -175,7 +178,7 @@ export default async function Gallery() {
           <PolicySentence asset={asset} key={address} policy={policy} recipients={recipients} />
         ))}
         <PolicySentence asset={rose.asset} policy={null} recipients={{ kind: "unknown" }} />
-        {fern.policy !== null && fern.pendingPolicy?.policy != null && (
+        {fern.policy !== null && fern.pendingPolicy !== null && fern.pendingPolicy.policy !== null && (
           <PolicyDiff
             after={{ policy: fern.pendingPolicy.policy, recipients: fern.pendingPolicy.recipients }}
             asset={fern.asset}
@@ -234,19 +237,19 @@ export default async function Gallery() {
             <Thead>
               <Tr>
                 <Th>Share</Th>
-                <Th style={{ textAlign: "right" }}>Part</Th>
+                <Th {...RIGHT}>Part</Th>
               </Tr>
             </Thead>
             <tbody>
               {fern.splitters.map(({ address, shareBps }) => (
                 <Tr key={address}>
                   <Td>Splitter</Td>
-                  <Td style={{ textAlign: "right" }}>{bpsText(shareBps)}</Td>
+                  <Td {...RIGHT}>{bpsText(shareBps)}</Td>
                 </Tr>
               ))}
               <Tr>
                 <Td>Claimed so far</Td>
-                <Td style={{ textAlign: "right" }}>{percentText(BigInt(roseEpoch.claimed), BigInt(roseEpoch.total))}</Td>
+                <Td {...RIGHT}>{percentText(BigInt(roseEpoch.claimed), BigInt(roseEpoch.total))}</Td>
               </Tr>
             </tbody>
           </Table>
