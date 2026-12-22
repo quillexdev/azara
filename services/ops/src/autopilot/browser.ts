@@ -54,7 +54,7 @@ export async function claimOnSite(site: Site, { account, chainId, client }: Clai
   return await visit(site, "/claim", async (page) => {
     await page.getByRole("button", { name: "Connect wallet" }).first().click();
     await page.getByRole("button", { name: WALLET_NAME }).click();
-    await page.getByRole("button", { name: "Claim all" }).click();
+    await page.getByRole("button", { name: "Claim all" }).first().click();
     // The page may show older payouts as claimed, so this one is known by its transaction.
     const hash = await Promise.race([claim.promise, sleep(PATIENCE_MS, null, { ref: false })]);
     if (hash === null) throw new Error("the site did not ask for a transaction");
@@ -69,7 +69,8 @@ export async function recomputeOnSite(site: Site, distributor: Address, epoch: b
     await page.getByRole("button", { name: "Recompute" }).first().click();
     const [match, noMatch] = [page.getByText("Match", { exact: true }), page.getByText("No match", { exact: true })];
     await match.or(noMatch).first().waitFor();
-    if (await noMatch.isVisible()) throw new NeedsAgent(`The website reached another root for epoch ${epoch} of ${distributor}.`);
+    // The page says it in words and next to the drawing of the epoch, so there can be two.
+    if ((await noMatch.count()) > 0) throw new NeedsAgent(`The website reached another root for epoch ${epoch} of ${distributor}.`);
   });
 }
 

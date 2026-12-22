@@ -41,11 +41,12 @@ const claimPage = (call: { to: Address; data: Hex; value?: Hex }) => `<!DOCTYPE 
   };
 </script>`;
 
-/** Computes for a moment, and then says what the test wants to hear. */
+/** Computes for a moment, and then says what the test wants to hear, once in words and once in a drawing, as the site does. */
 const epochPage = (answer: string) => `<!DOCTYPE html>
-<button id="recompute">Recompute</button> <p id="result"></p>
+<button id="recompute">Recompute</button> <p class="result"></p> <svg><text class="result" y="20"></text></svg>
 <script>
-  document.getElementById("recompute").onclick = () => setTimeout(() => { document.getElementById("result").textContent = ${JSON.stringify(answer)}; }, 300);
+  const show = () => document.querySelectorAll(".result").forEach((place) => { place.textContent = ${JSON.stringify(answer)}; });
+  document.getElementById("recompute").onclick = () => setTimeout(show, 300);
 </script>`;
 
 let chain: TestChain;
