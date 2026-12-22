@@ -11,9 +11,9 @@ export const contentType = "image/png";
 
 export default async function Image() {
   await connection(); // a route without parameters would be drawn during the build, without an API
-  const { items } = await api.distributors({ q: "fern", limit: 1 });
+  const { items } = await api.distributors({ q: "bracken", limit: 1 });
   const address = items[0]?.address;
-  if (address === undefined) return drawOgImage({ title: "Nothing here" });
+  if (address === undefined) throw new Error("the fixture has no Fern and Bracken");
   const [epoch, payouts] = await Promise.all([api.epoch(address, 1), api.payouts(address, 1, { limit: DRAWN_PAYOUTS })]);
   return drawOgImage({
     title: `Epoch ${epoch.id} of ${epoch.distributorName ?? address}`,
