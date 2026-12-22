@@ -11,6 +11,7 @@
     "./api": "./src/api.ts",
     "./errors": "./src/errors.ts",
     "./testing": "./src/testing/index.ts",
+    "./testing/random": "./src/testing/random.ts",
     "./launch": "./src/launch.ts"
   },
   "scripts": {
