@@ -1,15 +1,15 @@
 // Deletes what nobody can ask for any more.
 import type { BlockTime } from "@azara/chain/blocks";
-import { makeRoom, shareRoom, storeLimits } from "@azara/chain/transfers";
+import { makeRoom, readLostAgain, shareRoom, storeLimits } from "@azara/chain/transfers";
 import { tokenStream } from "@azara/db";
 import { chainCursors, distributors, epochs, opsRuns, policies } from "@azara/db/schema";
 import type { Address } from "@azara/protocol";
 import { like, sql } from "drizzle-orm";
-import { followedTokens, giveUpOn, moneyBehind, neededFrom } from "../token.ts";
+import { followedTokens, giveUpOn, neededFrom, readPayers } from "../token.ts";
 import type { TokenContext } from "../token.ts";
 
 export async function prune(context: TokenContext, safe: BlockTime, signal: AbortSignal): Promise<void> {
-  const { db, config, store, log } = context;
+  const { db, config, store, finder, readAgain, log } = context;
   // A policy is stored before its distributor exists. Some are never used.
   await db.delete(policies).where(sql`
     ${policies.createdAt} < now() - interval '7 days'
@@ -41,5 +41,7 @@ export async function prune(context: TokenContext, safe: BlockTime, signal: Abor
     signal.throwIfAborted();
     await attempt(makeRoom(store, token, () => neededFrom(context, token, safe), limits));
   }
-  await attempt(shareRoom(store, limits, () => moneyBehind(context)));
+  await attempt(shareRoom(store, limits, () => readPayers(context, safe)));
+  const lost = await readLostAgain(store, finder, await readPayers(context, safe), safe, readAgain);
+  if (lost !== null) log.warn({ token: lost }, "reading a token again, because a period needs transfers that were summed up");
 }

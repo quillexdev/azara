@@ -13,6 +13,8 @@ import type { Abi } from "viem";
 export type ChainEvent = typeof chainEvents.$inferSelect;
 type ClaimRow = typeof claims.$inferInsert;
 type FundingRow = typeof fundings.$inferInsert;
+/** What the first of the two events of a proposal says, by distributor and epoch, until the second one comes. */
+type Proposals = Map<string, { root: Hex; dataHash: Hex; total: bigint; pool: bigint }>;
 
 const eventTopics = (abi: Abi) => new Set(abi.filter((item) => item.type === "event").map((event) => toEventSelector(event)));
 const FACTORY_TOPICS = eventTopics(factoryAbi);
@@ -20,15 +22,16 @@ const [TRANSFER] = eventTopics(erc20Abi.filter((item) => item.type === "event" &
 
 /** Anybody can be a publisher and write a whole book there. */
 const LONGEST_URI = 2_000;
+/** Anybody can also send a distributor a million payments, so not all of them are read at once. */
+const EVENTS_AT_ONCE = 10_000;
 
 const lower = (address: string) => address.toLowerCase() as Address;
 const topicsOf = (event: ChainEvent) => event.topics as [Hex, ...Hex[]];
 
-/** Applies events in chain order. All events of a transaction have to come together. */
-export async function applyEvents(tx: Tx, events: readonly ChainEvent[]): Promise<void> {
+/** Applies events in chain order. Parts that may cut a transaction in two have to share their `proposals`. */
+export async function applyEvents(tx: Tx, events: readonly ChainEvent[], proposals: Proposals = new Map()): Promise<void> {
   const claimed: ClaimRow[] = [];
   const funded: FundingRow[] = [];
-  const proposals = new Map<string, { root: Hex; dataHash: Hex; total: bigint; pool: bigint }>();
 
   for (const event of events) {
     const [topic] = topicsOf(event);
@@ -53,12 +56,23 @@ export async function rebuild(tx: Tx, distributor: Address): Promise<void> {
     await tx.delete(table).where(eq(table.distributor, distributor));
   }
   await tx.delete(distributors).where(eq(distributors.address, distributor));
-  const events = await tx
-    .select()
-    .from(chainEvents)
-    .where(eq(chainEvents.distributor, distributor))
-    .orderBy(asc(chainEvents.blockNumber), asc(chainEvents.logIndex));
-  await applyEvents(tx, events);
+  const proposals: Proposals = new Map();
+  let after = { blockNumber: -1n, logIndex: -1 };
+  for (;;) {
+    const events = await tx
+      .select()
+      .from(chainEvents)
+      .where(and(
+        eq(chainEvents.distributor, distributor),
+        sql`(${chainEvents.blockNumber}, ${chainEvents.logIndex}) > (${after.blockNumber}::bigint, ${after.logIndex}::integer)`,
+      ))
+      .orderBy(asc(chainEvents.blockNumber), asc(chainEvents.logIndex))
+      .limit(EVENTS_AT_ONCE);
+    await applyEvents(tx, events, proposals);
+    const last = events.at(-1);
+    if (last === undefined || events.length < EVENTS_AT_ONCE) return;
+    after = last;
+  }
 }
 
 function fundingOf(event: ChainEvent, from: string, amount: bigint): FundingRow {
@@ -155,7 +169,7 @@ async function applySplitterEvent(tx: Tx, event: ChainEvent): Promise<void> {
 type Collected = {
   claimed: ClaimRow[];
   funded: FundingRow[];
-  proposals: Map<string, { root: Hex; dataHash: Hex; total: bigint; pool: bigint }>;
+  proposals: Proposals;
 };
 
 async function applyDistributorEvent(tx: Tx, event: ChainEvent, collected: Collected): Promise<void> {

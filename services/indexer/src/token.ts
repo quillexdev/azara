@@ -1,22 +1,21 @@
 // Reads the history of every token whose holders get paid.
 import type { TransferStore } from "@azara/chain/balances";
-import type { BlockTime } from "@azara/chain/blocks";
+import type { BlockFinder, BlockTime } from "@azara/chain/blocks";
 import { weighAmount } from "@azara/chain/config";
 import type { ChainConfig } from "@azara/chain/config";
 import { creationBlock } from "@azara/chain/explorer";
 import type { Explorer } from "@azara/chain/explorer";
 import { readToken } from "@azara/chain/token";
-import { storeLimits, syncTransfers, TokenTooLarge } from "@azara/chain/transfers";
-import type { createKeeper } from "@azara/chain/transfers";
-import { takeTurns } from "@azara/chain/turns";
-import type { Candidate } from "@azara/chain/turns";
+import { isRecent, moneyBehind, storeLimits, syncInTurns, TokenTooLarge } from "@azara/chain/transfers";
+import type { createKeeper, Payer } from "@azara/chain/transfers";
+import type { TokenRounds } from "@azara/chain/turns";
 import type { Db } from "@azara/db";
 import { distributors, epochs, factories, ledgers, policies, tokens } from "@azara/db/schema";
 import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
 import type { Logger, Watch } from "@azara/shared";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PublicClient } from "viem";
 
@@ -26,15 +25,14 @@ export type TokenContext = {
   config: Pick<ChainConfig, "assets" | "maxTransfers" | "maxRecipients">;
   explorer: Explorer | null;
   store: TransferStore;
+  finder: BlockFinder;
   keepFrom: ReturnType<typeof createKeeper>;
-  /** Counts the rounds, so that tokens can take turns. */
-  round: number;
+  /** When a token was read again because a distributor with money had lost its start. See `readLostAgain`. */
+  readAgain: Map<Address, number>;
+  rounds: TokenRounds;
   watch: Watch;
   log: Logger;
 };
-
-/** How long one token may keep the others waiting. The next round goes on from where it stopped. */
-const TURN_MS = 30_000;
 
 /** Distributors that Azara pays out for. Their publisher is, or was, the one that it runs, because a key can be replaced. */
 const isServed = ({ assets }: TokenContext["config"]): SQL =>
@@ -89,58 +87,59 @@ export async function neededFrom(
   return block !== null && BigInt(block) < byTime ? BigInt(block) : byTime;
 }
 
-/** How much money waits for the holders of each token, as parts of the limits per epoch. */
-export async function moneyBehind({ db, client, config }: Pick<TokenContext, "db" | "client" | "config">): Promise<Map<Address, bigint>> {
+/** The distributors that pay the holders of each token, with the money in them as parts of the limits per epoch. */
+export async function readPayers({ db, client, config }: Pick<TokenContext, "db" | "client" | "config">, safe: BlockTime): Promise<Map<Address, Payer[]>> {
   const rows = await db
-    .select({ distributor: distributors.address, asset: distributors.asset, token: sql<Address>`${policies.body} ->> 'token'` })
+    .selectDistinct({
+      distributor: distributors.address, asset: distributors.asset, token: sql<Address>`${policies.body} ->> 'token'`, next: distributors.nextPeriodStart,
+      last: { status: epochs.status, periodStart: epochs.periodStart, claimableAt: epochs.claimableAt, proposedAt: epochs.proposedAt, total: epochs.total },
+    })
     .from(distributors)
     .innerJoin(policies, isPolicyOf)
+    .leftJoin(epochs, and(eq(epochs.distributor, distributors.address), eq(epochs.id, distributors.epochCount), ne(epochs.status, "cancelled")))
     .where(and(isServed(config), sql`${policies.body} ->> 'mode' = 'holders-twab'`));
   const amounts = await client.multicall({
     contracts: rows.map(({ distributor }) => ({ abi: distributorAbi, address: distributor, functionName: "available" }) as const),
   });
-  const money = new Map<Address, bigint>();
-  for (const [i, { asset, token }] of rows.entries()) {
-    money.set(token, (money.get(token) ?? 0n) + weighAmount(config, asset, amounts[i]?.result ?? 0n));
+  const payers = new Map<Address, Payer[]>();
+  for (const [i, { asset, token, next, last }] of rows.entries()) {
+    const canBeCancelled = last !== null && (last.status === "proposed" || (last.claimableAt ?? 0n) > safe.timestamp);
+    const paid = last !== null && isRecent(last.proposedAt, safe.timestamp) ? last.total : 0n;
+    const payer = { since: canBeCancelled ? last.periodStart : next, money: weighAmount(config, asset, (amounts[i]?.result ?? 0n) + paid) };
+    payers.set(token, [...(payers.get(token) ?? []), payer]);
   }
-  return money;
+  return payers;
 }
 
 /** Reads the followed tokens up to the safe block. One that fails doesn't stop the others. */
 export async function syncTokens(context: TokenContext, safe: BlockTime, signal: AbortSignal): Promise<void> {
-  const { db, client, config, store, explorer, watch, log } = context;
+  const { db, client, config, store, explorer, rounds, watch, log } = context;
   await describeTokens(context);
   // One that took too much space gets another chance after a day.
   await db
     .update(tokens)
     .set({ status: "ok" })
     .where(and(eq(tokens.status, "over_capacity"), sql`${tokens.checkedAt} < now() - interval '1 day'`));
-  const candidates: Candidate[] = [];
-  for (const token of await followedTokens(context)) {
-    const next = await store.nextBlock(token);
-    candidates.push({ token, next, weight: next ?? -1n }); // the one that is done soonest comes first
-  }
-  for (const token of takeTurns(candidates, safe.number, context.round++)) {
-    signal.throwIfAborted();
-    const turn = AbortSignal.timeout(TURN_MS);
-    try {
-      await syncTransfers(client, store, token, {
-        toBlock: safe.number,
-        creationBlock: () => creationBlock(client, token, explorer),
-        neededFrom: () => neededFrom(context, token, safe),
-        moneyBehind: () => moneyBehind(context),
-        limits: storeLimits(config),
-        signal: AbortSignal.any([signal, turn]),
-      });
-      watch.worked(token);
-    } catch (error) {
-      if (signal.aborted) throw error;
-      if (turn.aborted) continue;
+  const followed = await followedTokens(context);
+  const [next, payers] = [await store.nextBlocks(followed), await readPayers(context, safe)];
+  const candidates = followed.map((token) => ({ token, next: next.get(token) ?? null, money: moneyBehind(payers, token) }));
+  await syncInTurns(client, store, candidates, rounds, {
+    toBlock: safe.number,
+    creationBlock: (token) => creationBlock(client, token, explorer),
+    neededFrom: (token) => neededFrom(context, token, safe),
+    payers: () => readPayers(context, safe),
+    limits: storeLimits(config),
+    signal,
+    report: async (token, error) => {
+      if (error === null) {
+        watch.worked(token);
+        return;
+      }
       log.warn({ err: error, token }, "could not read the transfers of a token");
       watch.failed(token, `the transfers of ${token} could not be read for minutes`, { reason: String(error) });
       await giveUpOn(context, error);
-    }
-  }
+    },
+  });
 }
 
 /** Stops following the token that takes too much space. */

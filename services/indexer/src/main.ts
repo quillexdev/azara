@@ -33,8 +33,10 @@ await startService({
     log.info({ factory: config.factory }, "following the contracts");
 
     const watch = createWatch(alert, "INDEXER_LAG");
+    const finder = new BlockFinder(client);
     const tokens: TokenContext = {
-      db, client, config, explorer, log, watch, store: createTransferStore(db), keepFrom: createKeeper(new BlockFinder(client)), round: 0,
+      db, client, config, explorer, log, watch, store: createTransferStore(db), finder, keepFrom: createKeeper(finder), readAgain: new Map(),
+      rounds: { round: 0, apart: new Set() },
     };
     // One RPC serves all of these, so together they stay within its limit.
     const everyMs = config.appEnv === "rehearsal" ? 1_000 : 4_000;

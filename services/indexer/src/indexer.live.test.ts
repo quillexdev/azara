@@ -10,21 +10,22 @@ import type { TestDatabase } from "@azara/db/testing";
 import { createTransferStore } from "@azara/db";
 import type { Db } from "@azara/db";
 import { balancesAt } from "@azara/chain/balances";
-import { BlockFinder } from "@azara/chain/blocks";
-import { createKeeper } from "@azara/chain/transfers";
+import { BlockFinder, blockTime } from "@azara/chain/blocks";
+import { createKeeper, moneyBehind } from "@azara/chain/transfers";
 import { canonicalizePolicy, hashPolicy, proofFor, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Policy } from "@azara/protocol";
 import { distributorAbi, splitterAbi } from "@azara/protocol/abi";
 import { createLogger, createWatch } from "@azara/shared";
 import { asc, eq } from "drizzle-orm";
-import { custom, createPublicClient, erc20Abi, numberToHex } from "viem";
+import { custom, createPublicClient, erc20Abi, numberToHex, RpcRequestError } from "viem";
 import type { PublicClient } from "viem";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { syncContracts } from "./contracts.ts";
+import { rebuild } from "./events.ts";
 import { noteWaiting, registerFactory } from "./factory.ts";
 import { prune } from "./jobs/prune.ts";
 import { verifySources } from "./jobs/verify-source.ts";
-import { followedTokens, moneyBehind, neededFrom, syncTokens } from "./token.ts";
+import { followedTokens, neededFrom, readPayers, syncTokens } from "./token.ts";
 import type { TokenContext } from "./token.ts";
 
 const HOUR = 3_600n;
@@ -70,7 +71,7 @@ async function start(db: Db): Promise<void> {
 const alarms: string[] = [];
 const watch = createWatch((code, message) => void alarms.push(`${code} ${message}`), "INDEXER_LAG", 0);
 
-const sync = (db: Db, client: PublicClient = chain.reader, safeSeconds = 0n, options: { eventBlocksPerStep?: number } = {}) =>
+const sync = (db: Db, client: PublicClient = chain.reader, safeSeconds = 0n, options: { eventBlocksPerStep?: number; eventsPerStep?: number } = {}) =>
   syncContracts({ db, client, config: config(safeSeconds), log, watch, signal, ...options });
 
 /** Everything the events lead to, in a stable order. */
@@ -204,13 +205,17 @@ describe("contract events", () => {
 
 type RawLog = { blockNumber: string; address: string; topics: string[] };
 
-/** The same chain through an RPC whose log answers can be changed. */
-function through(filter: (logs: RawLog[]) => unknown): PublicClient {
+/** The same chain through an RPC whose log answers can be changed, and that may refuse long ranges. */
+function through(filter: (logs: RawLog[]) => unknown, mostBlocks = Infinity): PublicClient {
   return createPublicClient({
     chain: chain.reader.chain,
     cacheTime: 0,
     transport: custom({
       request: async (request: { method: string; params: unknown }) => {
+        if (request.method === "eth_getLogs") {
+          const [{ fromBlock, toBlock }] = request.params as [{ fromBlock: string; toBlock: string }];
+          if (Number(toBlock) - Number(fromBlock) >= mostBlocks) throw new RpcRequestError({ body: {}, error: { code: -32_000, message: "range too large" }, url: "" });
+        }
         const answer: unknown = await chain.reader.request(request as Parameters<typeof chain.reader.request>[0]);
         return request.method === "eth_getLogs" ? filter(answer as RawLog[]) : answer;
       },
@@ -267,14 +272,68 @@ describe("values that a stranger chooses", () => {
   });
 });
 
-it("a step ends after a number of blocks with events, and the next one goes on from there", async () => {
+it.each([
+  ["blocks with events", { eventBlocksPerStep: 3 }],
+  ["events", { eventsPerStep: 2 }],
+])("a step ends after a number of %s, and the next one goes on from there", async (_, options) => {
   const [db, whole] = [await newDatabase(), await newDatabase()];
   await start(db);
   await start(whole);
   await sync(whole);
-  await sync(db, chain.reader, 0n, { eventBlocksPerStep: 3 });
+  await sync(db, through((logs) => logs, 40), 0n, options);
   expect((await contents(whole)).events.length).toBeGreaterThan(20);
   expect(await contents(db)).toEqual(await contents(whole));
+});
+
+describe("very many payments", () => {
+  it("of nothing are left out, also those that an earlier version has stored", async () => {
+    const db = await newDatabase();
+    await start(db);
+    const { address } = await azara.createDistributor({ policyHash: hashPolicy(fixedPolicy(people(2))), startAt: await chain.now() });
+    const { logs: [empty], blockNumber } = await chain.send(7, address, "0x", 0n);
+    await chain.send(7, address, "0x", 5n);
+    if (empty === undefined) throw new Error("no event");
+    const { timestamp: blockTime } = await chain.client.getBlock({ blockNumber });
+    await sync(db, chain.reader, HOUR);
+    const before = await contents(db);
+    expect(before.fundings.filter((row) => row.distributor === address).map(({ amount }) => amount)).toEqual([5n]);
+    expect(before.events.filter((event) => event.blockNumber === blockNumber)).toEqual([]);
+    await db.insert(chainEvents).values({
+      address, blockNumber, blockHash: empty.blockHash, logIndex: empty.logIndex, txHash: empty.transactionHash, topics: [...empty.topics], data: empty.data,
+      distributor: address, blockTime,
+    });
+    await sync(db, chain.reader, HOUR);
+    expect((await contents(db)).fundings).toEqual(before.fundings);
+  });
+
+  it("are played again in parts, also when one ends in the middle of a transaction", async () => {
+    const db = await newDatabase();
+    await start(db);
+    const shares = people(3);
+    const policyHash = hashPolicy(fixedPolicy(shares));
+    const t0 = await chain.now();
+    const { address, receipt } = await azara.createDistributor({ policyHash, startAt: t0 });
+    await chain.send(7, address, "0x", 9n);
+    await chain.wait(HOUR);
+    await azara.propose(address, { epochId: 1n, policyHash, periodStart: t0, periodEnd: t0 + HOUR, pool: 9n, shares });
+    await sync(db);
+    const own = (await contents(db)).events.filter((event) => event.distributor === address);
+    const [proposal, context] = own.slice(-2);
+    const payment = own.at(-3);
+    if (proposal === undefined || context === undefined || payment === undefined) throw new Error("events are missing");
+    expect(proposal.txHash).toBe(context.txHash);
+    // So many more payments in the block of the first one that the proposal is the last event of the first part.
+    const extra = 10_000 - (own.length - 1);
+    const payments = Array.from({ length: extra }, (_, i) => ({ ...payment, logIndex: payment.logIndex + 1 + i }));
+    for (let at = 0; at < extra; at += 5_000) await db.insert(chainEvents).values(payments.slice(at, at + 5_000));
+    const before = await contents(db);
+    await db.transaction((tx) => rebuild(tx, address));
+    const after = await contents(db);
+    expect(after.epochs).toEqual(before.epochs);
+    expect(after.distributors).toEqual(before.distributors);
+    expect(after.fundings.filter((row) => row.distributor === address)).toHaveLength(extra + 1);
+    expect(own[0]?.blockNumber).toBe(receipt.blockNumber);
+  }, 60_000);
 });
 
 describe("money that arrives before the contract exists", () => {
@@ -429,9 +488,13 @@ describe("tokens", () => {
     version: "azara-policy-1", chainId: "46630", asset: ZERO_ADDRESS, mode: "holders-twab", token, exclude: [],
     periodSeconds: "3600", minPool: "1", minAmount: "0",
   });
-  const contextFor = (db: Db): TokenContext => ({
-    db, client: chain.reader, config: config(), store: createTransferStore(db), explorer: null, keepFrom: createKeeper(new BlockFinder(chain.reader)), round: 0, watch, log,
-  });
+  const contextFor = (db: Db): TokenContext => {
+    const finder = new BlockFinder(chain.reader);
+    return {
+      db, client: chain.reader, config: config(), store: createTransferStore(db), explorer: null, finder, keepFrom: createKeeper(finder),
+      readAgain: new Map(), rounds: { round: 0, apart: new Set() }, watch, log,
+    };
+  };
   const save = (db: Db, policy: Policy) => db.insert(policies).values({ hash: hashPolicy(policy), body: policy, canonical: canonicalizePolicy(policy) });
 
   it("are followed only for distributors that Azara can pay out for, and weighed by the money in them", async () => {
@@ -449,7 +512,9 @@ describe("tokens", () => {
     await sync(db);
     const context = contextFor(db);
     expect(new Set(await followedTokens(context))).toEqual(new Set([paid, idle]));
-    expect(await moneyBehind(context)).toEqual(new Map([[paid, 3_000n], [idle, 0n]]));
+    const payers = await readPayers(context, await blockTime(chain.reader, "latest"));
+    expect(new Set(payers.keys())).toEqual(new Set([paid, idle]));
+    expect([moneyBehind(payers, paid), moneyBehind(payers, idle)]).toEqual([3_000n, 0n]);
   });
 
   it("get another chance a day after they took too much space", async () => {

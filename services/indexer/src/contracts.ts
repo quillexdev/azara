@@ -11,10 +11,10 @@ import type { Db, Tx } from "@azara/db";
 import { chainCursors, chainEvents, chainHead, distributors, factories, splitters } from "@azara/db/schema";
 import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
-import { factoryAbi } from "@azara/protocol/abi";
+import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
 import type { Logger, Watch } from "@azara/shared";
 import { and, asc, eq, gte, lt, lte, max, sql } from "drizzle-orm";
-import { BlockNotFoundError, decodeEventLog } from "viem";
+import { BlockNotFoundError, decodeEventLog, encodeEventTopics } from "viem";
 import type { Hex, PublicClient } from "viem";
 import { applyEvents, rebuild } from "./events.ts";
 import type { ChainEvent } from "./events.ts";
@@ -25,6 +25,8 @@ export const CONTRACTS = "contracts";
 const BLOCKS_PER_STEP = 500_000n;
 /** Every block with new events costs one request, so a step ends after this many of them. */
 const EVENT_BLOCKS_PER_STEP = 500;
+/** Anybody can cause a million events within minutes, and all of a step are in memory at once. */
+const EVENTS_PER_STEP = 20_000;
 const ADDRESSES_PER_QUERY = 500;
 
 export type SyncContext = {
@@ -35,6 +37,7 @@ export type SyncContext = {
   watch: Watch;
   signal: AbortSignal;
   eventBlocksPerStep?: number;
+  eventsPerStep?: number;
 };
 
 /** Reads everything up to the newest block. */
@@ -80,16 +83,17 @@ async function syncRange(
   safe: bigint | null,
 ): Promise<{ upTo: bigint; isComplete: boolean }> {
   const { db, client, log, watch, eventBlocksPerStep = EVENT_BLOCKS_PER_STEP } = context;
-  const found = await readRange(context, fromBlock, toBlock);
-  const stored = await db
+  const { events: found, readUpTo } = await readRange(context, fromBlock, toBlock);
+  const rows = await db
     .select()
     .from(chainEvents)
-    .where(and(gte(chainEvents.blockNumber, fromBlock), lte(chainEvents.blockNumber, toBlock)))
+    .where(and(gte(chainEvents.blockNumber, fromBlock), lte(chainEvents.blockNumber, readUpTo)))
     .orderBy(asc(chainEvents.blockNumber), asc(chainEvents.logIndex));
+  const stored = rows.filter((event) => !isEmptyPayment(event)); // an earlier version kept those
   const [foundIds, storedIds] = [new Set(found.map(idOf)), new Set(stored.map(idOf))];
   const added = found.filter((event) => !storedIds.has(idOf(event)));
   const blocks = [...new Set(added.map(({ blockNumber }) => blockNumber))];
-  const upTo = blocks.length > eventBlocksPerStep ? (blocks[eventBlocksPerStep - 1] ?? toBlock) : toBlock;
+  const upTo = blocks.length > eventBlocksPerStep ? (blocks[eventBlocksPerStep - 1] ?? readUpTo) : readUpTo;
 
   const gone = stored.filter((event) => event.blockNumber <= upTo && !foundIds.has(idOf(event)));
   await confirmReorg(client, gone);
@@ -136,15 +140,25 @@ async function bringUpToDate(tx: Tx, distributor: Address, gone: readonly ChainE
 
 type FoundEvent = Omit<ChainEvent, "blockTime">;
 
-/** Every event in the range that belongs to a distributor, in chain order. */
-async function readRange({ db, client, config, signal }: SyncContext, fromBlock: bigint, toBlock: bigint): Promise<FoundEvent[]> {
-  const read = async (query: Pick<LogQuery, "address" | "topics">) => {
-    const logs: Log[] = [];
-    await readLogs(client, { ...query, fromBlock, toBlock, signal }, (part) => {
-      logs.push(...part);
-      return Promise.resolve();
+/** Every event in the range that belongs to a distributor, in chain order. It ends earlier when there are too many for one step. */
+async function readRange(
+  { db, client, config, signal, eventsPerStep = EVENTS_PER_STEP }: SyncContext, fromBlock: bigint, toBlock: bigint,
+): Promise<{ events: FoundEvent[]; readUpTo: bigint }> {
+  let events: FoundEvent[] = [];
+  let readUpTo = toBlock;
+  /** Adds what `distributorOf` finds a distributor for. All queries have to cover the same blocks, so when one stops early, the others do as well. */
+  const read = async (query: Pick<LogQuery, "address" | "topics">, distributorOf: (log: Log) => Address | null) => {
+    await readLogs(client, { ...query, fromBlock, toBlock: readUpTo, signal }, (logs, upTo) => {
+      for (const log of logs) {
+        const distributor = distributorOf(log);
+        if (distributor !== null) events.push(toEvent(log, distributor));
+      }
+      if (events.length <= eventsPerStep) return Promise.resolve(true);
+      // What earlier queries found behind this block comes again in the next step.
+      readUpTo = upTo;
+      events = events.filter(({ blockNumber }) => blockNumber <= upTo);
+      return Promise.resolve(false);
     });
-    return logs;
   };
   // What was created in this range shows up below, unless a reorganisation has undone it.
   const known = await db
@@ -160,8 +174,7 @@ async function readRange({ db, client, config, signal }: SyncContext, fromBlock:
 
   // The factories come first, because their events name new contracts to read.
   const factoryRows = await db.select({ address: factories.address }).from(factories);
-  const events: FoundEvent[] = [];
-  for (const log of await read({ address: factoryRows.map(({ address }) => address) })) {
+  await read({ address: factoryRows.map(({ address }) => address) }, (log) => {
     const { eventName, args } = decodeEventLog({ abi: factoryAbi, topics: log.topics as [Hex, ...Hex[]], data: log.data });
     const distributor = args.distributor.toLowerCase() as Address;
     if (eventName === "DistributorCreated") {
@@ -171,14 +184,11 @@ async function readRange({ db, client, config, signal }: SyncContext, fromBlock:
     } else {
       ownerOf.set(args.splitter.toLowerCase() as Address, distributor);
     }
-    events.push(toEvent(log, distributor));
-  }
+    return distributor;
+  });
 
   for (const address of chunk([...ownerOf.keys()], ADDRESSES_PER_QUERY)) {
-    for (const log of await read({ address })) {
-      const distributor = ownerOf.get(log.address);
-      if (distributor !== undefined) events.push(toEvent(log, distributor));
-    }
+    await read({ address }, (log) => (isEmptyPayment(log) ? null : (ownerOf.get(log.address) ?? null)));
   }
 
   // ETH announces itself with `Funded`. A token only leaves its own Transfer event, even at an
@@ -187,16 +197,20 @@ async function readRange({ db, client, config, signal }: SyncContext, fromBlock:
   const inTokens = [...assetOf].filter(([, asset]) => asset !== ZERO_ADDRESS && supported.has(asset));
   const tokens = [...new Set(inTokens.map(([, asset]) => asset))];
   for (const part of chunk(inTokens.map(([address]) => address), ADDRESSES_PER_QUERY)) {
-    for (const log of await read({ address: tokens, topics: transferTopics(part) })) {
-      const distributor = part.find((address) => addressToTopic(address) === log.topics[2]);
-      if (distributor === undefined || log.blockNumber < (createdIn.get(distributor) ?? 0n)) continue;
-      if (assetOf.get(distributor) === log.address && BigInt(log.data) > 0n) events.push(toEvent(log, distributor));
-    }
+    const byTopic = new Map(part.map((address) => [addressToTopic(address), address]));
+    await read({ address: tokens, topics: transferTopics(part) }, (log) => {
+      const distributor = byTopic.get(log.topics[2] ?? "0x");
+      if (distributor === undefined || log.blockNumber < (createdIn.get(distributor) ?? 0n)) return null;
+      return assetOf.get(distributor) === log.address && BigInt(log.data) > 0n ? distributor : null;
+    });
   }
-  return events.sort((a, b) =>
-    a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1,
-  );
+  events.sort((a, b) => (a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1));
+  return { events, readUpTo };
 }
+
+/** A call without any ether announces itself as well. It costs next to nothing, and says nothing. */
+const [FUNDED] = encodeEventTopics({ abi: distributorAbi, eventName: "Funded" });
+const isEmptyPayment = ({ topics, data }: { topics: readonly Hex[]; data: Hex }) => topics[0] === FUNDED && BigInt(data) === 0n;
 
 function toEvent(log: Log, distributor: Address): FoundEvent {
   const { address, blockNumber, blockHash, logIndex, transactionHash: txHash, topics, data } = log;
