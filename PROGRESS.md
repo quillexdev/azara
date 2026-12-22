@@ -6,10 +6,13 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 
 ## Now
 
-- **Active step:** S5, database and indexer. Done and green: `packages/db`,
-  `packages/chain`, `services/_shared` and `services/indexer` at `5663adf`
-- **Next action:** the rehearsal chain on Railway and `ops contracts-deploy`, then the
-  gate of S5. S6, S7 and S8 are written in parallel by helper agents, one folder each
+- **Active step:** S5 and S6. Written and green: `packages/db`, `packages/chain`,
+  `services/_shared`, `services/indexer`, `services/publisher`, `services/attester`
+- **Next action:** set up the services of `rehearsal` on Railway, deploy the contracts
+  there with `ops contracts-deploy`, and pass the gates of S5 and S6
+- **In parallel:** a workflow with helper agents writes `services/api`, the base of
+  `apps/web`, the website texts and `services/ops`, one folder each, on this branch. A
+  second one follows for the pages, the web suite and the visual review
 
 ## Steps
 
@@ -21,9 +24,9 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | S3 Contracts | done | [S3](reports/run-1/S3.md) |
 | S4 Second engine | done, Rust | [S4](reports/run-1/S4.md), release [`engine-v1`](https://github.com/quillexdev/azara/releases/tag/engine-v1) |
 | S5 Database and indexer | in progress | |
-| S6 Publisher and attester | not started | |
-| S7 API | not started | |
-| S8 Web app | not started | |
+| S6 Publisher and attester | code done, gate open | live tests of both at `c6e83a1` |
+| S7 API | in progress | |
+| S8 Web app | in progress | |
 | S9 Full rehearsal | not started | |
 | S10 Faults and load | not started | |
 | S11 Full review | not started | |
