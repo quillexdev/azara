@@ -1,0 +1,304 @@
+// Only for checks on the workbench: uses /explore, the pages of distributors and epochs, and /verify
+// in a real browser, against the made-up API and chain.
+//
+//   pnpm --filter @azara/web run pictures --then "node --input-type=module - < ../../apps/web/test/flows/data-pages.mjs"
+import { readFile } from "node:fs/promises";
+import { computeEpoch, readLedgerHeader, writeLedger } from "@azara/protocol";
+import { chromium, expect } from "@playwright/test";
+import { address, VISITOR } from "../../apps/web/test/fixture-world.mjs";
+
+const { SITE_URL, WALLET_SCRIPT } = process.env;
+const wallet = await readFile(WALLET_SCRIPT, "utf8");
+const API = `http://localhost:${/FIXTURE_PORT = (\d+)/.exec(wallet)?.[1]}`;
+const browser = await chromium.launch();
+
+const ROSE = address("distributor Rose Garden");
+const FERN = address("distributor The Fern and Bracken Exchange Fee Return");
+const SAGE = address("distributor Sage Collective");
+const FOXGLOVE = address("distributor Foxglove");
+const ROSE_6 = `/d/${ROSE}/epochs/6`;
+
+const get = async (path) => await (await fetch(`${API}/v1${path}`)).json();
+const ledgerOf = async (path) => {
+  const { dataHash } = await get(path);
+  return { dataHash, bytes: Buffer.from(await (await fetch(`${API}/v1/ledgers/${dataHash}`)).arrayBuffer()) };
+};
+
+async function open(path, { hasWallet = false, waitUntil = "load", prepare, ...options } = {}) {
+  const context = await browser.newContext({ baseURL: SITE_URL, viewport: { width: 1280, height: 900 }, ...options });
+  context.setDefaultTimeout(15_000);
+  if (hasWallet) await context.addInitScript({ content: wallet });
+  // The browser is silent about some of them.
+  await context.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", ({ effectiveDirective, blockedURI }) => {
+      console.error(`${effectiveDirective} blocks ${blockedURI}`);
+    });
+  });
+  const page = await context.newPage();
+  page.problems = [];
+  page.on("pageerror", (error) => page.problems.push(String(error)));
+  page.on("console", (message) => {
+    if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) page.problems.push(message.text());
+  });
+  await prepare?.(page);
+  await page.goto(path, { waitUntil });
+  return page;
+}
+
+const recompute = (page) => page.getByRole("button", { name: "Recompute" }).first();
+const says = (page, text) => expect(page.getByText(text, { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+const rows = (page, caption) => page.getByRole("table", { name: caption }).getByRole("row");
+
+async function saved(page, press) {
+  const [download] = await Promise.all([page.waitForEvent("download"), press()]);
+  return { name: download.suggestedFilename(), bytes: await readFile(await download.path()) };
+}
+
+/** Lets every answer of the chain through `change`, which gets the method, the request and the result. */
+const changeChain = (change) => async (page) => {
+  await page.route(`${API}/rpc`, async (route) => {
+    const response = await route.fetch();
+    const asked = route.request().postDataJSON();
+    const requests = Array.isArray(asked) ? asked : [asked];
+    const answers = await response.json();
+    const changed = (Array.isArray(answers) ? answers : [answers]).map((answer) => {
+      const request = requests.find(({ id }) => id === answer.id);
+      return { ...answer, result: change(request, answer.result) };
+    });
+    await route.fulfill({ response, json: Array.isArray(answers) ? changed : changed[0] });
+  });
+};
+
+const flows = {
+  async "finds distributors without JavaScript"() {
+    const page = await open("/explore", { javaScriptEnabled: false });
+    await expect(page.getByRole("link", { name: "Meadow 18" })).toBeVisible();
+    await page.getByRole("searchbox", { name: "Name, token symbol or address" }).fill("rose garden");
+    await page.getByRole("button", { name: "Search" }).click();
+    await expect(page).toHaveURL(/\/explore\?.*q=rose\+garden/);
+    await expect(page.getByRole("link", { name: "Rose Garden" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Meadow 18" })).toHaveCount(0);
+    await page.goto("/explore");
+    await page.getByRole("link", { name: "Next page" }).click();
+    await expect(page.getByRole("link", { name: "First page" })).toBeVisible();
+    return page;
+  },
+  async "keeps the filters in the link, also on the way back"() {
+    const page = await open("/explore");
+    await page.getByRole("combobox", { name: "Order" }).selectOption({ label: "Most claimed" });
+    await page.getByRole("button", { name: "Search" }).click();
+    await expect(page).toHaveURL(/sort=claimed/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/explore$/);
+    await expect(page.getByRole("combobox", { name: "Order" })).toHaveValue("");
+    return page;
+  },
+  async "recomputes an epoch, and looks up a share"() {
+    const page = await open(ROSE_6);
+    const asked = [];
+    page.on("request", (request) => asked.push(request.url()));
+    await recompute(page).click();
+    await says(page, "Match");
+    expect(asked.some((url) => url === `${API}/rpc`)).toBe(true);
+    await says(page, "Your browser reached the same root that is stored on chain.");
+    await page.getByRole("textbox", { name: "Look up an address in the result" }).fill(VISITOR);
+    await expect(page.getByText(/^Your share: [\d.,]+ ETH\. Your average balance was [\d.,]+ ROSE\.$/)).toBeVisible();
+    const { dataHash, bytes } = await ledgerOf(`/distributors/${ROSE}/epochs/6`);
+    const file = await saved(page, () => page.getByRole("button", { name: "Download ledger" }).click());
+    expect(file.name).toBe("epoch-6.ledger");
+    expect(file.bytes.equals(bytes)).toBe(true);
+    expect(computeEpoch(file.bytes).dataHash).toBe(dataHash);
+    return page;
+  },
+  async "starts even when somebody presses before the page is ready"() {
+    const page = await open(ROSE_6, { waitUntil: "commit" });
+    await recompute(page).click();
+    await says(page, "Match");
+    return page;
+  },
+  async "starts by itself when the button was pressed without a script"() {
+    const page = await open(`${ROSE_6}?recompute=1`);
+    await says(page, "Match");
+    return page;
+  },
+  async "finds a changed ledger"() {
+    const page = await open(ROSE_6, {
+      prepare: (own) => own.route(`${API}/v1/ledgers/*`, async (route) => {
+        const response = await route.fetch();
+        const body = Buffer.from(await response.body());
+        const at = body.lastIndexOf("t,"); // one digit of the last transfer
+        const digit = body.indexOf("\n", at) - 1;
+        body[digit] = body[digit] === 0x31 ? 0x32 : 0x31;
+        await route.fulfill({ response, body });
+      }),
+    });
+    await recompute(page).click();
+    await says(page, "No match");
+    await expect(page.getByText("Match", { exact: true })).toHaveCount(0);
+    const report = await page.getByRole("link", { name: /Report it on GitHub/ }).getAttribute("href");
+    const { root } = await get(`/distributors/${ROSE}/epochs/6`);
+    for (const part of [ROSE, root]) expect(decodeURIComponent(report)).toContain(part);
+    return page;
+  },
+  async "finds a wrong root on chain"() {
+    const { root } = await get(`/distributors/${ROSE}/epochs/6`);
+    const other = "ab".repeat(32);
+    const page = await open(ROSE_6, {
+      prepare: changeChain((request, result) => (request.method === "eth_call" ? result.replace(root.slice(2), other) : result)),
+    });
+    await recompute(page).click();
+    await says(page, "No match");
+    await says(page, "Your browser reached a different root. Don't rely on this epoch, and report it.");
+    return page;
+  },
+  async "finds a wrong number of recipients"() {
+    const page = await open(ROSE_6, {
+      prepare: changeChain((request, result) => {
+        if (request.method !== "eth_getTransactionReceipt") return result;
+        const [log] = result.logs;
+        const word = 2 + 4 * 64; // the fifth value: period from, period to, block from, block to, recipients
+        const count = BigInt(`0x${log.data.slice(word, word + 64)}`) + 1n;
+        return { ...result, logs: [{ ...log, data: `${log.data.slice(0, word)}${count.toString(16).padStart(64, "0")}${log.data.slice(word + 64)}` }] };
+      }),
+    });
+    await recompute(page).click();
+    await says(page, "No match");
+    return page;
+  },
+  async "says that the chain is silent"() {
+    const page = await open(ROSE_6, { prepare: (own) => own.route(`${API}/rpc`, (route) => route.abort()) });
+    await recompute(page).click();
+    await says(page, "Your browser can't reach the chain right now, so there is nothing to compare with.");
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    page.problems = []; // it logs why
+    return page;
+  },
+  async "stops when somebody stops it or leaves"() {
+    const page = await open(ROSE_6, {
+      prepare: (own) => own.route(`${API}/v1/ledgers/*`, async (route) => {
+        await new Promise((done) => setTimeout(done, 3_000));
+        await route.continue().catch(() => null);
+      }),
+    });
+    await recompute(page).click();
+    await page.getByRole("button", { name: "Stop" }).click();
+    await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
+    await recompute(page).click();
+    await page.getByRole("link", { name: "Explore" }).first().click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Explore");
+    expect(page.workers()).toHaveLength(0);
+    return page;
+  },
+  async "looks through the payouts"() {
+    const page = await open(ROSE_6);
+    const table = rows(page, /^Payouts/);
+    await expect(table).toHaveCount(26);
+    const first = await table.nth(1).innerText();
+    await page.getByRole("link", { name: "Next page" }).click();
+    await expect(page.getByRole("link", { name: "First page" })).toBeVisible();
+    expect(await table.nth(1).innerText()).not.toBe(first);
+    const search = page.getByRole("textbox", { name: "Find an address" });
+    await search.fill(VISITOR);
+    await page.getByRole("button", { name: "Search" }).click();
+    await expect(table).toHaveCount(2);
+    await search.fill("0x12");
+    await page.getByRole("button", { name: "Search" }).click();
+    await expect(search).toHaveAttribute("aria-invalid", "true");
+    await expect(table).toHaveCount(26);
+    await search.fill(`0x${"9".repeat(40)}`);
+    await page.getByRole("button", { name: "Search" }).click();
+    await expect(page.getByText(/^This address has no payout in this epoch\./)).toBeVisible();
+    return page;
+  },
+  async "saves every payout as a table"() {
+    const page = await open(ROSE_6);
+    const { name, bytes } = await saved(page, () => page.getByRole("button", { name: "Download CSV" }).click());
+    expect(name).toBe(`azara-${ROSE.slice(0, 10)}-epoch-6.csv`);
+    const lines = bytes.toString().trimEnd().split("\r\n");
+    const { recipients, total } = await get(`/distributors/${ROSE}/epochs/6`);
+    expect(lines).toHaveLength(recipients + 1);
+    expect(String(lines.slice(1).reduce((sum, line) => sum + BigInt(line.split(",")[2]), 0n))).toBe(total);
+    const missing = await fetch(`${SITE_URL}/d/${FOXGLOVE}/epochs/1/payouts.csv`);
+    expect([missing.status, await missing.text()]).toEqual([404, "Azara doesn't have the ledger of this epoch.\n"]);
+    return page;
+  },
+  async "verifies a link, and an address with a number"() {
+    const page = await open("/verify");
+    const field = page.getByRole("textbox", { name: "Epoch" });
+    await page.getByRole("button", { name: "Recompute" }).click();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await field.fill(`${SITE_URL}${ROSE_6}`);
+    await page.getByRole("button", { name: "Recompute" }).click();
+    await says(page, "Match");
+    await field.fill(`${SAGE} 40`);
+    await page.getByRole("button", { name: "Recompute" }).click();
+    await expect(page.getByRole("link", { name: /^Epoch 40 of 0x/ })).toBeVisible();
+    await says(page, "Match");
+    await field.fill(`${ROSE} 99`);
+    await page.getByRole("button", { name: "Recompute" }).click();
+    await says(page, "Not found");
+    return page;
+  },
+  async "verifies a file that never leaves the browser"() {
+    const page = await open("/verify");
+    const sent = [];
+    page.on("request", (request) => sent.push(`${request.method()} ${request.url()} ${request.postData() ?? ""}`));
+    const { bytes } = await ledgerOf(`/distributors/${ROSE}/epochs/6`);
+    const choose = (buffer, name = "epoch.ledger") => page.getByLabel(/Ledger file/).setInputFiles({ name, mimeType: "text/plain", buffer });
+    await choose(bytes);
+    await page.getByRole("button", { name: "Recompute" }).click();
+    await says(page, "Match");
+    const opening = bytes.toString().split("\n").find((line) => line.startsWith("o,")) ?? "";
+    expect(opening).not.toBe("");
+    expect(sent.filter((line) => line.includes(opening) || line.includes("/ledgers/"))).toEqual([]);
+    // The file of another epoch than the one in the field.
+    await page.getByRole("textbox", { name: "Epoch" }).fill(`${ROSE} 7`);
+    await page.getByRole("button", { name: "Recompute" }).click();
+    await says(page, "No match");
+    await page.getByRole("textbox", { name: "Epoch" }).fill("");
+    await choose(Buffer.from("name,amount\nanna,3\n"), "salaries.csv");
+    await page.getByRole("button", { name: "Recompute" }).click();
+    await says(page, "This file isn't a ledger.");
+    // A ledger of an epoch that isn't on this chain.
+    const header = readLedgerHeader(bytes);
+    const own = writeLedger({ ...header, epochId: 98n, exclude: [], opening: [{ account: VISITOR, balance: 5n }], transfers: [] });
+    await choose(Buffer.from(own));
+    await page.getByRole("button", { name: "Recompute" }).click();
+    await says(page, "Computed");
+    return page;
+  },
+  async "releases a splitter, once"() {
+    const page = await open(`/d/${FERN}`, { hasWallet: true });
+    const table = rows(page, "Splitters");
+    const before = await table.nth(1).innerText();
+    await table.nth(1).getByRole("button", { name: /^Release/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Connect a wallet" });
+    await dialog.getByRole("button", { name: "Fixture Wallet" }).click();
+    await expect(dialog).toBeHidden();
+    await table.nth(1).getByRole("button", { name: /^Release/ }).click();
+    await expect(page.getByRole("status").last()).toContainText("Released the funds");
+    await expect.poll(() => table.nth(1).innerText()).not.toBe(before);
+    await table.nth(1).getByRole("button", { name: /^Release/ }).click();
+    await says(page, "There is nothing to release right now.");
+    return page;
+  },
+};
+
+const only = process.env.ONLY?.split(",");
+let failed = 0;
+for (const [name, flow] of Object.entries(flows)) {
+  if (only !== undefined && !only.some((part) => name.includes(part))) continue;
+  const started = Date.now();
+  try {
+    const page = await flow();
+    expect(page.problems).toEqual([]);
+    await page.context().close();
+    console.log(`ok    ${name} (${Date.now() - started} ms)`);
+  } catch (error) {
+    failed += 1;
+    console.log(`FAIL  ${name}: ${String(error).slice(0, 1_500)}`);
+  }
+}
+await browser.close();
+process.exit(failed === 0 ? 0 : 1);
