@@ -7,8 +7,8 @@ import { hashPolicy } from "@azara/protocol";
 import type { Address, Hex, Policy } from "@azara/protocol";
 import {
   acceptedResponse, accountPayoutsResponse, configResponse, distributorResponse, distributorsResponse, epochResponse,
-  epochsResponse, errorResponse, fundingsResponse, launchResponse, payoutsResponse, policyCreatedResponse,
-  preflightResponse, proofResponse, statsResponse, statusResponse,
+  epochsResponse, errorResponse, fundingsResponse, payoutsResponse, policyCreatedResponse, preflightResponse,
+  proofResponse, statsResponse, statusResponse,
 } from "@azara/protocol/api";
 import type { PayoutStatus, ProfileRequest, RetryRequest } from "@azara/protocol/api";
 import { z } from "zod";
@@ -71,8 +71,12 @@ export function createApi(baseUrl: string) {
     config: (options?: CallOptions) => call(configResponse, "/config", options),
     stats: (options?: CallOptions) => call(statsResponse, "/stats", options),
     status: (options?: CallOptions) => call(statusResponse, "/status", options),
-    /** Fails with NOT_FOUND in production. */
-    launch: (options?: CallOptions) => call(launchResponse, "/launch", options),
+    /**
+     * Fails with NOT_FOUND in production. The schema waits for the first call, because the scripts of
+     * the production site must not name the test network.
+     */
+    launch: async (options?: CallOptions) =>
+      call((await import("@azara/protocol/launch")).launchResponse, "/launch", options),
 
     /** The directory. With an `owner` also what it leaves out, such as distributors of an asset that Azara didn't check. */
     distributors: (
