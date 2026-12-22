@@ -36,7 +36,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date() });
   ops = openTestOps({ appEnv: "rehearsal", client: chain.reader, database: database.app, builds });
   await ops.db.delete(settings);
-  await setPrice(20n);
+  await setPrice(2n);
   stop = new AbortController();
   messages = [];
 });
@@ -78,7 +78,7 @@ it("follows the price of gas every hour, until the first money arrives", async (
   expect(await funding()).toMatchObject({ address: ops.treasury, balanceWei: "0" });
   expect(messages).toEqual([expect.stringMatching(/^Waiting for [\d.]+ testnet ETH\.$/)]);
 
-  await setPrice(40n);
+  await setPrice(4n);
   await untilSeen();
   expect(await required()).toBe(first);
   vi.setSystemTime(Date.now() + HOUR);
@@ -88,7 +88,7 @@ it("follows the price of gas every hour, until the first money arrives", async (
 
   // Whoever has read an amount and sends it in two parts must not find another one afterwards.
   await pay(second - 1n);
-  await setPrice(80n);
+  await setPrice(8n);
   vi.setSystemTime(Date.now() + HOUR);
   await untilSeen();
   expect(await required()).toBe(second);
@@ -104,7 +104,7 @@ it("goes on with the amount that a process before it has asked for", async () =>
   const asked = await required();
   stop.abort(new Error("stopped"));
   await pay(asked);
-  await setPrice(90n);
+  await setPrice(9n);
   stop = new AbortController();
   await expect(wait()).resolves.toMatch(/ arrived\.$/);
   expect(await required()).toBe(asked);
@@ -129,7 +129,7 @@ it("takes the address and the amount back when nobody should pay any more", asyn
 });
 
 it("needs nothing more once the contracts exist", async () => {
-  vi.useRealTimers(); // a deployment waits for blocks, and those need a clock that moves
+  vi.useRealTimers(); // a deployment waits for its block
   await pay(10n ** 20n);
   await ops.withTreasury(stop.signal, deployFactory);
   await pay(1n);
