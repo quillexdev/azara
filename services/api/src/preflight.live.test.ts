@@ -57,17 +57,23 @@ const through = (change: (method: string, params: unknown, answer: () => Promise
 
 const [TRANSFER] = encodeEventTopics({ abi: erc20Abi, eventName: "Transfer" });
 type Added = { from: Address; to: Address; amount: Hex };
-/** An RPC that adds logs of the token to a block, whether or not anything was transferred. Without one, to the newest. */
+/**
+ * An RPC that adds logs of the token to a block, whether or not anything was transferred. Without one,
+ * to the newest. They are also in the receipts, where they are read when one block has very many.
+ */
 const adding = (logs: Added[], block?: bigint) => through(async (method, params, answer) => {
-  if (method !== "eth_getLogs") return answer();
-  const [{ fromBlock, toBlock }] = params as [{ fromBlock: Hex; toBlock: Hex }];
+  const isAboutReceipts = method === "eth_getBlockReceipts";
+  if (method !== "eth_getLogs" && !isAboutReceipts) return answer();
+  const [asked] = params as [Hex | { fromBlock: Hex; toBlock: Hex }];
+  const { fromBlock, toBlock } = typeof asked === "string" ? { fromBlock: asked, toBlock: asked } : asked;
   const at = block ?? (await chain.client.getBlockNumber());
   const real = (await answer()) as unknown[];
   if (BigInt(fromBlock) > at || BigInt(toBlock) < at) return real;
-  return [...real, ...logs.map(({ from, to, amount }, i) => ({
+  const added = logs.map(({ from, to, amount }, i) => ({
     address: token, blockNumber: numberToHex(at), blockHash: pad("0x1"), logIndex: numberToHex(100 + i), transactionHash: pad("0x2"),
     topics: [TRANSFER, pad(from), pad(to)], data: pad(amount), removed: false,
-  }))];
+  }));
+  return [...real, ...(isAboutReceipts ? [{ logs: added }] : added)];
 });
 /** Transfers that change nothing, because every second one brings the tokens back. */
 const backAndForth = (pairs: number, from: Address, to: Address) =>

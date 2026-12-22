@@ -355,7 +355,11 @@ describe("reading the transfers of many tokens", () => {
       const failed: Address[] = [];
       let fine = 0;
       await syncInTurns(client, store, candidates, rounds, {
-        ...options, toBlock, report: (token, error) => void (error === null ? (fine += 1) : failed.push(token)),
+        ...options, toBlock,
+        report: (token, error) => {
+          if (error === null) fine += 1;
+          else failed.push(token);
+        },
       });
       return { queries: [...asked], failed, fine };
     };

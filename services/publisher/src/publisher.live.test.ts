@@ -683,7 +683,7 @@ describe("the database", () => {
     shares: shares(5).map(({ account, share }) => ({ account, share: BigInt(share) })),
   });
 
-  it.each([["root", { root: `0x${"ab".repeat(32)}` as Hex }], ["total", { total: 1n }], ["number of recipients", { recipients: 4 }]])(
+  it.each([["root", { root: `0x${"ab".repeat(32)}` }], ["total", { total: 1n }], ["number of recipients", { recipients: 4 }]] as const)(
     "knows it as well when only the %s is wrong, because the ledger alone decides who gets what", async (_, change) => {
       const azara = await deployAzara(chain);
       const { db, round, epochs, alerts } = await start(azara);

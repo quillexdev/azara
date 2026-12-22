@@ -143,7 +143,7 @@ const TURN_MS = 30_000;
 export type TurnOptions = Omit<SyncOptions, "signal"> & {
   signal: AbortSignal;
   /** Says how it went for a token. The error is null when it worked. One that is too large has to be given up. */
-  report: (token: Address, error: unknown) => Promise<void> | void;
+  report: (token: Address, error: Error | null) => Promise<void> | void;
   turnMs?: number;
 };
 
@@ -166,8 +166,9 @@ export async function syncInTurns(
         apart.delete(token);
         await report(token, null);
       }
-    } catch (error) {
-      if (signal.aborted) throw error;
+    } catch (cause) {
+      if (signal.aborted) throw cause;
+      const error = cause instanceof Error ? cause : new Error(String(cause));
       if (error instanceof TokenTooLarge) await report(error.token, error);
       else if (group.length > 1) for (const token of group) apart.add(token);
       else if (!turn.aborted) for (const token of group) await report(token, error);
