@@ -255,8 +255,12 @@ const web = {
 };
 const entries = Object.entries(web).filter(([, value]) => value !== "").map(([key, value]) => ({ key, value, type: "plain", target: ["production"] }));
 entries.push({ key: "SITE_PREVIEW_SECRET", value: readSecret("ops", "SITE_PREVIEW_SECRET", name), type: "sensitive", target: ["production"] });
-const answer = JSON.parse(run("vercel", ["api", `/v10/projects/${environment.web.project}/env?upsert=true`, "--method", "POST", "--input", "-", "--raw"], JSON.stringify(entries)));
-if (answer.failed?.length > 0) throw new Error(`Vercel refused ${answer.failed.map(({ error }) => `${error.envVarKey ?? "a variable"}: ${error.message}`).join(". ")}`);
+const endpoint = `/v10/projects/${environment.web.project}/env?upsert=true`;
+for (const entry of entries) {
+  // The tool sends a list in a form that Vercel doesn't understand, so they go one by one.
+  const { failed } = JSON.parse(run("vercel", ["api", endpoint, "--method", "POST", "--input", "-", "--raw"], JSON.stringify(entry)));
+  if (failed.length > 0) fail(`Vercel refused ${entry.key}: ${failed[0].error.message}`);
+}
 console.log(`${environment.web.project}: ${entries.length} variables set`);
 
 if (peer !== undefined && peerApi === undefined) console.log(`${peer.name} has no API yet. Run this again once it is prepared.`);
