@@ -6,20 +6,20 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 
 ## Now
 
-- **Active step:** S0, Foundation
-- **Next action:** push the workspace files, deploy the `workbench` service, then
-  close the S0 and S1 gates
+- **Active step:** S5, database and indexer. S4 runs next to it: a helper agent writes
+  `engine/rust` and `packages/protocol/src/testing/large.ts`
+- **Next action:** `packages/db`, then the rest of `packages/chain`, then `services/indexer`
 
 ## Steps
 
 | Step | State | Evidence |
 |---|---|---|
-| S0 Foundation | in progress | [Repository](https://github.com/quillexdev/azara) is public. Railway project and three Vercel projects exist |
-| S1 Workbench | in progress | |
-| S2 Protocol | not started | |
-| S3 Contracts | not started | |
-| S4 Second engine | not started | |
-| S5 Database and indexer | not started | |
+| S0 Foundation | done | [S0](reports/run-1/S0.md) |
+| S1 Workbench | done, Rattle not possible on this plan | [S1](reports/run-1/S1.md) |
+| S2 Protocol | done | [S2](reports/run-1/S2.md) |
+| S3 Contracts | done | [S3](reports/run-1/S3.md) |
+| S4 Second engine | in progress | |
+| S5 Database and indexer | in progress | |
 | S6 Publisher and attester | not started | |
 | S7 API | not started | |
 | S8 Web app | not started | |
@@ -35,13 +35,16 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 |---|---|
 | GitHub repository | `quillexdev/azara` |
 | Railway project `azara` | `bb363dd4-5def-4a7f-846c-6efbbb98dbf5` |
+| Railway environment `production` | `c2aa64be-a695-4599-b6f9-bd6a80065a9c` |
 | Railway environment `staging` | `8277c27c-5be8-4dbc-b050-4f4ee5295e72` |
 | Railway environment `rehearsal` | `50914331-8239-4a1e-8561-adbb99ea86da` |
+| Railway service `Postgres`, in all three | `b3aec51e-d29f-48d6-b903-f22a94792a53` |
+| Railway service `workbench`, in rehearsal | `0e2acc5c-f627-4268-90ae-890b60ebb705`, volume `7df137d7-77d9-476c-9263-736cd901260c` at `/data` |
 | Vercel project `azara` | `prj_8uwWru8jebHnyE4UpU1CyQsea47e` |
 | Vercel project `azara-staging` | `prj_tCMFMZUyMkyRLGRjNhxEARDYXAcB` |
 | Vercel project `azara-rehearsal` | `prj_uHv9HqkQP1DcJHT9Cyu0MTpyoTkF` |
 
-Running cloud jobs: none.
+Running cloud jobs: none. Stop the workbench when it is idle for more than an hour.
 
 ## Facts a new session needs
 
@@ -52,8 +55,19 @@ Running cloud jobs: none.
 - Nothing is built or tested on the development computer. Push, then run
   `node services/workbench/call.mjs "<command>" ["<command>" ...]`. Commands
   given together run at the same time. Full output is kept in `.run/workbench/`.
+- To change the workbench itself, copy `services/workbench/run.mjs` and its
+  `Dockerfile` into an empty folder with the same layout and deploy that folder with
+  `railway up <folder> --path-as-root --service workbench --environment rehearsal`.
+- In Git Bash, put `MSYS_NO_PATHCONV=1` before a command with an argument like `/data`.
+- No dependency may be younger than three days. pnpm enforces it.
+- The three Postgres services were cloned from one another. Give each its own
+  password before staging and production hold data.
 
 ## Failed attempts
 
-- `railway usage` gave no answer within 40 seconds. It was started again as a
-  background job with a longer limit.
+- `railway usage` gave no answer within 40 seconds. A background job with a longer
+  limit returned the numbers.
+- The first RPC measurement sent bursts and was answered with status 429. Every
+  client now paces its requests.
+- The first 10,000 random ledgers came from overlapping seeds. The comparison was
+  repeated with mixed seeds.
