@@ -1,7 +1,7 @@
 import type { EpochResponse } from "@azara/protocol/api";
 import Link from "next/link";
 import { Amount } from "@/components/ui/amount.tsx";
-import { countText, dayText, shortHex } from "@/lib/format.ts";
+import { countText, periodText, shortHex } from "@/lib/format.ts";
 import { epochPage } from "@/lib/pages.ts";
 import type { Branch } from "./branch.ts";
 import { BranchView } from "./branch-view.tsx";
@@ -30,7 +30,7 @@ export function EpochPlate({ epoch, branch }: { epoch: EpochResponse; branch: Br
             </div>
             <div>
               <dt>Period</dt>
-              <dd>{`${dayText(periodStart)} to ${dayText(periodEnd)}`}</dd>
+              <dd>{periodText(periodStart, periodEnd)}</dd>
             </div>
           </dl>
         </>

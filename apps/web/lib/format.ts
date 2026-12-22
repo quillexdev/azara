@@ -99,9 +99,18 @@ export function dayText(at: number): string {
   return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()] ?? ""} ${date.getUTCFullYear()}`;
 }
 
+const clockText = (at: number) => isoText(at).slice(11, 16);
+
 /** `23 Dec 2026, 14:00 UTC` */
 export function dateText(at: number): string {
-  return `${dayText(at)}, ${isoText(at).slice(11, 16)} UTC`;
+  return `${dayText(at)}, ${clockText(at)} UTC`;
+}
+
+/** `16 Dec 2026 to 23 Dec 2026`. Less than a day also needs the time: `23 Dec 2026, 14:00 to 15:00 UTC`. */
+export function periodText(start: number, end: number): string {
+  if (end - start >= DAY) return `${dayText(start)} to ${dayText(end)}`;
+  const isSameDay = dayText(start) === dayText(end);
+  return `${dayText(start)}, ${clockText(start)} to ${isSameDay ? `${clockText(end)} UTC` : dateText(end)}`;
 }
 
 /** For the `dateTime` attribute of a `<time>` element. */

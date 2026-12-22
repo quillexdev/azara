@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   agoText, amountText, bpsText, bytesText, countdownText, countOf, countText, dateText, dayText, durationText,
-  everyText, isoText, percentText, shortHex,
+  everyText, isoText, percentText, periodText, shortHex,
 } from "./format.ts";
 
 const ETH = 18;
@@ -102,6 +102,16 @@ describe("times", () => {
     expect(dayText(at)).toBe("3 Dec 2026");
     expect(dateText(at)).toBe("3 Dec 2026, 04:05 UTC");
     expect(isoText(at)).toBe("2026-12-03T04:05:59.000Z");
+  });
+
+  test.each([
+    ["a week", 7 * 86_400, "3 Dec 2026 to 10 Dec 2026"],
+    ["a day", 86_400, "3 Dec 2026 to 4 Dec 2026"],
+    ["an hour", 3_600, "3 Dec 2026, 04:05 to 05:05 UTC"],
+    ["a minute", 60, "3 Dec 2026, 04:05 to 04:06 UTC"],
+    ["20 hours, past midnight", 72_000, "3 Dec 2026, 04:05 to 4 Dec 2026, 00:05 UTC"],
+  ])("a period of %s says when it begins and ends", (_, seconds, text) => {
+    expect(periodText(at, at + seconds)).toBe(text);
   });
 
   test.each([
