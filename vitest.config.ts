@@ -1,8 +1,11 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 const LIVE = "**/*.live.test.ts";
 
 export default defineConfig({
+  // The web app writes `@/` for its own folder. `@azara/…` stays a package.
+  resolve: { alias: { "@": fileURLToPath(new URL("./apps/web", import.meta.url)) } },
   test: {
     environment: "node",
     maxWorkers: 4,

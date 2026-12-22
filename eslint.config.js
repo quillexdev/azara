@@ -1,5 +1,7 @@
 import js from "@eslint/js";
+import nextPlugin from "@next/eslint-plugin-next";
 import { defineConfig, globalIgnores } from "eslint/config";
+import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
@@ -58,6 +60,28 @@ export default defineConfig(
         { property: "localeCompare", message: "Its order depends on the locale. Compare with < instead." },
       ],
     },
+  },
+  {
+    files: ["apps/web/**/*.ts", "apps/web/**/*.tsx"],
+    extends: [nextPlugin.configs["core-web-vitals"], reactHooks.configs.flat["recommended-latest"]],
+    settings: { next: { rootDir: "apps/web/" } },
+    rules: {
+      // The site has no photos, only its own SVG files and the icons that wallets hand over.
+      "@next/next/no-img-element": "off",
+      "react-hooks/exhaustive-deps": "error",
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "JSXAttribute[name.name='style']",
+          message: "The Content-Security-Policy blocks style attributes in the HTML of the server. Use classes, or the attributes of SVG.",
+        },
+      ],
+    },
+  },
+  {
+    // Drawn into a picture on the server, where no CSP applies and no style sheet exists.
+    files: ["apps/web/**/opengraph-image.tsx", "apps/web/lib/og.tsx"],
+    rules: { "no-restricted-syntax": "off" },
   },
   {
     files: ["**/*.js", "**/*.mjs"],
