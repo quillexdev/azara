@@ -14,6 +14,7 @@ export const MAX_TRANSFERS = 500_000;
 const CHECK_EVERY = 100_000;
 /** A token that needs more space than this is given up. It could fill the disk for everybody. */
 const MAX_STORED_PER_TOKEN = 3 * MAX_TRANSFERS;
+/** When all tokens together need more than this, the largest one is given up. */
 const MAX_STORED = 8 * MAX_TRANSFERS;
 
 export type SyncOptions = {
@@ -71,7 +72,11 @@ export async function compactTransfers(
   }
   await store.prune(token, needed);
   const own = await store.count(token);
-  if (own > MAX_STORED_PER_TOKEN || (own > CHECK_EVERY && (await store.count()) > MAX_STORED)) {
+  const isTooMuch =
+    own > MAX_STORED_PER_TOKEN ||
+    // Busy tokens that somebody names on purpose must not push out a quiet one.
+    (own > CHECK_EVERY && (await store.count()) > MAX_STORED && (await store.largest()) === token);
+  if (isTooMuch) {
     throw new AzaraError("CAPACITY_EXCEEDED", `${token} has ${own} transfers that cannot be summed up yet`);
   }
 }

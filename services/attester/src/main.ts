@@ -1,0 +1,115 @@
+// Checks every proposal again, with its own RPC, its own copy of the transfers and the
+// second engine, and confirms only what is identical. See docs/06 section 6.
+//
+// It serves every distributor that the factory created and that names its key as the
+// attester, also when the publisher is somebody else. Such a proposal needs its ledger in
+// the shared table, so without Azara's publisher it simply goes stale.
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { safeBlock } from "@azara/chain/blocks";
+import { chainVariables, optionalUrl, privateKey, readChainConfig, urlList, weiAmount } from "@azara/chain/config";
+import type { DistributorState } from "@azara/chain/distributor";
+import { Explorer } from "@azara/chain/explorer";
+import { Outbox } from "@azara/chain/tx";
+import { createOutboxStore, createTransferStore } from "@azara/db";
+import type { Hex, Policy } from "@azara/protocol";
+import { connect, pause, repeat, startService, waitForFactory } from "@azara/shared";
+import { privateKeyToAccount } from "viem/accounts";
+import { z } from "zod";
+import { loadEngine, readVerdict, releaseSchema, WrongEngine } from "./engine.ts";
+import type { Engine } from "./engine.ts";
+import { forgetUnused, noteStart, syncDistributors, syncTokens } from "./follow.ts";
+import type { FollowContext } from "./follow.ts";
+import { NotYet, readPolicy } from "./review.ts";
+import { attestRound, readStates } from "./submit.ts";
+import type { Attester } from "./submit.ts";
+
+const MINUTE = 60_000;
+
+await startService({
+  name: "attester",
+  schema: "attester",
+  variables: {
+    ...chainVariables,
+    RPC_URLS_B: urlList,
+    /** Whether RPC B belongs to somebody else than the RPC of the publisher. */
+    ATTESTER_RPC_INDEPENDENT: z.enum(["true", "false"]).transform((value) => value === "true"),
+    ATTESTER_PRIVATE_KEY: privateKey,
+    MAX_TX_FEE_WEI: weiAmount,
+    /** Holds the engine with its vectors and its verdict. The image brings it along. */
+    ENGINE_DIR: z.string().default("engine"),
+    /** Both only differ from engine/release.json when a newer engine replaces the one in the image. */
+    ENGINE_URL: optionalUrl,
+    ENGINE_SHA256: z.string().regex(/^[0-9a-f]{64}$/, "must be a SHA-256 hash").optional(),
+  },
+  singleton: true,
+  prepare: async (env, tools) => {
+    const config = readChainConfig(env);
+    if (config.appEnv === "production" && !env.ATTESTER_RPC_INDEPENDENT) {
+      throw new Error("ATTESTER_RPC_INDEPENDENT must be true in production");
+    }
+    const client = await connect({ ...config, urls: env.RPC_URLS_B }, tools);
+    return { config, client, explorer: config.explorerApiUrl === null ? null : new Explorer(config.explorerApiUrl) };
+  },
+  run: async ({ env, database: { db }, log, signal, report, alert }, { config, client, explorer }) => {
+    const engine = await prepareEngine();
+    const verdict = await readVerdict(env.ENGINE_DIR, engine.sha256);
+    report({ engine: verdict ?? { engineSha256: engine.sha256 }, rpcIndependent: env.ATTESTER_RPC_INDEPENDENT });
+    log.info({ engine: engine.sha256 }, "the second engine answers every vector right");
+    await waitForFactory({ log, signal, report }, client, config.factory, () => noteStart(db, client, config.factory));
+
+    const store = createTransferStore(db);
+    const outbox = new Outbox({
+      store: createOutboxStore(db),
+      client,
+      account: privateKeyToAccount(env.ATTESTER_PRIVATE_KEY),
+      maxFee: env.MAX_TX_FEE_WEI,
+      onEvent: (event) => {
+        log.info(event, `transaction ${event.type}`);
+        if (event.type === "held") alert("FEE_TOO_HIGH", `${event.purpose} was not sent, because ${event.error}`);
+      },
+    });
+    const context: Attester = { db, client, store, config, engine, outbox, log, alert, later: new Map() };
+    const policies = new Map<Hex, Policy>();
+    const policyOf = async (hash: Hex): Promise<Policy | null> => {
+      const policy = policies.get(hash) ?? (await readPolicy(db, hash).catch((error: unknown) => {
+        if (error instanceof NotYet) return null; // somebody may still publish it
+        throw error;
+      }));
+      if (policy !== null) policies.set(hash, policy);
+      return policy;
+    };
+    const follow: FollowContext = { client, store, explorer, policyOf, givenUp: new Map(), log };
+
+    let states: DistributorState[] = [];
+    const everyMs = config.appEnv === "rehearsal" ? 2_000 : 15_000;
+    await Promise.all([
+      repeat({ name: "attest", everyMs, limitMs: 20 * MINUTE, signal, log }, async (round) => {
+        await syncDistributors({ db, client, explorer }, config.factory, round);
+        states = await readStates(context);
+        report({ served: states.length });
+        await attestRound(context, states, round);
+      }),
+      repeat({ name: "tokens", everyMs, limitMs: 30 * MINUTE, signal, log }, async (round) => {
+        await syncTokens(follow, states, await safeBlock(client, config.safeMode), round);
+      }),
+      repeat({ name: "prune", everyMs: 60 * MINUTE, limitMs: 10 * MINUTE, signal, log }, () => forgetUnused(db, store)),
+    ]);
+
+    /** Never works with another engine than the expected one. Stays alive, so that the alarm is seen. */
+    async function prepareEngine(): Promise<Engine> {
+      const release = releaseSchema.parse(JSON.parse(await readFile(path.join(env.ENGINE_DIR, "release.json"), "utf8")));
+      const url = env.ENGINE_URL ?? `https://github.com/quillexdev/azara/releases/download/${release.tag}/azara_engine`;
+      for (;;) {
+        try {
+          return await loadEngine({ directory: env.ENGINE_DIR, url, sha256: env.ENGINE_SHA256 ?? release.engineSha256 });
+        } catch (error) {
+          if (error instanceof WrongEngine) alert("ENGINE_HASH", error.message);
+          else log.warn({ err: error }, "the second engine is not ready");
+        }
+        await pause(MINUTE, signal);
+        signal.throwIfAborted();
+      }
+    }
+  },
+});

@@ -27,6 +27,9 @@ contracts/lcov.info
 # Rust and Rattle
 engine/rust/target/
 engine/rattle/bazel-*
+# Downloaded from its release and checked, never committed
+engine/azara_engine
+engine/azara_engine.part
 
 # Playwright
 playwright-report/

@@ -1,0 +1,533 @@
+// The attester against a private chain, a real database and the published second engine.
+// The honest proposals come from the real publisher, the false ones from its key.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { safeBlock } from "@azara/chain/blocks";
+import type { ChainConfig } from "@azara/chain/config";
+import { buildLedgerInput, findWindow } from "@azara/chain/snapshot";
+import { ATTESTER, DEPLOYER, deployAzara, ISSUER, PUBLISHER } from "@azara/chain/testing/azara";
+import type { Azara, NewDistributor } from "@azara/chain/testing/azara";
+import { startChain } from "@azara/chain/testing/anvil";
+import type { TestChain } from "@azara/chain/testing/anvil";
+import { Outbox } from "@azara/chain/tx";
+import { createOutboxStore, createTransferStore } from "@azara/db";
+import type { Db } from "@azara/db";
+import { chainCursors, ledgers, outboxTxs, policies, reviews, tokenTransfers } from "@azara/db/schema";
+import { createTestDatabase } from "@azara/db/testing";
+import type { TestDatabase } from "@azara/db/testing";
+import { canonicalizePolicy, computeEpoch, hashPolicy, writeLedger, ZERO_ADDRESS } from "@azara/protocol";
+import type { Address, FixedPolicy, Hex, HoldersPolicy, LedgerInput, Policy } from "@azara/protocol";
+import { distributorAbi, EPOCH_STATUSES } from "@azara/protocol/abi";
+import { createLogger } from "@azara/shared";
+import { asc, eq } from "drizzle-orm";
+import { parseAbi } from "viem";
+import type { PublicClient } from "viem";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { syncContracts } from "../../indexer/src/contracts.ts";
+import { registerFactory } from "../../indexer/src/factory.ts";
+import { syncTokens as indexTokens } from "../../indexer/src/token.ts";
+import { packLedger, storeLedger } from "../../publisher/src/jobs.ts";
+import { createRound } from "../../publisher/src/round.ts";
+import { loadEngine } from "./engine.ts";
+import type { Engine } from "./engine.ts";
+import { forgetUnused, syncDistributors, syncTokens } from "./follow.ts";
+import type { FollowContext } from "./follow.ts";
+import { readPolicy } from "./review.ts";
+import { attestRound, readStates } from "./submit.ts";
+import type { Attester } from "./submit.ts";
+
+const ETHER = 10n ** 18n;
+const PERIOD = 3_600n;
+const ENGINE = fileURLToPath(new URL("../../../engine", import.meta.url));
+const { signal } = new AbortController();
+const log = createLogger("attester", "test", "0000000");
+log.level = "silent";
+
+let chain: TestChain;
+let engine: Engine;
+const opened: TestDatabase[] = [];
+
+beforeAll(async () => {
+  execFileSync("node", [fileURLToPath(new URL("../fetch-engine.mjs", import.meta.url))], { stdio: "inherit" });
+  const { engineSha256 } = JSON.parse(readFileSync(path.join(ENGINE, "release.json"), "utf8")) as { engineSha256: string };
+  [chain, engine] = await Promise.all([startChain(), loadEngine({ directory: ENGINE, url: "http://127.0.0.1:1/", sha256: engineSha256 })]);
+});
+afterAll(async () => {
+  await Promise.all(opened.map(({ drop }) => drop()));
+  chain.stop();
+});
+
+type Options = { database?: TestDatabase; client?: PublicClient; assets?: Address[] };
+
+/** The indexer, the publisher and the attester, each with the rights that it has in production. */
+async function start(azara: Azara, options: Options = {}) {
+  const { client = chain.reader, assets = [] } = options;
+  const database = options.database ?? (await createTestDatabase(inject("postgresPort")));
+  if (options.database === undefined) {
+    opened.push(database);
+    await registerFactory({ db: database.app.db, client: chain.reader, explorer: null }, 46_630, azara.factory);
+  }
+  const config: ChainConfig = {
+    appEnv: "rehearsal", chainId: 46_630, factory: azara.factory, allowedPeriods: [PERIOD], safeMode: { kind: "age", seconds: 0n },
+    explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 1_000,
+    assets: [ZERO_ADDRESS, ...assets].map((address) => ({ address, symbol: "X", name: "X", decimals: 18, maxPool: 2n * ETHER })),
+  };
+
+  const app = database.app.db;
+  const appStore = createTransferStore(app);
+  const publish = createRound({
+    db: app, client: chain.reader, config, log, windows: new Map(), publicApiUrl: "https://api.example", alert: () => undefined,
+    outbox: new Outbox({ store: createOutboxStore(app), client: chain.reader, account: chain.account(PUBLISHER), maxFee: ETHER, receiptWaitMs: 500 }),
+  }, { slotSeconds: 1n });
+  const index = async () => {
+    await syncContracts({ db: app, client: chain.reader, config, signal });
+    await indexTokens({ db: app, client: chain.reader, explorer: null, log, signal }, appStore, await safeBlock(chain.reader, config.safeMode));
+  };
+
+  const { db } = database.attester;
+  const store = createTransferStore(db);
+  const alerts: string[] = [];
+  const context: Attester = {
+    db, client, store, config, engine, log, later: new Map(), alert: (code) => alerts.push(code),
+    outbox: new Outbox({ store: createOutboxStore(db), client, account: chain.account(ATTESTER), maxFee: ETHER, receiptWaitMs: 500 }),
+  };
+  const follow: FollowContext = { client, store, explorer: null, givenUp: new Map(), log, policyOf: (hash) => readPolicy(db, hash).catch(() => null) };
+  return {
+    database, db, app, appStore, store, alerts, config, index,
+    publish: async () => {
+      await index();
+      await publish(signal);
+    },
+    /** One round of the attester. */
+    attest: async () => {
+      await syncDistributors({ db, client, explorer: null }, azara.factory, signal);
+      const states = await readStates(context);
+      const safe = await safeBlock(client, config.safeMode).catch(() => null);
+      if (safe !== null) await syncTokens(follow, states, safe, signal); // two loops in the service
+      await attestRound(context, states, signal);
+      return states.map(({ address }) => address);
+    },
+    reviews: (distributor: Address) => db.select().from(reviews).where(eq(reviews.distributor, distributor)).orderBy(asc(reviews.epochId)),
+    /** Skips the pause before the second look, and the one after a lost ledger. */
+    hurry: async () => {
+      context.later.clear();
+      await db.update(reviews).set({ checkedAt: new Date(0) });
+    },
+  };
+}
+type Services = Awaited<ReturnType<typeof start>>;
+
+const fixed = (change: Partial<FixedPolicy> = {}): Policy => ({
+  version: "azara-policy-1", chainId: "46630", asset: ZERO_ADDRESS, mode: "fixed-split",
+  shares: [1, 2, 3].map((i) => ({ account: `0x${String(i).padStart(40, "0")}`, share: String(i) })),
+  periodSeconds: String(PERIOD), minPool: "1000", minAmount: "0", ...change,
+});
+const holders = (token: Address, change: Partial<HoldersPolicy> = {}): Policy => ({
+  version: "azara-policy-1", chainId: "46630", asset: ZERO_ADDRESS, mode: "holders-twab", token, exclude: [],
+  periodSeconds: String(PERIOD), minPool: "1000", minAmount: "0", ...change,
+});
+
+async function savePolicy(db: Db, policy: Policy): Promise<void> {
+  await db.insert(policies).values({ hash: hashPolicy(policy), body: policy, canonical: canonicalizePolicy(policy) }).onConflictDoNothing();
+}
+
+/** A distributor whose first period starts now, with one ether in it. */
+async function open(azara: Azara, { app }: Services, policy: Policy, options: Partial<NewDistributor> = {}): Promise<Address> {
+  await savePolicy(app, policy);
+  const { address } = await azara.createDistributor({ policyHash: hashPolicy(policy), startAt: await chain.now(), ...options });
+  await chain.send(7, address, "0x", ETHER);
+  return address;
+}
+
+const readEpoch = (address: Address, id = 1n) => chain.client.readContract({ abi: distributorAbi, address, functionName: "epoch", args: [id] });
+const statusOf = async (address: Address, id = 1n) =>
+  EPOCH_STATUSES[await chain.client.readContract({ abi: distributorAbi, address, functionName: "statusOf", args: [id] })];
+const nextStartOf = (address: Address) => chain.client.readContract({ abi: distributorAbi, address, functionName: "nextPeriodStart" });
+const transactionsOf = (index: number) => chain.client.getTransactionCount({ address: chain.address(index) });
+
+/** Two holders who trade during a period that has just ended. */
+async function withHolders(azara: Azara, services: Services) {
+  const token = await azara.deployToken("StagingToken");
+  for (const holder of [4, 5]) await azara.mint(token, chain.address(holder), 1_000n * ETHER);
+  const policy = holders(token);
+  const distributor = await open(azara, services, policy);
+  await azara.transfer(5, token, chain.address(6), 500n * ETHER);
+  await chain.wait(PERIOD);
+  return { token, policy, distributor };
+}
+
+type Forgery = {
+  /** Changes what goes into the ledger. */
+  input?: (input: LedgerInput) => LedgerInput;
+  /** Changes what goes to the contract. */
+  proposal?: Partial<{ root: Hex; total: bigint; pool: bigint; startBlock: bigint; endBlock: bigint; recipients: number }>;
+  /** Changes what is stored, or stores nothing. */
+  stored?: (bytes: Uint8Array) => Uint8Array | null;
+};
+
+/** What somebody with the publisher's key, and its rights in the database, could do. */
+async function forge(azara: Azara, services: Services, distributor: Address, policy: Policy, forgery: Forgery): Promise<void> {
+  const { app, appStore, index, config } = services;
+  await index();
+  const read = { abi: distributorAbi, address: distributor } as const;
+  const periodStart = await nextStartOf(distributor);
+  const epochId = (await chain.client.readContract({ ...read, functionName: "epochCount" })) + 1n;
+  const pool = await chain.client.readContract({ ...read, functionName: "available" });
+  const safe = await safeBlock(chain.reader, config.safeMode);
+  const periodEnd = periodStart + ((safe.timestamp - periodStart) / PERIOD) * PERIOD;
+  const window = await findWindow(chain.reader, { start: periodStart, end: periodEnd }, safe);
+  const honest = await buildLedgerInput({
+    store: appStore, chainId: 46_630n, distributor, epochId, policy, policyHash: hashPolicy(policy), periodStart, periodEnd, window, pool,
+  });
+  const input = forgery.input?.(honest) ?? honest;
+  const bytes = writeLedger(input);
+  const result = computeEpoch(bytes);
+  const { root, dataHash, total } = result;
+  await azara.call(PUBLISHER, distributor, distributorAbi, "propose", [{
+    epochId, root, dataHash, total, pool: input.pool, periodStart: input.periodStart, periodEnd: input.periodEnd,
+    startBlock: input.startBlock, endBlock: input.endBlock, recipients: result.payouts.length, dataURI: "", ...forgery.proposal,
+  }]);
+  const stored = forgery.stored === undefined ? bytes : forgery.stored(bytes);
+  if (stored === null) return;
+  const built = { input, bytes: stored, result };
+  const packed = await packLedger(built);
+  await app.transaction((tx) => storeLedger(tx, { distributor, epochId: Number(epochId) }, packed, built));
+}
+
+describe("an honest epoch", () => {
+  it("of token holders is confirmed after ten checks, and only once", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { distributor } = await withHolders(azara, services);
+    await services.publish();
+    expect(await statusOf(distributor)).toBe("Proposed");
+    const before = await transactionsOf(ATTESTER);
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Review");
+    const [review] = await services.reviews(distributor);
+    expect(review).toMatchObject({ epochId: 1, attempt: 1, verdict: "attested", engineSha256: engine.sha256 });
+    expect(review?.checks.map(({ id, passed }) => [id, passed])).toEqual(
+      ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10"].map((id) => [id, true]),
+    );
+    await services.attest();
+    expect(await transactionsOf(ATTESTER)).toBe(before + 1);
+    expect(services.alerts).toEqual([]);
+  });
+
+  it("with fixed shares is confirmed", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const distributor = await open(azara, services, fixed());
+    await chain.wait(PERIOD);
+    await services.publish();
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Review");
+  });
+
+  it("is confirmed for a token as the payout asset, when more money arrives at the wrong moment", async () => {
+    const azara = await deployAzara(chain);
+    const token = await azara.deployToken("StagingUSD");
+    const services = await start(azara, { assets: [token] });
+    const policy = fixed({ asset: token });
+    await savePolicy(services.app, policy);
+    const { address } = await azara.createDistributor({ policyHash: hashPolicy(policy), startAt: await chain.now(), asset: token });
+    await azara.mint(token, address, ETHER / 2n);
+    await chain.wait(PERIOD);
+    const seen = await chain.client.readContract({ abi: distributorAbi, address, functionName: "available" });
+    await azara.mint(token, address, ETHER); // after the publisher has looked, and before its proposal
+    await forge(azara, services, address, policy, { input: (input) => ({ ...input, pool: seen }) });
+    await services.attest();
+    expect(await statusOf(address)).toBe("Review");
+  });
+
+  it("waits while its ledger is missing, and is confirmed once that is there", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const policy = fixed();
+    const distributor = await open(azara, services, policy);
+    await chain.wait(PERIOD);
+    await services.publish();
+    const [ledger] = await services.app.select().from(ledgers);
+    if (ledger === undefined) throw new Error("no ledger was stored");
+    await services.app.delete(ledgers);
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Proposed");
+    expect(await services.reviews(distributor)).toEqual([]);
+    await services.app.insert(ledgers).values(ledger);
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Review");
+    expect(services.alerts).toEqual([]);
+  });
+
+  it("of another attester, another factory or an unsupported asset is left alone", async () => {
+    const azara = await deployAzara(chain);
+    const other = await deployAzara(chain);
+    const services = await start(azara);
+    const strange = await azara.deployToken("StagingUSD");
+    const ours = await open(azara, services, fixed());
+    await open(other, services, fixed());
+    await azara.createDistributor({ policyHash: hashPolicy(fixed({ asset: strange })), startAt: await chain.now(), asset: strange });
+    const custom = await open(azara, services, fixed());
+    await azara.call(ISSUER, custom, distributorAbi, "scheduleRoles", [chain.address(PUBLISHER), chain.address(6)]);
+    await chain.wait(150);
+    await azara.call(ISSUER, custom, distributorAbi, "applyRoles");
+    expect(await services.attest()).toEqual([ours]);
+  });
+});
+
+describe("a false proposal", () => {
+  /** Proposes, lets the attester look as often as it needs, and returns what failed. */
+  async function rejected(services: Services, distributor: Address, looks: 1 | 3): Promise<string[]> {
+    await services.attest();
+    if (looks === 3) {
+      expect(await statusOf(distributor)).toBe("Proposed");
+      expect(await services.reviews(distributor)).toMatchObject([{ attempt: 1, verdict: "rechecking" }]);
+      expect(services.alerts).toEqual([]);
+      for (let i = 0; i < 2; i++) {
+        await services.hurry();
+        await services.attest();
+      }
+    }
+    expect(await statusOf(distributor)).toBe("Cancelled");
+    const [review] = await services.reviews(distributor);
+    expect(review).toMatchObject({ verdict: "cancelled", attempt: looks === 3 ? 2 : 1 });
+    expect(services.alerts).toEqual(["ATTESTER_REJECTED"]);
+    return review?.checks.filter(({ passed }) => !passed).map(({ id }) => id) ?? [];
+  }
+
+  it("with another root is cancelled after a second look", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { distributor, policy } = await withHolders(azara, services);
+    await forge(azara, services, distributor, policy, { proposal: { root: `0x${"11".repeat(32)}` } });
+    expect(await rejected(services, distributor, 3)).toEqual(["A9"]);
+  });
+
+  it("with another total is cancelled after a second look", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { distributor, policy } = await withHolders(azara, services);
+    await forge(azara, services, distributor, policy, { proposal: { total: ETHER / 2n } });
+    expect(await rejected(services, distributor, 3)).toEqual(["A9"]);
+  });
+
+  it("computed from invented balances is cancelled after a second look", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { distributor, policy } = await withHolders(azara, services);
+    await forge(azara, services, distributor, policy, {
+      input: (input) => {
+        if (input.mode !== "holders-twab") throw new Error("not about holders");
+        return { ...input, opening: input.opening.map((row) => (row.account === chain.address(4) ? { ...row, balance: row.balance * 9n } : row)) };
+      },
+    });
+    expect(await rejected(services, distributor, 3)).toEqual(["A6"]);
+    const [review] = await services.reviews(distributor);
+    expect(review?.checks.find(({ id }) => id === "A6")?.detail).toMatch(/^Line \d+ of the ledger is "o,/);
+  });
+
+  it("that leaves out a holder is cancelled after a second look", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { distributor, policy } = await withHolders(azara, services);
+    await forge(azara, services, distributor, policy, {
+      input: (input) => {
+        if (input.mode !== "holders-twab") throw new Error("not about holders");
+        return { ...input, opening: input.opening.filter(({ account }) => account !== chain.address(4)) };
+      },
+    });
+    expect(await rejected(services, distributor, 3)).toEqual(["A6"]);
+  });
+
+  it("with other blocks is cancelled after a second look", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const policy = fixed();
+    const distributor = await open(azara, services, policy);
+    await chain.wait(PERIOD);
+    await forge(azara, services, distributor, policy, { input: (input) => ({ ...input, startBlock: input.startBlock - 1n }) });
+    expect(await rejected(services, distributor, 3)).toEqual(["A5"]);
+  });
+
+  it("for less than every period that is over is cancelled after a second look", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const policy = fixed();
+    const distributor = await open(azara, services, policy);
+    const periodStart = await nextStartOf(distributor);
+    const period = { start: periodStart, end: periodStart + PERIOD };
+    await chain.wait(10n * PERIOD);
+    const window = await findWindow(chain.reader, period, await safeBlock(chain.reader, services.config.safeMode));
+    await forge(azara, services, distributor, policy, { input: (input) => ({ ...input, ...window, periodEnd: period.end }) });
+    expect(await rejected(services, distributor, 3)).toEqual(["A5"]);
+  });
+
+  it("that keeps money back is cancelled after a second look", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const policy = fixed();
+    const distributor = await open(azara, services, policy);
+    await chain.wait(PERIOD);
+    await forge(azara, services, distributor, policy, { input: (input) => ({ ...input, pool: input.pool / 2n }) });
+    expect(await rejected(services, distributor, 3)).toEqual(["A8"]);
+  });
+
+  it("above the limit is cancelled after a second look", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const policy = fixed();
+    const distributor = await open(azara, services, policy);
+    await chain.send(7, distributor, "0x", 3n * ETHER);
+    await chain.wait(PERIOD);
+    await forge(azara, services, distributor, policy, {});
+    expect(await rejected(services, distributor, 3)).toEqual(["A7"]);
+  });
+
+  it("whose ledger is about something else is cancelled at once", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const policy = fixed();
+    const distributor = await open(azara, services, policy);
+    await chain.wait(PERIOD);
+    await forge(azara, services, distributor, policy, { input: (input) => ({ ...input, distributor: chain.address(9) }) });
+    expect(await rejected(services, distributor, 1)).toEqual(["A3"]);
+  });
+
+  it("whose ledger follows other rules is cancelled at once", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const policy = fixed();
+    const distributor = await open(azara, services, policy);
+    await chain.wait(PERIOD);
+    await forge(azara, services, distributor, policy, { input: (input) => ({ ...input, minAmount: 5n }) });
+    expect(await rejected(services, distributor, 1)).toEqual(["A4"]);
+  });
+
+  it.each([
+    ["has another hash", (bytes: Uint8Array) => bytes.with(-2, 48)],
+    ["is no ledger", () => new TextEncoder().encode("nonsense")],
+  ])("whose stored ledger %s is cancelled at once", async (_, stored) => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const policy = fixed();
+    const distributor = await open(azara, services, policy);
+    await chain.wait(PERIOD);
+    await forge(azara, services, distributor, policy, { stored });
+    expect(await rejected(services, distributor, 1)).toEqual(["A2"]);
+  });
+
+  it("about a token that changes balances in silence is cancelled after a second look", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const token = await azara.deployToken("SilentToken");
+    for (const holder of [4, 5]) await azara.mint(token, chain.address(holder), 1_000n * ETHER);
+    const policy = holders(token);
+    const distributor = await open(azara, services, policy);
+    await azara.call(DEPLOYER, token, parseAbi(["function shave(address account, uint256 amount)"]), "shave", [chain.address(4), 1n]);
+    await chain.wait(PERIOD);
+    await forge(azara, services, distributor, policy, {});
+    expect(await rejected(services, distributor, 3)).toEqual(["A10"]);
+  });
+});
+
+describe("trouble of its own", () => {
+  const broken = (change: Partial<PublicClient>) => ({ ...chain.reader, ...change }) as PublicClient;
+  const fail = () => Promise.reject(new Error("the connection broke"));
+
+  it("with the RPC leads to no verdict at all", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara, { client: broken({ getBlock: fail }) });
+    const distributor = await open(azara, services, fixed());
+    await chain.wait(PERIOD);
+    await services.publish();
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Proposed");
+    expect(await services.reviews(distributor)).toEqual([]);
+  });
+
+  it("with one wrong answer is over at the second look, from data that is read anew", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { distributor, token } = await withHolders(azara, services);
+    await services.publish();
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Review");
+    await chain.wait(PERIOD);
+    await services.attest();
+    // As if the RPC had once given wrong amounts.
+    await services.db.update(tokenTransfers).set({ amount: 1n }).where(eq(tokenTransfers.token, token));
+    await chain.send(7, distributor, "0x", ETHER);
+    await services.publish();
+    await services.attest();
+    expect(await services.reviews(distributor)).toMatchObject([{ verdict: "attested" }, { verdict: "rechecking", attempt: 1 }]);
+    await services.hurry();
+    await services.attest();
+    await services.attest();
+    expect(await statusOf(distributor, 2n)).toBe("Review");
+    expect(await services.reviews(distributor)).toMatchObject([{ verdict: "attested" }, { verdict: "attested", attempt: 2 }]);
+    expect(services.alerts).toEqual([]);
+  });
+
+  it("right after a confirmation went out sends nothing twice", async () => {
+    const azara = await deployAzara(chain);
+    const first = await start(azara, { client: broken({ getTransactionReceipt: fail }) });
+    const distributor = await open(azara, first, fixed());
+    await chain.wait(PERIOD);
+    await first.publish();
+    const before = await transactionsOf(ATTESTER);
+    await first.attest();
+    expect(await first.db.select().from(outboxTxs)).toMatchObject([{ status: "sent" }]);
+    const second = await start(azara, { database: first.database });
+    await second.attest();
+    await second.attest();
+    expect(await statusOf(distributor)).toBe("Review");
+    expect(await second.db.select().from(outboxTxs)).toMatchObject([{ status: "confirmed" }]);
+    expect(await transactionsOf(ATTESTER)).toBe(before + 1);
+  });
+
+  it("with lost data makes it recognize what it confirmed", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { distributor } = await withHolders(azara, services);
+    await services.publish();
+    await services.attest();
+    await services.db.delete(reviews);
+    await services.db.delete(outboxTxs);
+    await services.db.delete(tokenTransfers);
+    await services.db.delete(chainCursors);
+    await services.attest();
+    expect(await services.reviews(distributor)).toMatchObject([{ verdict: "attested" }]);
+    expect(services.alerts).toEqual([]);
+  });
+});
+
+describe("a confirmation that it did not make", () => {
+  it("with its own key is reported and cancelled", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const policy = fixed();
+    const distributor = await open(azara, services, policy);
+    await chain.wait(PERIOD);
+    await forge(azara, services, distributor, policy, { input: (input) => ({ ...input, pool: input.pool / 2n, minAmount: 5n }) });
+    await azara.attest(distributor, 1n, await readEpoch(distributor));
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Cancelled");
+    expect(services.alerts).toEqual(["UNEXPECTED_ATTESTATION"]);
+  });
+});
+
+describe("transfers of a token that nobody names any more", () => {
+  it("are deleted after a week", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { token } = await withHolders(azara, services);
+    await services.attest();
+    await forgetUnused(services.db, services.store);
+    expect(await services.store.count(token)).toBeGreaterThan(0);
+    await services.db.update(chainCursors).set({ updatedAt: new Date(Date.now() - 8 * 86_400_000) });
+    await forgetUnused(services.db, services.store);
+    expect(await services.store.count(token)).toBe(0);
+  });
+});

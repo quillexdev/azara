@@ -99,6 +99,16 @@ export function createTransferStore(db: Db): TransferStore {
       return row?.count ?? 0;
     },
 
+    async largest() {
+      const [row] = await db
+        .select({ token: tokenTransfers.token })
+        .from(tokenTransfers)
+        .groupBy(tokenTransfers.token)
+        .orderBy(desc(count()), asc(tokenTransfers.token))
+        .limit(1);
+      return row?.token ?? null;
+    },
+
     checkpointBlock,
 
     async checkpoint(token, block): Promise<Checkpoint | null> {

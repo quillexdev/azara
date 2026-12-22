@@ -86,7 +86,7 @@ async function start(azara: Azara, options: { db?: Db; client?: PublicClient; as
 }
 
 const shares = (count: number) =>
-  Array.from({ length: count }, (_, i) => ({ account: `0x${(i + 1).toString(16).padStart(40, "0")}` as Address, share: String(i + 1) }));
+  Array.from({ length: count }, (_, i) => ({ account: `0x${(i + 1).toString(16).padStart(40, "0")}`, share: String(i + 1) }));
 
 const fixed = (change: Partial<FixedPolicy> = {}): Policy => ({
   version: "azara-policy-1", chainId: "46630", asset: ZERO_ADDRESS, mode: "fixed-split", shares: shares(5),

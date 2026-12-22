@@ -20,6 +20,8 @@ export type TransferStore = {
   transfers(token: Address, from: bigint, to: bigint): AsyncIterable<Transfer[]>;
   /** How many transfers are stored, for all tokens or for one, or for one in [from, to). */
   count(token?: Address, from?: bigint, to?: bigint): Promise<number>;
+  /** The token with the most stored transfers. Slow, because it counts all of them. */
+  largest(): Promise<Address | null>;
   /** The newest checkpoint at or before `block`. */
   checkpoint(token: Address, block: bigint): Promise<Checkpoint | null>;
   checkpointBlock(token: Address, block: bigint): Promise<bigint | null>;

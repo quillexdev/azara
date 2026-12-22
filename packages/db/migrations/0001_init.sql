@@ -315,11 +315,13 @@ create table attester.outbox_txs (like public.outbox_txs including all);
 create table attester.heartbeats (like public.heartbeats including all);
 create table attester.known_distributors (
   address text primary key,
+  asset text not null,
   created_block bigint not null
 );
 create table attester.reviews (
   distributor text not null,
   epoch_id integer not null,
+  data_hash text not null,
   attempt integer not null,
   verdict text not null check (verdict in ('attested', 'rechecking', 'cancelled')),
   checks jsonb not null,                        -- [{ "id": "A1", "passed": true, "detail": "…" }]

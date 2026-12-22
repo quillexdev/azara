@@ -339,12 +339,14 @@ export const attesterSchema = pgSchema("attester");
 
 export const knownDistributors = attesterSchema.table("known_distributors", {
   address: address().primaryKey(),
+  asset: address().notNull(),
   createdBlock: int64().notNull(),
 });
 
 export const reviews = attesterSchema.table("reviews", {
   distributor: address().notNull(),
   epochId: integer().notNull(),
+  dataHash: hash().notNull(),
   attempt: integer().notNull(),
   verdict: text({ enum: ["attested", "rechecking", "cancelled"] }).notNull(),
   checks: jsonb().$type<ReviewCheck[]>().notNull(),
