@@ -49,7 +49,7 @@ const inspect = (app: App, address: Address) => get(app, preflightResponse, `/v1
 const through = (change: (method: string, params: unknown, answer: () => Promise<unknown>) => Promise<unknown>) =>
   rpc((method, params) => change(method, params, () => chain.client.request({ method, params } as never)));
 
-const explorer = (topHolders: () => Promise<Holder[]>) => ({ topHolders, creationTx: () => Promise.resolve(null) }) as unknown as Explorer;
+const explorer = (topHolders: () => Promise<Holder[]>) => ({ topHolders, creationBlock: () => Promise.resolve(null) }) as unknown as Explorer;
 
 describe("a token that can be used", () => {
   it("is described with its transfers of one day and the contracts among its holders", async () => {
@@ -63,6 +63,7 @@ describe("a token that can be used", () => {
       { address: pool, name: null, balance: "400000", shareOfSupplyBps: 4_000, isBurn: false },
       { address: DEAD, name: null, balance: "250001", shareOfSupplyBps: 2_500, isBurn: true },
     ]);
+    expect(body.contractsAmong).toBe("largest-holders");
     expect(body.asOfBlock).toBe(String(await chain.client.getBlockNumber()));
   });
 
@@ -77,18 +78,25 @@ describe("a token that can be used", () => {
     expect(requests).toBe(needed);
   });
 
-  it("gets the names of its holders from the explorer, if there is one", async () => {
-    const holders: Holder[] = [
-      { address: chain.address(5), balance: 300_000n, isContract: false, name: null },
-      { address: pool, balance: 200_000n, isContract: true, name: "Pool \u202e of <b>tokens</b>" },
-      { address: ZERO_ADDRESS, balance: 100_000n, isContract: false, name: null },
-      { address: DEAD, balance: 9_000_000n, isContract: false, name: null },
-    ];
+  it("gets the names of its holders from the explorer, and everything else from its transfers", async () => {
+    const holders: Holder[] = [{ address: pool, balance: 200_000n, isContract: true, name: "Pool \u202e of <b>tokens</b>" }];
     const { contracts } = await inspect(fresh({ explorer: explorer(() => Promise.resolve(holders)) }), token);
     expect(contracts).toEqual([
-      { address: pool, name: "Pool of <b>tokens</b>", balance: "200000", shareOfSupplyBps: 2_000, isBurn: false },
-      { address: DEAD, name: null, balance: "9000000", shareOfSupplyBps: 10_000, isBurn: true }, // more than there is
+      { address: pool, name: "Pool of <b>tokens</b>", balance: "400000", shareOfSupplyBps: 4_000, isBurn: false },
+      { address: DEAD, name: null, balance: "250001", shareOfSupplyBps: 2_500, isBurn: true },
     ]);
+  });
+
+  it("shows what contracts call themselves, and tells pools and borrowed code apart", async () => {
+    const { azara } = world;
+    const own = await azara.deployToken("StagingToken");
+    const [named, exchange, wallet] = [await azara.deployToken("StagingUSD"), "0x00000000000000000000000000000000000000e1", chain.address(8)] as const;
+    // Gives the address of the token as the answer to every question, so also for both sides of a pool.
+    await chain.client.setCode({ address: exchange, bytecode: `0x73${own.slice(2)}5f5260205ff3` });
+    await chain.client.setCode({ address: wallet, bytecode: `0xef0100${pool.slice(2)}` });
+    for (const [i, holder] of [wallet, exchange, named].entries()) await azara.mint(own, holder, BigInt(3 - i));
+    expect((await inspect(fresh(), own)).contracts.map(({ address, name }) => [address, name])).toEqual([[exchange, "Liquidity pool"], [named, "Staging USD"]]);
+    await chain.client.setCode({ address: wallet, bytecode: "0x" });
   });
 
   it("gets them from its transfers when the explorer fails or knows nobody", async () => {
@@ -140,8 +148,8 @@ describe("a token that can't be used", () => {
 describe("a token that is busy", () => {
   const [TRANSFER] = encodeEventTopics({ abi: erc20Abi, eventName: "Transfer" });
   /** As many transfers as wanted in one block, back and forth between two accounts. */
-  const busy = (count: number) => {
-    const [a, b] = [pad(chain.address(5)), pad(chain.address(6))];
+  const busy = (count: number, other = chain.address(6)) => {
+    const [a, b] = [pad(chain.address(5)), pad(other)];
     return through(async (method, params, answer) => {
       if (method !== "eth_getLogs") return answer();
       const [{ fromBlock, toBlock }] = params as [{ fromBlock: Hex; toBlock: Hex }];
@@ -162,6 +170,27 @@ describe("a token that is busy", () => {
     expect(await inspect(app, token)).toMatchObject({
       eligible: true, transfers24h: 25_000,
       projections: [{ periodSeconds: 3_600, transfers: 1_042, fits: true }, { periodSeconds: 1_036_800, transfers: 300_000, fits: true }, { periodSeconds: 1_036_900, transfers: 300_029, fits: false }],
+    });
+  });
+
+  it("gets its largest holders from the explorer when its history is too long to read", async () => {
+    const holders: Holder[] = [
+      { address: chain.address(5), balance: 300_000n, isContract: false, name: null },
+      { address: pool, balance: 200_000n, isContract: true, name: null },
+      { address: ZERO_ADDRESS, balance: 100_000n, isContract: false, name: null },
+      { address: DEAD, balance: 9_000_000n, isContract: false, name: null },
+    ];
+    const app = fresh({ strangers: busy(100_001), explorer: explorer(() => Promise.resolve(holders)) });
+    expect(await inspect(app, token)).toMatchObject({
+      eligible: true, transfers24h: 100_001, contractsAmong: "largest-holders",
+      contracts: [{ address: pool, balance: "200000" }, { address: DEAD, balance: "9000000", shareOfSupplyBps: 10_000 }], // more than there is
+    });
+  });
+
+  it("shows the contracts that move it when nobody can name its largest holders", async () => {
+    const app = fresh({ strangers: busy(100_001, pool), explorer: explorer(() => Promise.reject(new Error("403"))) });
+    expect(await inspect(app, token)).toMatchObject({
+      eligible: true, transfers24h: 100_001, contractsAmong: "active-accounts", contracts: [{ address: pool, balance: "400000", shareOfSupplyBps: 4_000 }],
     });
   });
 

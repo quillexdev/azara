@@ -288,10 +288,15 @@ export const preflightResponse = z.object({
   totalSupply: amount.nullable(),
   transfers24h: count.nullable(),
   projections: z.array(z.object({ periodSeconds: seconds, transfers: count, fits: z.boolean() })),
-  /** Contracts among the largest holders. The issuer decides which ones to exclude. */
+  /** Contracts that hold the token. The issuer decides which ones to exclude. */
   contracts: z.array(
     z.object({ address, name: z.string().nullable(), balance: amount, shareOfSupplyBps: count, isBurn: z.boolean() }),
   ),
+  /**
+   * Where `contracts` were looked for. `active-accounts` when nobody could name the largest
+   * holders. Then a contract that hasn't moved the token in the last 24 hours is missing.
+   */
+  contractsAmong: z.enum(["largest-holders", "active-accounts"]),
   ...asOf,
 });
 

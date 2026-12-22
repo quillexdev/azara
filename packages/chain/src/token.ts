@@ -1,6 +1,7 @@
 import type { Address } from "@azara/protocol";
-import { erc20Abi, hexToString } from "viem";
+import { decodeFunctionResult, encodeFunctionData, erc20Abi, hexToBigInt, hexToString } from "viem";
 import type { Hex, PublicClient } from "viem";
+import { ask } from "./strangers.ts";
 
 export type TokenInfo = { address: Address; symbol: string; name: string; decimals: number };
 
@@ -13,26 +14,34 @@ export function cleanText(text: string, maxLength: number): string {
     .join("");
 }
 
-/** Reads `symbol` or `name`. Some old tokens return 32 bytes instead of a string. */
-async function readText(client: PublicClient, address: Address, field: "symbol" | "name"): Promise<string> {
-  const asString = await client.readContract({ abi: erc20Abi, address, functionName: field }).catch(() => null);
-  if (asString !== null) return cleanText(asString, MAX_TEXT);
-  const abi = [{ type: "function", name: field, stateMutability: "view", inputs: [], outputs: [{ type: "bytes32" }] }] as const;
-  const asBytes: Hex | null = await client.readContract({ abi, address, functionName: field }).catch(() => null);
-  return asBytes === null ? "" : cleanText(hexToString(asBytes, { size: 32 }), MAX_TEXT);
+/** The number in an answer, or null when the contract gave none. */
+export function decodeNumber(answer: Hex | null | undefined): bigint | null {
+  return answer === null || answer === undefined || answer.length < 66 ? null : hexToBigInt(`0x${answer.slice(2, 66)}`);
 }
 
-/** What a token says about itself, or null when the address isn't an ERC-20 token. */
+/** A symbol or a name. Some old tokens return 32 bytes instead of a string. */
+function decodeText(answer: Hex | null | undefined): string {
+  if (answer === null || answer === undefined) return "";
+  try {
+    const text = answer.length === 66 ? hexToString(answer, { size: 32 }) : decodeFunctionResult({ abi: erc20Abi, functionName: "name", data: answer });
+    return cleanText(text, MAX_TEXT);
+  } catch {
+    return "";
+  }
+}
+
+/** What a token says about itself, or null when the address isn't an ERC-20 token. Fails only when the RPC does. */
 export async function readToken(client: PublicClient, address: Address): Promise<TokenInfo | null> {
   if ((await client.getCode({ address })) === undefined) return null;
-  const read = { abi: erc20Abi, address } as const;
-  const [supply, balance, decimals, symbol, name] = await Promise.all([
-    client.readContract({ ...read, functionName: "totalSupply" }).catch(() => null),
-    client.readContract({ ...read, functionName: "balanceOf", args: [address] }).catch(() => null),
-    client.readContract({ ...read, functionName: "decimals" }).catch(() => null),
-    readText(client, address, "symbol"),
-    readText(client, address, "name"),
+  const question = (data: Hex) => ({ to: address, data });
+  const [supply, balance, decimals, symbol, name] = await ask(client, [
+    question(encodeFunctionData({ abi: erc20Abi, functionName: "totalSupply" })),
+    question(encodeFunctionData({ abi: erc20Abi, functionName: "balanceOf", args: [address] })),
+    question(encodeFunctionData({ abi: erc20Abi, functionName: "decimals" })),
+    question(encodeFunctionData({ abi: erc20Abi, functionName: "symbol" })),
+    question(encodeFunctionData({ abi: erc20Abi, functionName: "name" })),
   ]);
-  if (supply === null || balance === null || decimals === null) return null;
-  return { address, symbol: symbol === "" ? "?" : symbol, name: name === "" ? address : name, decimals };
+  const places = decodeNumber(decimals);
+  if (decodeNumber(supply) === null || decodeNumber(balance) === null || places === null || places > 255n) return null;
+  return { address, symbol: decodeText(symbol) || "?", name: decodeText(name) || address, decimals: Number(places) };
 }

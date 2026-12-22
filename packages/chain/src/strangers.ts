@@ -2,6 +2,7 @@
 import type { Address, Hex } from "@azara/protocol";
 import { multicall3Abi } from "viem";
 import type { PublicClient } from "viem";
+import { isFaultOfContract } from "./rpc-errors.ts";
 
 /** It has this address on every chain. */
 const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11";
@@ -13,14 +14,16 @@ export type Question = { to: Address; data: Hex };
  * This fails only when the RPC does, so an outage never looks like a contract that says no.
  */
 export async function ask(client: PublicClient, questions: readonly Question[]): Promise<(Hex | null)[]> {
+  if (questions.length === 0) return [];
   try {
     return await askTogether(client, questions);
   } catch (error) {
-    if (questions.length === 1) throw error;
-    // A contract can use up all gas of a request. Then the others get no answer, unless each is asked alone.
-    const answers: (Hex | null)[] = [];
-    for (const question of questions) answers.push(...(await askTogether(client, [question])));
-    return answers;
+    if (!isFaultOfContract(error)) throw error;
+    if (questions.length === 1) return [null];
+    // One contract can use up the gas of all. In halves, the others get their answers.
+    const middle = Math.ceil(questions.length / 2);
+    const first = await ask(client, questions.slice(0, middle));
+    return [...first, ...(await ask(client, questions.slice(middle)))];
   }
 }
 

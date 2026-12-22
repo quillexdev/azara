@@ -33,24 +33,23 @@ export function pickAccounts(balances: Balances, seed: Hex): Address[] {
   return picked;
 }
 
-/** `expected` are the balances after every transfer up to and including `blockNumber`. */
-export async function reconcile(
-  client: PublicClient,
-  token: Address,
-  expected: Balances,
-  seed: Hex,
-  blockNumber: bigint,
-): Promise<ReconcileReport> {
-  const accounts = pickAccounts(expected, seed);
+type Reported = { supply: bigint; balances: readonly bigint[] };
+
+async function readBalances(client: PublicClient, token: Address, accounts: readonly Address[], blockNumber: bigint): Promise<Reported> {
   const read = { abi: erc20Abi, address: token, blockNumber } as const;
   const [supply, balances] = await Promise.all([
     client.readContract({ ...read, functionName: "totalSupply" }),
     client.multicall({
       allowFailure: false,
+      batchSize: 0, // in one request, because the state of the block may be gone soon
       blockNumber,
       contracts: accounts.map((account) => ({ ...read, functionName: "balanceOf", args: [account] }) as const),
     }),
   ]);
+  return { supply, balances };
+}
+
+function compare(expected: Balances, accounts: readonly Address[], { supply, balances }: Reported): ReconcileReport {
   const differences: string[] = [];
   const sum = [...expected.values()].reduce((total, balance) => total + balance, 0n);
   if (sum !== supply) differences.push(`all balances add up to ${sum}, the total supply is ${supply}`);
@@ -62,29 +61,35 @@ export async function reconcile(
   return { ok: differences.length === 0, checked: accounts.length, differences };
 }
 
+/** `expected` are the balances after every transfer up to and including `blockNumber`. */
+export async function reconcile(
+  client: PublicClient,
+  token: Address,
+  expected: Balances,
+  seed: Hex,
+  blockNumber: bigint,
+): Promise<ReconcileReport> {
+  const accounts = pickAccounts(expected, seed);
+  return compare(expected, accounts, await readBalances(client, token, accounts, blockNumber));
+}
+
 /**
- * Checks the balances at the end of a ledger's window. Public RPCs forget old state
- * within the hour. Then the transfers since are replayed and the latest block is
- * compared instead, which proves the same thing.
+ * Checks the balances at the end of a ledger's window. A public RPC keeps the state of a
+ * block for as little as 13 seconds, so the newest block is compared instead. Its balances
+ * are read first. After that, reading the transfers up to it may take as long as it needs.
  */
 export async function reconcileLedger(client: PublicClient, input: HoldersLedgerInput, seed: Hex): Promise<ReconcileReport> {
   const balances: Balances = new Map(input.opening.map(({ account, balance }) => [account, balance]));
   for (const transfer of input.transfers) applyTransfer(balances, transfer);
-  try {
-    return await reconcile(client, input.token, balances, seed, input.endBlock - 1n);
-  } catch {
-    const latest = await blockTime(client, "latest");
-    await readLogs(
-      client,
-      { address: input.token, topics: transferTopics(), fromBlock: input.endBlock, toBlock: latest.number },
-      (logs) => {
-        for (const log of logs) {
-          const transfer = parseTransfer(log);
-          if (transfer !== null) applyTransfer(balances, transfer);
-        }
-        return Promise.resolve();
-      },
-    );
-    return await reconcile(client, input.token, balances, seed, latest.number);
-  }
+  const accounts = pickAccounts(balances, seed);
+  const { number } = await blockTime(client, "latest");
+  const reported = await readBalances(client, input.token, accounts, number);
+  await readLogs(client, { address: input.token, topics: transferTopics(), fromBlock: input.endBlock, toBlock: number }, (logs) => {
+    for (const log of logs) {
+      const transfer = parseTransfer(log);
+      if (transfer !== null) applyTransfer(balances, transfer);
+    }
+    return Promise.resolve();
+  });
+  return compare(balances, accounts, reported);
 }

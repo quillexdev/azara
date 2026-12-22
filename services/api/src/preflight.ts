@@ -10,23 +10,25 @@ import type { Holder } from "@azara/chain/explorer";
 import { parseTransfer, readLogs, transferTopics } from "@azara/chain/logs";
 import { reconcile } from "@azara/chain/reconcile";
 import { MAX_TRANSFERS } from "@azara/chain/snapshot";
-import { cleanText, readToken } from "@azara/chain/token";
+import { ask } from "@azara/chain/strangers";
+import { cleanText, decodeNumber, readToken } from "@azara/chain/token";
 import { tokens } from "@azara/db/schema";
 import { AzaraError, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Hex, Transfer } from "@azara/protocol";
 import type { Asset, PreflightReason, PreflightResponse } from "@azara/protocol/api";
 import { eq } from "drizzle-orm";
-import { decodeFunctionResult, encodeFunctionData, erc20Abi } from "viem";
+import { decodeFunctionResult, encodeFunctionData, erc20Abi, parseAbi } from "viem";
 import type { ApiContext } from "./context.ts";
 import { createCache, createQueue, fromChain } from "./flow.ts";
-import { ask } from "./strangers.ts";
 
 const DAY = 86_400n;
 /** docs/02 section 7: a token may use 60% of what one epoch can hold, so that it can grow. */
 const MOST_PER_PERIOD = (MAX_TRANSFERS * 6) / 10;
-/** Without an explorer the holders come from the whole history. Longer ones would take minutes. */
+/** A longer history would take minutes to read. */
 const LONGEST_HISTORY = 100_000;
 const LARGEST_HOLDERS = 20;
+/** Of a token with a longer history, the balances of this many accounts are looked at. */
+const MOST_ACTIVE = 300;
 
 /** Burned tokens lie at these addresses. Nobody has a key for them. */
 const BURN_ADDRESSES: readonly Address[] = [
@@ -43,8 +45,15 @@ const AT_ONCE = 2;
 const LONGEST_LINE = 20;
 const CACHED_TOKENS = 1_000;
 
+const QUESTIONS = ["token0", "token1", "name"] as const;
+const selfDescriptionAbi = parseAbi([
+  "function token0() view returns (address)", "function token1() view returns (address)", "function name() view returns (string)",
+]);
+
 type Projection = PreflightResponse["projections"][number];
 type LargeContract = PreflightResponse["contracts"][number];
+type Contracts = Pick<PreflightResponse, "contracts" | "contractsAmong">;
+const NO_CONTRACTS: Contracts = { contracts: [], contractsAmong: "largest-holders" };
 
 export type Measured = {
   /** Null when the address isn't an ERC-20 token. */
@@ -54,6 +63,8 @@ export type Measured = {
   totalSupply: bigint | null;
   transfers24h: number | null;
   projections: Projection[];
+  /** The accounts with the most transfers in the last 24 hours. */
+  mostActive: Address[];
   /** The newest block that was looked at. */
   at: BlockTime;
 };
@@ -61,8 +72,8 @@ export type Measured = {
 export type Preflight = {
   /** What decides whether a policy may name the token. */
   measure(token: Address): Promise<Measured>;
-  /** Also finds the contracts among the largest holders. */
-  inspect(token: Address): Promise<Measured & { contracts: LargeContract[] }>;
+  /** Also finds contracts that hold the token, and compares its balances with its transfers. */
+  inspect(token: Address): Promise<Measured & Contracts>;
 };
 
 export function createPreflight({ config, db, strangers: client, explorer, log }: ApiContext): Preflight {
@@ -72,7 +83,7 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
     size: CACHED_TOKENS,
     keepMs: ({ reasons }) => (reasons.length === 0 ? 10 * MINUTE_MS : MINUTE_MS / 2),
   });
-  const held = createCache<LargeContract[] | null>({ size: CACHED_TOKENS, keepMs: () => 10 * MINUTE_MS });
+  const held = createCache<Contracts | null>({ size: CACHED_TOKENS, keepMs: () => 10 * MINUTE_MS });
 
   async function measure(token: Address): Promise<Measured> {
     const [known] = await db.select({ status: tokens.status }).from(tokens).where(eq(tokens.address, token));
@@ -86,50 +97,42 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
   return {
     measure,
     async inspect(token) {
+      const deadline = performance.now() + ANSWER_WITHIN_MS;
       const result = await measure(token);
-      const { totalSupply, reasons } = result;
-      if (totalSupply === null || reasons.length > 0) return { ...result, contracts: [] };
-      const contracts = await fromChain(held(token, () => inTurn(() => findContracts(token, totalSupply))), ANSWER_WITHIN_MS);
-      return contracts === null ? { ...refuse(result, "BALANCES_DONT_RECONCILE"), contracts: [] } : { ...result, contracts };
+      if (result.reasons.length > 0) return { ...result, ...NO_CONTRACTS };
+      const work = held(token, () => inTurn(() => findContracts(token, result)));
+      const found = await fromChain(work, Math.max(deadline - performance.now(), 1));
+      return found === null ? { ...refuse(result, "BALANCES_DONT_RECONCILE"), ...NO_CONTRACTS } : { ...result, ...found };
     },
   };
 
   /** Asks the token about itself and counts what it did in the last 24 hours. */
   async function look(token: Address): Promise<Measured> {
     const at = await blockTime(client, "latest");
-    const totalSupply = await readSupply(token);
-    const nothing = { token: null, reasons: [], totalSupply: null, transfers24h: null, projections: [], at };
-    if (totalSupply === null) return refuse(nothing, "NOT_ERC20");
     const info = await readToken(client, token);
-    if (info === null) throw new Error(`${token} answered as a token before, but not now`);
+    const nothing = { token: info, reasons: [], totalSupply: null, transfers24h: null, projections: [], mostActive: [], at };
+    if (info === null) return refuse(nothing, "NOT_ERC20");
 
-    const described = { ...nothing, token: info, totalSupply };
+    const totalSupply = await client.readContract({ abi: erc20Abi, address: token, functionName: "totalSupply" });
+    const described = { ...nothing, totalSupply };
     const fromBlock = await dayStart("day", () => firstBlockAtOrAfter(client, at.timestamp - DAY));
-    const transfers24h = await visitTransfers(token, fromBlock, at.number, MOST_PER_PERIOD);
+    const activity = new Map<Address, number>();
+    const transfers24h = await visitTransfers(token, fromBlock, at.number, MOST_PER_PERIOD, ({ from, to }) => {
+      for (const account of [from, to]) activity.set(account, (activity.get(account) ?? 0) + 1);
+    });
     if (transfers24h === null) return refuse(described, "CAPACITY");
+    const mostActive = [...activity].sort(([, a], [, b]) => b - a).slice(0, MOST_ACTIVE).map(([account]) => account);
     const projections = config.allowedPeriods.map((period) => {
       const transfers = Number((BigInt(transfers24h) * period + DAY - 1n) / DAY);
       return { periodSeconds: Number(period), transfers, fits: transfers <= MOST_PER_PERIOD };
     });
-    const result = { ...described, transfers24h, projections };
+    const result = { ...described, transfers24h, projections, mostActive };
     return projections.some(({ fits }) => fits) ? result : refuse(result, "CAPACITY");
-  }
-
-  /** The total supply, or null when the address lacks something that every ERC-20 token has. */
-  async function readSupply(token: Address): Promise<bigint | null> {
-    const [supply, balance, decimals] = await ask(client, [
-      { to: token, data: encodeFunctionData({ abi: erc20Abi, functionName: "totalSupply" }) },
-      { to: token, data: encodeFunctionData({ abi: erc20Abi, functionName: "balanceOf", args: [token] }) },
-      { to: token, data: encodeFunctionData({ abi: erc20Abi, functionName: "decimals" }) },
-    ]);
-    const places = decode("decimals", decimals);
-    const isToken = decode("balanceOf", balance) !== null && places !== null && places <= 255n;
-    return isToken ? decode("totalSupply", supply) : null;
   }
 
   /** Goes through the transfers in these blocks and counts them. Stops with null once there are more than `most`. */
   async function visitTransfers(
-    token: Address, fromBlock: bigint, toBlock: bigint, most: number, visit?: (transfer: Transfer) => void,
+    token: Address, fromBlock: bigint, toBlock: bigint, most: number, visit: (transfer: Transfer) => void,
   ): Promise<number | null> {
     let count = 0;
     const tooMany = new Error(`${token} has more than ${most} transfers`);
@@ -140,7 +143,7 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
           const transfer = parseTransfer(event);
           if (transfer === null) continue;
           count += 1;
-          visit?.(transfer);
+          visit(transfer);
         }
         return count > most ? Promise.reject(tooMany) : Promise.resolve();
       });
@@ -151,10 +154,24 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
     return count;
   }
 
-  /** The contracts among the largest holders, or null when the token's transfers don't add up to its balances. */
-  async function findContracts(token: Address, supply: bigint): Promise<LargeContract[] | null> {
-    const holders = await askExplorer(token) ?? await replayHistory(token);
-    return holders?.filter(isWorthShowing).map((holder) => describe(holder, supply)) ?? null;
+  /**
+   * The contracts among the holders, or null when the token's transfers don't add up to its
+   * balances. Reading the whole history shows both, so the explorer is only asked for names,
+   * and for the holders of a token whose history is too long. The one of mainnet turns servers
+   * away. Then the accounts that move the token have to do, and an active pool is one of them.
+   */
+  async function findContracts(token: Address, { totalSupply, transfers24h, mostActive }: Measured): Promise<Contracts | null> {
+    const isShort = (transfers24h ?? 0) <= LONGEST_HISTORY;
+    const history = isShort ? await replayHistory(token) : "too long";
+    if (history === "contradictory") return null;
+    const named = await askExplorer(token);
+    const holders = history === "too long" && named !== null
+      ? named
+      : await lookAtLargest(token, history === "too long" ? await balancesOf(token, mostActive) : history, named ?? []);
+    return {
+      contracts: holders.filter(isWorthShowing).map((holder) => describe(holder, totalSupply ?? 0n)),
+      contractsAmong: history === "too long" && named === null ? "active-accounts" : "largest-holders",
+    };
   }
 
   async function askExplorer(token: Address): Promise<Holder[] | null> {
@@ -168,29 +185,62 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
     }
   }
 
-  /** Adds up every transfer that the token ever reported. */
-  async function replayHistory(token: Address): Promise<Holder[] | null> {
+  /** Adds up every transfer that the token ever reported, and compares the result with what it says now. */
+  async function replayHistory(token: Address): Promise<Balances | "too long" | "contradictory"> {
     const { number } = await blockTime(client, "latest");
     const balances: Balances = new Map();
     try {
       const count = await visitTransfers(token, await creationBlock(client, token, explorer), number, LONGEST_HISTORY, (transfer) => {
         applyTransfer(balances, transfer);
       });
-      // A list that may lack a pool would mislead the issuer, so there is none then.
-      if (count === null) throw new Error(`${token} has more than ${LONGEST_HISTORY} transfers and no explorer names its holders`);
+      if (count === null) return "too long";
     } catch (error) {
-      if (error instanceof AzaraError && error.code === "RECONCILIATION_FAILED") return null;
+      if (error instanceof AzaraError && error.code === "RECONCILIATION_FAILED") return "contradictory";
       throw error;
     }
     const { ok } = await reconcile(client, token, balances, `0x${randomBytes(32).toString("hex")}`, number);
-    if (!ok) return null;
-    const largest = [...balances].sort(([, a], [, b]) => (a > b ? -1 : a < b ? 1 : 0)).slice(0, LARGEST_HOLDERS);
-    return await Promise.all(
-      largest.map(async ([address, balance]) => ({
-        address, balance, name: null, isContract: (await client.getCode({ address })) !== undefined,
-      })),
-    );
+    return ok ? balances : "contradictory";
   }
+
+  /** Asks the token. An account that it gives no answer for is left out. */
+  async function balancesOf(token: Address, accounts: readonly Address[]): Promise<Balances> {
+    const data = (account: Address) => encodeFunctionData({ abi: erc20Abi, functionName: "balanceOf", args: [account] });
+    const answers = await ask(client, accounts.map((account) => ({ to: token, data: data(account) })));
+    return new Map(accounts.flatMap((account, i) => {
+      const balance = decodeNumber(answers[i]);
+      return balance === null || balance === 0n ? [] : [[account, balance] as const];
+    }));
+  }
+
+  /** Finds out which of the largest holders are contracts, and what they are called. */
+  async function lookAtLargest(token: Address, balances: Balances, named: readonly Holder[]): Promise<Holder[]> {
+    const largest = [...balances].sort(([, a], [, b]) => (a > b ? -1 : a < b ? 1 : 0)).slice(0, LARGEST_HOLDERS);
+    const codes = await Promise.all(largest.map(([address]) => client.getCode({ address })));
+    const contracts = new Set(largest.flatMap(([address], i) => (isContractCode(codes[i]) ? [address] : [])));
+    const names = await namesOf(token, [...contracts]);
+    return largest.map(([address, balance]) => ({
+      address, balance, isContract: contracts.has(address),
+      name: named.find((holder) => holder.address === address)?.name ?? names.get(address) ?? null,
+    }));
+  }
+
+  /** What contracts call themselves. A pool of two tokens names both of them, and often has no name. */
+  async function namesOf(token: Address, contracts: readonly Address[]): Promise<Map<Address, string>> {
+    const answers = await ask(client, contracts.flatMap((to) =>
+      QUESTIONS.map((functionName) => ({ to, data: encodeFunctionData({ abi: selfDescriptionAbi, functionName }) }))));
+    const names = new Map<Address, string>();
+    contracts.forEach((contract, i) => {
+      const [token0 = "", token1 = "", name = ""] = QUESTIONS.map((functionName, j) => read(functionName, answers[i * QUESTIONS.length + j]));
+      const isPool = token0 !== "" && token1 !== "" && [token0, token1].some((side) => side.toLowerCase() === token);
+      names.set(contract, isPool ? "Liquidity pool" : name);
+    });
+    return names;
+  }
+}
+
+/** A person's wallet can borrow the code of a contract, see EIP-7702. It still belongs to that person. */
+function isContractCode(code: Hex | undefined): boolean {
+  return code !== undefined && !code.startsWith("0xef0100");
 }
 
 function isWorthShowing({ address, isContract }: Holder): boolean {
@@ -201,7 +251,7 @@ function describe({ address, balance, name }: Holder, supply: bigint): LargeCont
   const share = supply === 0n ? 0n : (balance * 10_000n) / supply;
   return {
     address,
-    name: name === null ? null : cleanText(name, 40),
+    name: cleanText(name ?? "", 40) || null,
     balance: String(balance),
     shareOfSupplyBps: share > 10_000n ? 10_000 : Number(share), // a token can say what it likes
     isBurn: BURN_ADDRESSES.includes(address),
@@ -212,12 +262,12 @@ function refuse(measured: Measured, reason: PreflightReason): Measured {
   return { ...measured, reasons: [...new Set([...measured.reasons, reason])] };
 }
 
-/** What the token answered, or null when it is something else than the function returns. */
-function decode(functionName: "totalSupply" | "balanceOf" | "decimals", data: Hex | null | undefined): bigint | null {
-  if (data === null || data === undefined) return null;
+/** What a contract said about itself. Empty when it has no such function. */
+function read(functionName: (typeof QUESTIONS)[number], data: Hex | null | undefined): string {
+  if (data === null || data === undefined) return "";
   try {
-    return BigInt(decodeFunctionResult({ abi: erc20Abi, functionName, data }));
+    return decodeFunctionResult({ abi: selfDescriptionAbi, functionName, data });
   } catch {
-    return null;
+    return "";
   }
 }

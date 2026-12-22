@@ -1,6 +1,7 @@
 import type { Hex } from "@azara/protocol";
+import { RpcRequestError } from "viem";
 import type { PublicClient } from "viem";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { addressToTopic, parseTransfer, readLogs, transferTopics } from "./logs.ts";
 import type { Log } from "./logs.ts";
 
@@ -9,6 +10,8 @@ type Filter = { fromBlock: Hex; toBlock: Hex };
 const [TRANSFER] = transferTopics() as [Hex];
 const ALICE = `0x${"a1".repeat(20)}` as const;
 const BOB = `0x${"b0".repeat(20)}` as const;
+
+const refusal = (message: string, code = -32_000) => new RpcRequestError({ body: {}, error: { code, message }, url: "https://rpc.example" });
 
 /** A chain with one log in every block that `step` divides, served by an RPC with limits. */
 function fakeClient(limits: { blocks?: bigint; logs?: number; step?: bigint; brokenFrom?: bigint }) {
@@ -24,7 +27,7 @@ function fakeClient(limits: { blocks?: bigint; logs?: number; step?: bigint; bro
       (limits.logs !== undefined && count > limits.logs) ||
       (limits.brokenFrom !== undefined && to >= limits.brokenFrom);
     queries.push({ from, to, refused });
-    if (refused) return Promise.reject(new Error("range too large"));
+    if (refused) return Promise.reject(refusal("range too large"));
     const logs = Array.from({ length: count }, (_, i) => ({
       address: ALICE, blockNumber: `0x${(first + BigInt(i) * step).toString(16)}`, blockHash: "0x00", logIndex: "0x0",
       transactionHash: "0x00", topics: [], data: "0x",
@@ -90,7 +93,7 @@ describe("readLogs", () => {
       const count = address === busy.address && last >= first ? Number(last - first) + 1 : 0;
       const refused = to - from + 1n > 10_000_000n || count > 10_000;
       queries.push({ address, blocks: to - from + 1n, refused });
-      if (refused) return Promise.reject(new Error("limit exceeded"));
+      if (refused) return Promise.reject(refusal("limit exceeded"));
       return Promise.resolve(Array.from({ length: count }, (_, i) => ({
         address, blockNumber: `0x${(first + BigInt(i)).toString(16)}`, blockHash: "0x00", logIndex: "0x0", transactionHash: "0x00", topics: [], data: "0x",
       })));
@@ -147,6 +150,37 @@ describe("readLogs", () => {
     ).rejects.toThrow("range too large");
     expect(seen.at(-1)).toBe(99n);
   }, 10_000);
+
+  it("waits for an RPC that is too busy, and does not take that for a range that is too long", async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, queries } = fakeClient({ step: 1_000n });
+      const answer = client.request as unknown as (request: unknown) => Promise<unknown>;
+      let refusals = 4;
+      const request = (query: unknown) => (refusals-- > 0 ? Promise.reject(refusal("Too Many Requests", 429)) : answer(query));
+      const reading = collect({ request } as unknown as PublicClient, 0n, 30_000n);
+      await vi.runAllTimersAsync();
+      expect((await reading).blocks).toHaveLength(31);
+      expect(queries.map(({ from, to }) => to - from + 1n)).toEqual([10_000n, 20_000n, 1n]);
+
+      const busy = { request: () => Promise.reject(refusal("Too Many Requests", 429)) } as unknown as PublicClient;
+      const failing = expect(collect(busy, 0n, 10n)).rejects.toThrow("Too Many Requests");
+      await vi.runAllTimersAsync();
+      await failing;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops at once when the RPC doesn't answer anything", async () => {
+    const asked: string[] = [];
+    const request = ({ method }: { method: string }) => {
+      asked.push(method);
+      return Promise.reject(new Error("connection refused"));
+    };
+    await expect(collect({ request } as unknown as PublicClient, 0n, 10_000n)).rejects.toThrow("connection refused");
+    expect(asked).toEqual(["eth_getLogs", "eth_blockNumber"]);
+  });
 
   it("asks nothing for an empty range", async () => {
     const { client, queries } = fakeClient({});

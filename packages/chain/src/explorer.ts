@@ -5,8 +5,10 @@ import type { PublicClient } from "viem";
 import { z } from "zod";
 
 const TIMEOUT_MS = 20_000;
+/** For so long it is worth waiting for an explorer that is down. */
+const HOPE_MS = 3_600_000;
 
-const creation = z.object({ result: z.array(z.object({ txHash: z.string() })).nullable() });
+const creation = z.object({ result: z.array(z.object({ blockNumber: z.coerce.bigint() })).nullable() });
 const holders = z.object({
   items: z.array(
     z.object({
@@ -32,6 +34,7 @@ export type SourceSubmission = {
 
 export class Explorer {
   readonly #api: string;
+  #downSince: number | null = null;
 
   /** `apiUrl` ends in `/api`, with or without a slash after it. */
   constructor(apiUrl: string) {
@@ -39,14 +42,25 @@ export class Explorer {
   }
 
   async #get(path: string): Promise<unknown> {
-    const response = await fetch(`${this.#api}${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const response = await fetch(`${this.#api}${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS) }).catch((error: unknown) => {
+      this.#downSince ??= Date.now();
+      throw error;
+    });
+    const isDown = response.status >= 500 || response.status === 429;
+    this.#downSince = isDown ? (this.#downSince ?? Date.now()) : null;
     if (!response.ok) throw new Error(`the explorer answered with status ${response.status}`);
     return await response.json();
   }
 
-  async creationTx(address: Address): Promise<Hex | null> {
+  /** Whether it is down, but only for a short time so far. One that turns servers away is not down. */
+  get maySoonBeBack(): boolean {
+    return this.#downSince !== null && Date.now() - this.#downSince < HOPE_MS;
+  }
+
+  /** The block that created a contract, or null when the explorer doesn't know it yet. */
+  async creationBlock(address: Address): Promise<bigint | null> {
     const body = await this.#get(`?module=contract&action=getcontractcreation&contractaddresses=${address}`);
-    return (creation.parse(body).result?.[0]?.txHash as Hex | undefined) ?? null;
+    return creation.parse(body).result?.[0]?.blockNumber ?? null;
   }
 
   /** The largest holders, in descending order. */
@@ -100,14 +114,18 @@ async function searchCreationBlock(client: PublicClient, address: Address): Prom
 
 /**
  * A block no later than the one that created `address`. Asks the explorer, then searches the
- * old state, and settles for the first block of the chain when neither can answer.
+ * old state, and settles for the first block of the chain when neither can answer. An RPC with
+ * short ranges needs hours to read from there. With `patient`, this fails while the explorer
+ * may soon be back. Whatever it says, wrong balances show when they are compared.
  */
-export async function creationBlock(client: PublicClient, address: Address, explorer: Explorer | null): Promise<bigint> {
+export async function creationBlock(
+  client: PublicClient, address: Address, explorer: Explorer | null, { patient = false } = {},
+): Promise<bigint> {
   try {
-    const hash = await explorer?.creationTx(address);
-    if (hash !== undefined && hash !== null) return (await client.getTransactionReceipt({ hash })).blockNumber;
-  } catch {
-    // The search below needs no explorer.
+    const block = await explorer?.creationBlock(address);
+    if (block !== undefined && block !== null) return block;
+  } catch (error) {
+    if (patient && explorer?.maySoonBeBack === true) throw error;
   }
   return await searchCreationBlock(client, address).catch(() => 0n);
 }

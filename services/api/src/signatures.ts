@@ -1,12 +1,12 @@
 // Checks what the owner of a distributor signed. Nobody logs in to Azara, so every message
 // carries its own proof.
+import { ask } from "@azara/chain/strangers";
 import type { Address, Hex } from "@azara/protocol";
 import { AzaraError } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
 import { encodeFunctionData, parseAbi, recoverAddress } from "viem";
 import type { ApiContext } from "./context.ts";
 import { fromChain } from "./flow.ts";
-import { ask } from "./strangers.ts";
 
 const LONGEST_SECONDS = 600;
 /** The clock of the signer may be a little ahead of this one. */

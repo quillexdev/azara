@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Address, Hex, Transfer } from "@azara/protocol";
 import { encodeEventTopics, erc20Abi, numberToHex } from "viem";
 import type { PublicClient } from "viem";
+import { isRefusal, isTooBusy } from "./rpc-errors.ts";
 
 export type Log = {
   address: Address;
@@ -33,6 +34,9 @@ const SUSPICIOUS_LENGTH = 10_000;
 /** Ranges are chosen to hold about this many logs, which leaves room for a busier stretch. */
 const LOGS_PER_QUERY = 5_000n;
 const FAILURES_AT_ONE_BLOCK = 4;
+/** How often in a row an RPC may be too busy. The transport has waited a few seconds each time. */
+const TIMES_TOO_BUSY = 5;
+const BUSY_PAUSE_MS = 3_000;
 const FIRST_PATIENCE = 4;
 const LONGEST_PATIENCE = 100;
 const REMEMBERED_PACES = 1_000;
@@ -136,8 +140,10 @@ export async function readLogs(
   sink: (logs: Log[], upTo: bigint) => Promise<void>,
 ): Promise<void> {
   const pace = paceOf(client, query.address);
+  const rest = (ms: number) => sleep(ms, undefined, query.signal === undefined ? {} : { signal: query.signal });
   let from = query.fromBlock;
   let failures = 0;
+  let timesTooBusy = 0;
   while (from <= query.toBlock) {
     query.signal?.throwIfAborted();
     const span = pace.span;
@@ -148,14 +154,22 @@ export async function readLogs(
       logs = await getLogs(client, query, from, last);
       if (logs.length >= SUSPICIOUS_LENGTH && asked > 1n) throw new Error(`${logs.length} logs may not be all of them`);
     } catch (error) {
-      // A refusal can look like any other failure, so every failure makes the range smaller.
+      if (isTooBusy(error)) {
+        timesTooBusy += 1;
+        if (timesTooBusy > TIMES_TOO_BUSY) throw error;
+        await rest(BUSY_PAUSE_MS * timesTooBusy);
+        continue;
+      }
+      // Other failures can mean that the range is too long, unless the RPC doesn't answer at all.
+      if (!isRefusal(error)) await client.request({ method: "eth_blockNumber" });
       failures = asked === 1n ? failures + 1 : 0;
       if (failures >= FAILURES_AT_ONE_BLOCK) throw error;
-      if (failures > 0) await sleep(250 * 2 ** failures, undefined, query.signal === undefined ? {} : { signal: query.signal });
+      if (failures > 0) await rest(250 * 2 ** failures);
       slowDown(pace, asked);
       continue;
     }
     failures = 0;
+    timesTooBusy = 0;
     await sink(logs, last);
     if (asked === span) speedUp(pace, logs.length); // a shorter query says nothing about the limit
     from = last + 1n;

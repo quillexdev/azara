@@ -15,10 +15,11 @@ const route = createRoute({
 
 export function addTokens(app: App, preflight: Preflight): void {
   app.openapi(route, async (c) => {
-    const { at, totalSupply, ...found } = await preflight.inspect(c.req.valid("param").address);
+    const { token, reasons, totalSupply, transfers24h, projections, contracts, contractsAmong, at } =
+      await preflight.inspect(c.req.valid("param").address);
     const body: PreflightResponse = {
-      ...found,
-      eligible: found.reasons.length === 0,
+      token, reasons, transfers24h, projections, contracts, contractsAmong,
+      eligible: reasons.length === 0,
       totalSupply: totalSupply === null ? null : String(totalSupply),
       asOfBlock: String(at.number),
       asOfTime: Number(at.timestamp),

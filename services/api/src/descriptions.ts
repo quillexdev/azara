@@ -156,10 +156,11 @@ export const SCHEMA_TEXTS: Record<string, string> = {
   "Preflight.reasons": "Why the token can't be used.",
   "Preflight.transfers24h": "How many transfers the last 24 hours had, or null when they are too many to count.",
   "Preflight.projections": "How many transfers to expect in one period, and whether that is few enough.",
-  "Preflight.contracts": "Contracts among the largest holders, such as liquidity pools. The owner decides which of them to exclude.",
+  "Preflight.contracts": "Contracts that hold the token, such as liquidity pools. The owner decides which of them to exclude.",
+  "Preflight.contractsAmong": "`largest-holders`, or `active-accounts` when the token has too many transfers to find its largest holders. Then only accounts that moved it in the last 24 hours were looked at.",
   "Preflight.projections.transfers": "At the pace of the last 24 hours.",
   "Preflight.projections.fits": "Whether an epoch can hold them, with room to grow.",
-  "Preflight.contracts.name": "What the block explorer calls the contract, or null.",
+  "Preflight.contracts.name": "What the block explorer or the contract itself calls it, or null.",
   "Preflight.contracts.shareOfSupplyBps": "The share of the total supply, in hundredths of a percent.",
   "Preflight.contracts.isBurn": "Whether this is an address that nobody has the key for.",
 

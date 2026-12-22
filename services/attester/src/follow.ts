@@ -45,7 +45,7 @@ export async function syncDistributors(
   const [cursor] = await db.select().from(chainCursors).where(eq(chainCursors.stream, stream));
   let next = cursor?.nextBlock;
   if (next === undefined) {
-    next = await creationBlock(client, factory, explorer);
+    next = await creationBlock(client, factory, explorer, { patient: true });
     await db.insert(chainCursors).values({ stream, startBlock: next, nextBlock: next });
   }
   const latest = await client.getBlockNumber();
@@ -108,7 +108,7 @@ export async function syncTokens(
     try {
       await syncTransfers(client, store, token, {
         toBlock: safe.number,
-        creationBlock: () => creationBlock(client, token, explorer),
+        creationBlock: () => creationBlock(client, token, explorer, { patient: true }),
         neededFrom: async () => (since >= safe.timestamp ? safe.number : await firstBlockAtOrAfter(client, since)),
         signal: AbortSignal.any([signal, turn]),
       });

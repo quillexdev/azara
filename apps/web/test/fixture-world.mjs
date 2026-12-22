@@ -286,5 +286,7 @@ export function preflight(token, { roses }) {
     contracts: found === null ? [] : [
       holder(address("rose pool"), "UniswapV3Pool", 1_840), holder(address("rose treasury"), null, 900), holder(BURN, null, 312, true),
     ],
+    // One of the two usable tokens has a history that is too long to find its largest holders.
+    contractsAmong: found === FERN ? "active-accounts" : "largest-holders",
   };
 }
