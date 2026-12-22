@@ -13,10 +13,10 @@ import { fixedRules, gained, holderRules, HOUR, mintAbi, MIN_POOL, NOBODY, POOL,
 import type { Notes } from "../runner.ts";
 import { readNow } from "../wallets.ts";
 import { CONFIRMED_WITHIN_MS, connect, dateText, ETH, exactText, expect, inUnits, lengthText, mustExplain, readAmounts, readRows, rowsOf, sectionOf, sendBy, untilShown } from "./pages.ts";
-import { labOf, newAddress } from "./shared.ts";
+import { labOf, newAddress, walletOf } from "./shared.ts";
 import type { Lab, Web } from "./shared.ts";
 import { untilAlive } from "./visits.ts";
-import { BrowserWallet } from "./wallet.ts";
+import type { BrowserWallet } from "./wallet.ts";
 
 const STEPS = ["Payout asset", "Recipients", "Schedule", "Fixed share", "Review"];
 export const QUESTIONS = { asset: "Which asset will recipients get?", recipients: "Who gets paid?", splitter: "Route revenue through a splitter?" };
@@ -38,16 +38,16 @@ export const stepHeading = (page: Page, step: number): Locator =>
   page.getByRole("heading", { level: 2, name: `${STEPS[step] ?? ""}, step ${step + 1} of ${STEPS.length}`, exact: true });
 
 /** The description belongs to the name of an answer, and one of them is part of another: `ETH` and `WETH`. */
-const answerTo = (page: Page, question: string, answer: string) =>
+export const answerTo = (page: Page, question: string, answer: string) =>
   page.getByRole("group", { name: question }).getByRole("radio", { name: new RegExp(`^${answer} `) });
-const fieldOf = (page: Page, label: string) => page.getByRole("main").getByLabel(label, { exact: true });
+export const fieldOf = (page: Page, label: string) => page.getByRole("main").getByLabel(label, { exact: true });
 
 /** The field for the start knows no seconds. */
 const minutesFromNow = async ({ client }: Lab, minutes: bigint): Promise<bigint> => ((await client.getBlock()).timestamp / MINUTE + minutes) * MINUTE;
 
 const fieldText = (at: bigint) => new Date(1_000 * Number(at)).toISOString().slice(0, 16);
 
-async function goOn(page: Page, step: number): Promise<void> {
+export async function goOn(page: Page, step: number): Promise<void> {
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(stepHeading(page, step)).toBeFocused();
 }
@@ -66,11 +66,15 @@ async function fillSchedule(page: Page, { period }: Lab, { startAt, reviewPeriod
 
 type Created = { address: Address; splitter: Address | null };
 
-/** Presses the last button and reads from the chain what has become of it. */
-export async function finishCreation(page: Page, lab: Lab, wallet: BrowserWallet, { evidence, transaction }: Notes, press: () => Promise<void>): Promise<Created> {
-  // The rules go to the API first.
+/** Presses the last button. The rules go to the API first. */
+export async function create(page: Page, lab: Lab, wallet: BrowserWallet, notes: Notes): Promise<Created> {
   await lab.api.bookWrite();
-  await press();
+  await page.getByRole("button", { name: "Create distributor" }).click();
+  return await untilCreated(page, lab, wallet, notes);
+}
+
+/** Reads from the chain what has become of it. */
+export async function untilCreated(page: Page, lab: Lab, wallet: BrowserWallet, { evidence, transaction }: Notes): Promise<Created> {
   await expect(page.getByRole("heading", { level: 1, name: "Your distributor is ready" })).toBeVisible({ timeout: CONFIRMED_WITHIN_MS });
   const { logs, transactionHash } = await wallet.receipt();
   transaction(transactionHash);
@@ -107,8 +111,7 @@ async function sendFirstFunds(page: Page, lab: Lab, wallet: BrowserWallet, targe
 /** W4 */
 export async function createWithList(web: Web, notes: Notes): Promise<void> {
   const lab = labOf(web);
-  const issuer = lab.nextIssuer();
-  const wallet = new BrowserWallet({ wallet: issuer, client: lab.client, chainId: lab.config.chainId });
+  const wallet = walletOf(lab, lab.nextIssuer());
   const policy = fixedRules(lab, [60n, 30n, 10n].map((share) => ({ account: newAddress(), share })));
   // Spreadsheets write lists in their own ways.
   const file = `\uFEFFAddress;Share\r\n${policy.shares.map(({ account, share }) => `"${getAddress(account)}";${share}\r\n`).join("")}`;
@@ -133,12 +136,12 @@ export async function createWithList(web: Web, notes: Notes): Promise<void> {
     await goOn(page, 4);
     await expect(page.getByText(/^Every .+, 3 addresses split the pool by fixed shares\.$/)).toBeVisible();
     await connect(page);
-    await expect(fieldOf(page, "Owner")).toHaveValue(issuer.address);
+    await expect(fieldOf(page, "Owner")).toHaveValue(wallet.address);
     await expect(page.getByText(MULTISIG)).toBeVisible();
     for (const promise of PROMISES) await page.getByRole("checkbox", { name: promise }).check();
-    const { address: made, splitter } = await finishCreation(page, lab, wallet, notes, () => page.getByRole("button", { name: "Create distributor" }).click());
+    const { address: made, splitter } = await create(page, lab, wallet, notes);
     mustEqual("what the contract stores", { ...(await readTerms(lab, made)), splitter }, {
-      ...schedule, owner: issuer.address, asset: ZERO_ADDRESS, policyHash: hashPolicy(policy), splitter: null,
+      ...schedule, owner: wallet.address, asset: ZERO_ADDRESS, policyHash: hashPolicy(policy), splitter: null,
     });
 
     await sendFirstFunds(page, lab, wallet, made, POOL, ETH);
@@ -169,16 +172,15 @@ export async function createWithList(web: Web, notes: Notes): Promise<void> {
 /** W5 */
 export async function createForHolders(web: Web, notes: Notes): Promise<void> {
   const lab = labOf(web);
-  const { client, config, dollar, minter } = lab;
+  const { config, dollar, minter } = lab;
   const { token, symbol, excluded } = await lab.holding();
-  const issuer = lab.nextIssuer();
-  const wallet = new BrowserWallet({ wallet: issuer, client, chainId: config.chainId });
+  const wallet = walletOf(lab, lab.nextIssuer());
   const [treasury, beneficiary] = [newAddress(), newAddress()];
   // Nobody touches the two minimums, so the page has to suggest them.
   const most = maxPoolOf(config, dollar.address);
   const policy = holderRules(lab, token, [excluded, NOBODY, treasury], { asset: dollar.address, minPool: most / 200n });
   const [revenue, shareBps] = [100_000_000n, 1_250n];
-  await minter.send({ to: dollar.address, data: encodeFunctionData({ abi: mintAbi, functionName: "mint", args: [issuer.address, revenue] }) });
+  await minter.send({ to: dollar.address, data: encodeFunctionData({ abi: mintAbi, functionName: "mint", args: [wallet.address, revenue] }) });
 
   await web.visit("W5", "/create", async (page) => {
     await connect(page);
@@ -209,9 +211,9 @@ export async function createForHolders(web: Web, notes: Notes): Promise<void> {
       `^Every .+, holders of ${symbol} share the pool in proportion to their average balance\\. 3 addresses are excluded\\. Payouts under ${least.replaceAll(".", "\\.")} are skipped\\.$`,
     ))).toBeVisible();
     for (const promise of PROMISES) await page.getByRole("checkbox", { name: promise }).check();
-    const { address, splitter } = await finishCreation(page, lab, wallet, notes, () => page.getByRole("button", { name: "Create distributor" }).click());
+    const { address, splitter } = await create(page, lab, wallet, notes);
     mustEqual("what the contract stores", await readTerms(lab, address), {
-      ...schedule, owner: issuer.address, asset: dollar.address, policyHash: hashPolicy(policy),
+      ...schedule, owner: wallet.address, asset: dollar.address, policyHash: hashPolicy(policy),
     });
     const target = present(splitter, "there is no splitter");
     mustEqual("what the splitter stores", await readSplitter(lab, target), { distributor: address, beneficiary, shareBps });
@@ -262,10 +264,10 @@ function mistype(address: Address): string {
 /** W6 */
 export async function refuseMistakes(web: Web, { evidence }: Notes): Promise<void> {
   const lab = labOf(web);
-  const { api, client, config, period } = lab;
+  const { api, config, period } = lab;
   const { limits } = await api.get("/v1/config", configResponse);
   const { token } = await lab.holding();
-  const wallet = new BrowserWallet({ wallet: lab.nextIssuer(), client, chainId: config.chainId });
+  const wallet = walletOf(lab, lab.nextIssuer());
   const most = maxPoolOf(config, ZERO_ADDRESS);
   const [first, second] = [getAddress(newAddress()), getAddress(newAddress())];
   let refused = 0;

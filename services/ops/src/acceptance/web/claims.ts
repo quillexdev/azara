@@ -13,7 +13,7 @@ import type { Notes } from "../runner.ts";
 import { Wallet } from "../wallets.ts";
 import type { Call } from "../wallets.ts";
 import { chooseWallet, CONFIRMED_WITHIN_MS, connect, ETH, exactText, expect, readAmounts, rowsOf, sectionOf } from "./pages.ts";
-import { hasClaimed, labOf, newAddress } from "./shared.ts";
+import { hasClaimed, labOf, newAddress, walletOf } from "./shared.ts";
 import type { Lab, Web } from "./shared.ts";
 import { BrowserWallet, WALLET_NAME } from "./wallet.ts";
 
@@ -24,25 +24,24 @@ const executeAbi = parseAbi(["function execute(address target, bytes data)"]);
 
 type Due = { ether: bigint; dollars: bigint };
 
-const claimLink = (account: Address) => `/claim?address=${account}`;
+export const claimLink = (account: Address) => `/claim?address=${account}`;
 const claimButton = (page: Page) => page.getByRole("main").getByRole("button", { name: /^Claim all/ });
-const walletOf = (lab: Lab, wallet: Wallet) => new BrowserWallet({ wallet, client: lab.client, chainId: lab.config.chainId });
 
 /** The sums above the button, in ETH and in dollars. */
-async function mustOffer(page: Page, { dollar }: Lab, { ether, dollars }: Due): Promise<void> {
+export async function mustOffer(page: Page, { dollar }: Lab, { ether, dollars }: Due): Promise<void> {
   const place = sectionOf(page, "Ready to claim").getByRole("list").first();
   await expect(place).toBeVisible();
   mustEqual("what can be claimed", (await readAmounts(place)).sort(), [exactText(dollars, dollar), exactText(ether, ETH)].sort());
 }
 
 /** Compares what an account has got in one transaction, to the last unit. */
-async function mustPay(lab: Lab, account: Address, receipt: TransactionReceipt, { ether, dollars }: Due): Promise<void> {
+export async function mustPay(lab: Lab, account: Address, receipt: TransactionReceipt, { ether, dollars }: Due): Promise<void> {
   const [inEther, inDollars] = await Promise.all([gained(lab, account, receipt), gained(lab, account, receipt, lab.dollar.address)]);
   mustEqual("what the transaction has paid", { ether: inEther, dollars: inDollars }, { ether, dollars });
 }
 
 /** Claims everything on the page, and returns the receipt. */
-async function claimAll(page: Page, wallet: BrowserWallet): Promise<TransactionReceipt> {
+export async function claimAll(page: Page, wallet: BrowserWallet): Promise<TransactionReceipt> {
   await claimButton(page).click();
   await expect(page.getByRole("main").getByText("Confirmed")).toBeVisible({ timeout: CONFIRMED_WITHIN_MS });
   return await wallet.receipt();

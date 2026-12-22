@@ -16,8 +16,10 @@ import { claimPayouts, claimWhatWorks, declineEverything } from "./claims.ts";
 import { showEveryStatus } from "./epochs.ts";
 import { findDistributors } from "./explore.ts";
 import { compareNumbers, meetHome } from "./home.ts";
+import { useKeyboardAlone } from "./keyboard.ts";
 import { beFast } from "./lighthouse.ts";
 import { manageDistributor } from "./manage.ts";
+import { surviveOutage } from "./outage.ts";
 import { noticeDamage, recomputeFromChain } from "./recompute.ts";
 import { keep, shareLab } from "./shared.ts";
 import type { Flow, Lab, Web } from "./shared.ts";
@@ -69,6 +71,8 @@ const FLOWS: readonly Flow[] = [
   twice({ id: "W11", title: "Recompute an epoch in the browser, against the chain and not the API", environments: EVERYWHERE, run: recomputeFromChain }),
   twice({ id: "W12", title: "Notice a ledger that was changed on its way", environments: TEST_NETWORKS, run: noticeDamage }),
   twice({ id: "W13", title: "Stop an epoch, and change everything that an issuer can", environments: TEST_NETWORKS, run: manageDistributor }),
+  twice({ id: "W14", title: "Say so when the API is gone, and still claim and stop", environments: TEST_NETWORKS, run: surviveOutage }),
+  twice({ id: "W17", title: "Claim and create with the keyboard alone", environments: TEST_NETWORKS, run: useKeyboardAlone }),
   twice({ id: "W2", title: "Compare the numbers on the home page with the chain", environments: EVERYWHERE, isAlone: true, run: compareNumbers }),
   { id: "W15", title: "Break no rule of accessibility on any page", environments: EVERYWHERE, isAlone: true, run: breakNoRule },
   { id: "W16", title: "Fit every screen without scrolling sideways", environments: EVERYWHERE, isAlone: true, run: fitEveryScreen },

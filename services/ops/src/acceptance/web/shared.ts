@@ -22,6 +22,7 @@ import { readNow, Wallet } from "../wallets.ts";
 import type { Site } from "../world.ts";
 import type { Tour } from "./tour.ts";
 import type { Visit } from "./visits.ts";
+import { BrowserWallet } from "./wallet.ts";
 
 /** Each flow takes a new one, and once more when it is repeated. */
 const VISITORS = 20;
@@ -89,6 +90,9 @@ export type Flow = Scenario<Web>;
 
 /** For flows that change something. They only run on the test networks, and those have wallets for it. */
 export const labOf = ({ lab }: Web): Lab => present(lab, "TEST_MNEMONIC is missing, and nothing can be created without it");
+
+/** Puts one of the wallets of ops into a browser. */
+export const walletOf = ({ client, config }: Lab, wallet: Wallet): BrowserWallet => new BrowserWallet({ wallet, client, chainId: config.chainId });
 
 /** Gives everybody the same result, as `once` does, but forgets a failure, so that whoever comes next tries again. */
 export function keep<T>(make: () => Promise<T>): () => Promise<T> {

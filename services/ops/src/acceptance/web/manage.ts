@@ -14,15 +14,13 @@ import { createDistributor, fixedRules, gained, HOUR, mintAbi, publishRules, sta
 import type { Notes } from "../runner.ts";
 import { readNow, Wallet } from "../wallets.ts";
 import { chooseFile, connect, ETH, exactText, expect, mustExplain, readRows, rowsOf, sectionOf, sendBy, shortHex, untilShown } from "./pages.ts";
-import { labOf, newAddress } from "./shared.ts";
+import { labOf, newAddress, walletOf } from "./shared.ts";
 import type { Lab, Web } from "./shared.ts";
-import { BrowserWallet } from "./wallet.ts";
+import type { BrowserWallet } from "./wallet.ts";
 
 const DECLINED = "You declined the request. Nothing was sent.";
 const TOKEN = 10n ** 18n;
 const NO_HASH: Hex = `0x${"0".repeat(64)}`;
-
-const walletOf = (lab: Lab, wallet: Wallet) => new BrowserWallet({ wallet, client: lab.client, chainId: lab.config.chainId });
 
 /** W13 */
 export async function manageDistributor(web: Web, notes: Notes): Promise<void> {
