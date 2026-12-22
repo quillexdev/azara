@@ -1,7 +1,8 @@
 // Only for checks on the workbench: this server makes up every answer. Nothing bundles or deploys it.
 //
 // It plays the API of docs/07 with data in the shape of @azara/protocol/api, and the public RPC at
-// /rpc. fixture-api.test.ts checks every answer against the schemas.
+// /rpc. fixture-api.test.ts checks every answer against the schemas. Transactions and posts change its
+// data, and a post to /reset takes everything back.
 //
 //   node apps/web/test/fixture-api.mjs --port 4010 --scenario live
 //
@@ -15,14 +16,15 @@
 //   launch-…  like empty, but with everything working. fixture-launch.mjs has the launch of every scenario
 import { createServer } from "node:http";
 import { parseArgs } from "node:util";
-import { canonicalizePolicy, computeEpoch, hashPolicy, MAX_EXCLUDED, MAX_SHARES, parsePolicy, writeResult } from "@azara/protocol";
+import { canonicalizePolicy, computeEpoch, hashPolicy, MAX_EXCLUDED, MAX_SHARES, writeResult } from "@azara/protocol";
 import allLimits from "../../../contracts/limits.json" with { type: "json" };
 import engine from "../../../engine/verdict.json" with { type: "json" };
+import { publishPolicy, saveProfile } from "./fixture-changes.mjs";
 import { LAUNCH_SCENARIOS, launchOf } from "./fixture-launch.mjs";
 import { answerRpc } from "./fixture-rpc.mjs";
 import { address, blockAt, CHAIN_ID, createWorld, ETH, FACTORY, hash, OPERATORS, preflight, USDG, WETH } from "./fixture-world.mjs";
 
-export { UNUSABLE_TOKENS, VISITOR } from "./fixture-world.mjs";
+export { PENNILESS, UNUSABLE_TOKENS, VISITOR } from "./fixture-world.mjs";
 
 export const SCENARIOS = ["live", "empty", "waiting", "closed", "mismatch", "down", ...LAUNCH_SCENARIOS];
 
@@ -196,14 +198,16 @@ const ADDRESS = "(0x[0-9a-f]{40})";
 const HASH = "(0x[0-9a-f]{64})";
 
 function createRoutes(scenario, world) {
-  const entries = scenario === "live" || scenario === "mismatch" ? world.entries : [];
+  const { entries } = world;
   const now = () => Math.floor(Date.now() / 1_000);
   const asOf = () => ({ asOfBlock: String(blockAt(now() - 900)), asOfTime: now() - 900 });
   const entryOf = (at) => entries.find(({ of }) => of.address === at) ?? raise(missing("DISTRIBUTOR_NOT_FOUND"));
   const epochOf = (at, id) => entryOf(at).epochs.find(({ summary }) => summary.id === Number(id)) ?? raise(missing("EPOCH_NOT_FOUND"));
   const ledgerOf = (dataHash) =>
     entries.flatMap(({ epochs }) => epochs).find(({ detail, ledger }) => detail.dataHash === dataHash && ledger !== null) ?? raise(missing("LEDGER_NOT_FOUND"));
-  const policies = entries.flatMap(({ of }) => [of.policy, of.pendingPolicy?.policy ?? null]).filter((policy) => policy !== null);
+  const policyAt = (policyHash) =>
+    [...entries.flatMap(({ of }) => [of, of.pendingPolicy]), ...world.policies.values()].map((rules) => rules?.policy ?? null)
+      .find((policy) => policy !== null && hashPolicy(policy) === policyHash) ?? raise(missing("NOT_FOUND"));
 
   return [
     ["GET", "/config", () => configOf(scenario)],
@@ -232,13 +236,17 @@ function createRoutes(scenario, world) {
     ["GET", `/ledgers/${HASH}`, (_query, dataHash) => Buffer.from(ledgerOf(dataHash).ledger)],
     ["GET", `/ledgers/${HASH}/result`, (_query, dataHash) => Buffer.from(writeResult(computeEpoch(ledgerOf(dataHash).ledger)))],
     ["GET", "/openapi\\.json", openapi],
-    ["GET", `/policies/${HASH}`, (_query, policyHash) =>
-      Buffer.from(canonicalizePolicy(policies.find((policy) => hashPolicy(policy) === policyHash) ?? raise(missing("NOT_FOUND"))))],
+    ["GET", `/policies/${HASH}`, (_query, policyHash) => Buffer.from(canonicalizePolicy(policyAt(policyHash)))],
     ["GET", `/tokens/${ADDRESS}/preflight`, (_query, token) => ({ ...preflight(token, world), ...asOf() })],
-    ["POST", "/policies", (_query, body) => ({ policyHash: hashPolicy(parsePolicy(body)) })],
-    ["POST", `/distributors/${ADDRESS}/profile`, (_query, at) => entryOf(at) && { ok: true }],
-    ["POST", `/distributors/${ADDRESS}/retry`, (_query, at) =>
-      entryOf(at).of.hold?.code === "CANCELLED_BY_ISSUER" ? { ok: true } : raise(new Refusal(409, "RETRY_NOT_ALLOWED"))],
+    ["POST", "/policies", (_query, body) => publishPolicy(world, body)],
+    ["POST", `/distributors/${ADDRESS}/profile`, (_query, at, body) =>
+      (saveProfile(entryOf(at).of, body) ? { ok: true } : raise(new Refusal(403, "SIGNATURE_EXPIRED")))],
+    ["POST", `/distributors/${ADDRESS}/retry`, (_query, at) => {
+      const { of } = entryOf(at);
+      if (of.hold?.code !== "CANCELLED_BY_ISSUER") throw new Refusal(409, "RETRY_NOT_ALLOWED");
+      of.hold = null;
+      return { ok: true };
+    }],
   ].map(([method, path, reply]) => ({ method, path: new RegExp(`^/v1${path}$`), reply }));
 }
 
@@ -260,13 +268,25 @@ function worldAt(at) {
   return lastWorld.world;
 }
 
+/** Transactions and posts change a copy, so that everybody starts with the same world. */
+function copyOf({ entries, ...rest }, scenario) {
+  const hasDistributors = ["live", "mismatch", "down"].includes(scenario);
+  return {
+    ...rest, policies: new Map(), balances: new Map(), released: new Set(),
+    entries: hasDistributors ? entries.map(({ of, epochs }) => ({
+      of: structuredClone(of), epochs: epochs.map(({ proof, ledger, ...data }) => ({ ...structuredClone(data), proof, ledger })),
+    })) : [],
+  };
+}
+
 /** Listens on a free port when `port` is 0. */
 export async function startFixture({ port = 0, scenario = "live" } = {}) {
   if (!SCENARIOS.includes(scenario)) throw new Error(`there is no scenario ${scenario}`);
   const minute = Math.floor(Date.now() / 60_000) * 60;
   // The last epochs closed at midnight UTC. Until they have been proposed and checked, it is five past.
-  const world = worldAt(Math.max(minute, minute - (minute % DAY) + 300));
-  const routes = createRoutes(scenario, world);
+  const original = worldAt(Math.max(minute, minute - (minute % DAY) + 300));
+  let world = copyOf(original, scenario);
+  let routes = createRoutes(scenario, world);
 
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, "http://fixture");
@@ -282,6 +302,11 @@ export async function startFixture({ port = 0, scenario = "live" } = {}) {
       if (request.method === "OPTIONS") return send(204, {});
       const body = request.method === "POST" ? await readBody(request) : undefined;
       if (url.pathname === "/rpc") return send(200, answerRpc(body, world));
+      if (url.pathname === "/reset") {
+        world = copyOf(original, scenario);
+        routes = createRoutes(scenario, world);
+        return send(200, {});
+      }
       if (scenario === "down") return request.socket.destroy();
       const route = routes.find(({ method, path }) => method === request.method && path.test(url.pathname)) ?? raise(missing("NOT_FOUND"));
       const parts = route.path.exec(url.pathname).slice(1);
@@ -295,7 +320,6 @@ export async function startFixture({ port = 0, scenario = "live" } = {}) {
   await new Promise((resolve) => server.listen(port, resolve));
   return {
     url: `http://localhost:${server.address().port}`,
-    world,
     close: () => new Promise((resolve) => {
       server.closeAllConnections();
       server.close(resolve);

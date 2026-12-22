@@ -7,14 +7,14 @@ import {
   statsResponse, statusResponse,
 } from "@azara/protocol/api";
 import type { DistributorResponse, EpochResponse } from "@azara/protocol/api";
-import { createPublicClient, http, parseEventLogs } from "viem";
+import { createPublicClient, createWalletClient, http, parseEventLogs } from "viem";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { nextStepOf } from "@/components/launch/next-step.ts";
 import { createApi } from "@/lib/api.ts";
 import type { Api } from "@/lib/api.ts";
 import { chain } from "@/lib/chain.ts";
-import { SCENARIOS, startFixture, UNUSABLE_TOKENS, VISITOR } from "./fixture-api.mjs";
+import { PENNILESS, SCENARIOS, startFixture, UNUSABLE_TOKENS, VISITOR } from "./fixture-api.mjs";
 import type { Fixture, Scenario } from "./fixture-api.mjs";
 
 type Page<T> = { items: T[]; nextCursor: string | null };
@@ -161,7 +161,28 @@ describe("the live scenario", () => {
     const [context] = parseEventLogs({ abi: distributorAbi, eventName: "EpochContext", logs });
     expect(context?.args).toMatchObject({ epochId: args[0], recipients: epoch?.recipients, policyHash: epoch?.policyHash });
     expect(await client.getBalance({ address: VISITOR })).toBe(25n * 10n ** 16n);
+    expect(await client.getBalance({ address: PENNILESS })).toBe(0n);
     expect(isKnown).toBe(true);
+  });
+
+  test("changes with a transaction, until somebody takes everything back", async () => {
+    const options = { chain, transport: http(`${fixture.url}/rpc`) };
+    const [payout] = (await api.accountPayouts(VISITOR, { status: "claimable", limit: 1 })).items;
+    if (payout === undefined) throw new Error("the visitor has nothing to claim");
+    const { distributor, epochId, amount, proof } = payout;
+    const statusNow = async () => {
+      const all = await everyItem((cursor) => api.accountPayouts(VISITOR, { cursor }));
+      return all.find((item) => item.distributor === distributor && item.epochId === epochId)?.status;
+    };
+    const hash = await createWalletClient({ ...options, account: VISITOR }).writeContract({
+      address: distributor, abi: distributorAbi, functionName: "claim", args: [BigInt(epochId), VISITOR, BigInt(amount), proof ?? []],
+    });
+    const { logs } = await createPublicClient(options).getTransactionReceipt({ hash });
+    const [claimed] = parseEventLogs({ abi: distributorAbi, eventName: "Claimed", logs });
+    expect(claimed?.args).toMatchObject({ epochId: BigInt(epochId), amount: BigInt(amount) });
+    expect(await statusNow()).toBe("claimed");
+    await fetch(`${fixture.url}/reset`, { method: "POST" });
+    expect(await statusNow()).toBe("claimable");
   });
 });
 

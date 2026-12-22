@@ -17,5 +17,8 @@ export function startFixture(options?: { port?: number; scenario?: Scenario }): 
 /** Has payouts in every state, and is the issuer of the first distributors. */
 export const VISITOR: Address;
 
+/** Is owed something, and has no ETH for gas. */
+export const PENNILESS: Address;
+
 /** Tokens that the preflight refuses, by the reason it gives. */
 export const UNUSABLE_TOKENS: Record<PreflightReason, Address>;

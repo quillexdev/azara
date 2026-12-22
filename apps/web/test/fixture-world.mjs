@@ -8,6 +8,8 @@ export const CHAIN_ID = 46630;
 export const FACTORY = "0xfac70000000000000000000000000000000000a1";
 /** Has payouts in every state, and is the issuer of the first distributors. */
 export const VISITOR = "0x52fa8a7bd1c4e0f1a2b3c4d5e6f708192a3b91c4";
+/** A contract that several keys control. */
+export const MULTISIG = "0x5afe00000000000000000000000000000000beef";
 
 const HOUR = 3_600;
 const DAY = 24 * HOUR;
@@ -30,6 +32,11 @@ const ROSE = asset("ROSE", "Rose", 18);
 // Strangers choose names and symbols. The API passes on up to 40 letters, and they need no space.
 const FERN = asset("BRACKENFERNLADYFERNHARTSTONGUEMAIDENHAIR", "Bracken and Fern Exchange", 18);
 const GIANT = asset("GIANTSEQUOIAREDWOODCYPRESSHEMLOCKJUNIPER", "A token without decimals", 0);
+
+/** A recipient that is a contract and rejects ETH. Only `claimTo` pays it. */
+export const REJECTING = address("ROSE holder 3");
+/** A recipient that has never had any ETH, so it can't pay for gas. */
+export const PENNILESS = address("ROSE holder 4");
 
 const PUBLISHER = address("publisher");
 const ATTESTER = address("attester");
@@ -55,7 +62,7 @@ function transfersOf(opening, startBlock, endBlock, count) {
   });
 }
 
-function makeDistributor(now, { name = null, asset: payout = ETH, periodSeconds = WEEK, periods = 9, ...given }) {
+export function makeDistributor(now, { name = null, asset: payout = ETH, periodSeconds = WEEK, periods = 9, ...given }) {
   const label = given.label ?? name;
   const at = given.address ?? address(`distributor ${label}`);
   const createdAt = now - periods * periodSeconds - DAY;
@@ -253,6 +260,12 @@ export function createWorld(now) {
     return epoch(sage, { id: index + 1, index, pool, claimed: 0.8, isVisitorClaimed: index < 36 && index > 4, ...isNew });
   }), units("412.5", USDG));
 
+  // More claims for each recipient than fit into one transaction.
+  const bramble = makeDistributor(now, {
+    name: "Bramble", asset: USDG, periodSeconds: DAY, periods: 44, changes: { claimWindow: 2 * MONTH }, ...fixed([[address("bramble a"), "1"], [address("bramble b"), "1"]]),
+  });
+  add(bramble, Array.from({ length: 43 }, (_, index) => epoch(bramble, { id: index + 1, index, pool: units(String(20 + index), USDG) })), units("18", USDG));
+
   // One recipient, the smallest amounts there are, and the largest.
   const solo = makeDistributor(now, { name: "Solo", ...fixed([[address("solo"), "1"]]) });
   add(solo, [epoch(solo, { id: 1, index: 6, pool: units("0.25", ETH) })]);
@@ -316,6 +329,8 @@ export function createWorld(now) {
     const epochs = index > 2 ? [] : [epoch(meadow, { ...few, id: 1, index: 0, claimed: 0.9, isClosed: index === 2 })];
     // A page has to believe the API that this ledger is too large for a browser. The file itself is small.
     if (index === 1) epochs[0].detail.ledgerBytes = 61_400_000;
+    // Anybody may finish this change.
+    if (index === 3) meadow.pendingOperators = { publisher: address("p3"), attester: address("a3"), effectiveAt: now - HOUR };
     add(meadow, epochs);
   }
 
@@ -326,6 +341,7 @@ const BUSY = asset("BUSY", "Busy", 18);
 const REBASE = asset("REBASE", "Rebasing", 18);
 /** Tokens that the preflight refuses, by the reason it gives. */
 export const UNUSABLE_TOKENS = { CAPACITY: BUSY.address, BALANCES_DONT_RECONCILE: REBASE.address, NOT_ERC20: address("no token") };
+export const TOKENS = [WETH, USDG, ROSE, FERN, GIANT, BUSY, REBASE];
 
 /** What a wizard asks about a token before it is used. */
 export function preflight(token, { roses }) {

@@ -1,11 +1,15 @@
 // Only for checks on the workbench: a wallet that says yes to everything. Nothing bundles or deploys it.
 //
 // Runs in the page before anything else (shots.mjs --init) and announces itself as EIP-6963 asks.
-// It hands every request to the RPC of the fixture. `localStorage.fixtureChain` puts it on another
-// network, and `localStorage.fixtureDecline` makes it refuse whatever needs a confirmation.
+// It hands every request to the RPC of the fixture. Entries in `localStorage` change what it does:
+//   fixtureAccount  the address it has, instead of the usual visitor's
+//   fixtureChain    puts it on another network
+//   fixtureDecline  refuses whatever needs a confirmation
+//   fixtureWait     answers no request that needs a confirmation while this is there
+//   fixtureDelay    the milliseconds until its transactions are mined
 (() => {
   const RPC = `http://localhost:${window.FIXTURE_PORT ?? 4010}/rpc`;
-  const ACCOUNT = "0x52fa8a7bd1c4e0f1a2b3c4d5e6f708192a3b91c4";
+  const ACCOUNT = localStorage.getItem("fixtureAccount") ?? "0x52fa8a7bd1c4e0f1a2b3c4d5e6f708192a3b91c4";
   const listeners = {};
   const emit = (event, value) => (listeners[event] ?? []).forEach((listener) => listener(value));
   const chain = () => localStorage.getItem("fixtureChain") ?? "0xb626";
@@ -15,6 +19,7 @@
     on: (event, listener) => (listeners[event] ??= []).push(listener),
     removeListener: (event, listener) => (listeners[event] = (listeners[event] ?? []).filter((item) => item !== listener)),
     async request({ method, params }) {
+      while (NEEDS_YES.includes(method) && localStorage.getItem("fixtureWait") !== null) await new Promise((done) => setTimeout(done, 100));
       if (NEEDS_YES.includes(method) && localStorage.getItem("fixtureDecline") !== null) {
         throw Object.assign(new Error("declined"), { code: 4001 });
       }
@@ -26,8 +31,9 @@
         emit("chainChanged", params[0].chainId);
         return null;
       }
+      const delay = Number(localStorage.getItem("fixtureDelay") ?? 0);
       const response = await fetch(RPC, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params, delay }),
       });
       const { result, error } = await response.json();
       if (error) throw Object.assign(new Error(error.message), error);

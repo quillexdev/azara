@@ -7,10 +7,12 @@ const { SITE_URL, SCENARIO, WALLET_SCRIPT } = process.env;
 const ACCOUNT = "0x52fa8a7bd1c4e0f1a2b3c4d5e6f708192a3b91c4";
 const ON_ANOTHER_NETWORK = { fixtureChain: "0x1" };
 const wallet = await readFile(WALLET_SCRIPT, "utf8");
+const API = `http://localhost:${/FIXTURE_PORT = (\d+)/.exec(wallet)?.[1]}`;
 const browser = await chromium.launch();
 
 /** Opens the gallery in a fresh browser. `storage` is what the test wallet reads its behaviour from. */
 async function open({ storage = {}, hasWallet = true, ...options } = {}) {
+  await fetch(`${API}/reset`, { method: "POST" }); // another flow may have claimed the same payout
   const context = await browser.newContext({ baseURL: SITE_URL, viewport: { width: 1280, height: 900 }, ...options });
   context.setDefaultTimeout(10_000);
   await context.addInitScript((entries) => {
