@@ -31,7 +31,7 @@ export function DataTable<Row>({ caption, columns, rows, rowKey }: Props<Row>) {
         <tr className="border-b border-line-strong" role="row">
           {columns.map(({ header, isNumber = false }) => (
             <th
-              className={cx("py-2 pr-6 align-bottom font-medium text-muted last:pr-0", isNumber ? "text-right" : "text-left")}
+              className={cx("py-2 pr-4 align-bottom font-medium text-muted last:pr-0 lg:pr-6", isNumber ? "text-right" : "text-left")}
               key={header}
               role="columnheader"
               scope="col"
@@ -47,7 +47,7 @@ export function DataTable<Row>({ caption, columns, rows, rowKey }: Props<Row>) {
             {columns.map(({ header, cell, isNumber = false, isTitle = false }) => (
               <td
                 className={cx(
-                  "h-13 py-1 pr-6 wrap-anywhere last:pr-0 max-sm:flex max-sm:h-auto max-sm:min-h-8 max-sm:items-center max-sm:justify-between max-sm:gap-4 max-sm:p-0",
+                  "h-13 py-1 pr-4 wrap-anywhere last:pr-0 lg:pr-6 max-sm:flex max-sm:h-auto max-sm:min-h-8 max-sm:items-center max-sm:justify-between max-sm:gap-4 max-sm:p-0",
                   isNumber && "sm:text-right sm:whitespace-nowrap",
                 )}
                 key={header}
