@@ -31,7 +31,7 @@ Galat:
 | `GET /v1/distributors/:address/epochs/:id/proof/:account` | `{ account, amount, proof[] }` |
 | `GET /v1/distributors/:address/fundings` | Dana masuk |
 | `GET /v1/accounts/:address/payouts?status=claimable\|upcoming\|claimed\|expired` | Semua jatah satu alamat, dengan proof untuk yang bisa diklaim |
-| `GET /v1/ledgers/:dataHash` | Ledger mentah. `Content-Encoding: gzip`, `text/plain` |
+| `GET /v1/ledgers/:dataHash` | Ledger mentah, `text/plain`. `Content-Encoding: gzip` bila peminta menerimanya |
 | `GET /v1/ledgers/:dataHash/result` | Hasil `azara-result,1` |
 | `GET /v1/policies/:hash` | Isi kanonik policy |
 | `GET /v1/tokens/:address/preflight` | Metadata, jumlah transfer 24 jam, proyeksi, pemegang besar yang berupa kontrak, `eligible`, alasan |
@@ -52,7 +52,8 @@ type EpochDetail = {
   proposedAt: number; claimableAt: number | null; expiresAt: number | null;
   tx: { propose: Hex; attest: Hex | null; cancel: Hex | null; close: Hex | null };
   cancelledBy: "issuer" | "publisher" | "attester" | "anyone" | null;
-  engines: { publisher: string; attester: string; attesterLevel: "rust" | "rattle-safe" | "rattle-proved" };
+  // Null and "unknown" when no verdict file is about the engine that checked this epoch.
+  engines: { publisher: string; attester: string | null; attesterLevel: "rust" | "rattle-safe" | "rattle-proved" | "unknown" };
   asOfBlock: string; asOfTime: number;
 };
 ```
@@ -100,12 +101,12 @@ Tidak ada sesi. Setiap tulisan berupa data beralamat-isi atau pesan bertanda tan
 | Endpoint | Isi | Pemeriksaan |
 |---|---|---|
 | `POST /v1/policies` | Policy JSON | Skema `04` §1, bentuk kanonik, token lolos preflight. Mengembalikan `policyHash`. Idempoten |
-| `POST /v1/distributors/:address/profile` | Profil + tanda tangan EIP-712 | Penanda tangan = owner di chain, nonce naik, `deadline` ≤ 10 menit |
+| `POST /v1/distributors/:address/profile` | Profil + tanda tangan EIP-712 | Penanda tangan = owner di chain, nonce naik, `deadline` ≤ 10 menit, dengan kelonggaran 1 menit untuk jam yang meleset |
 | `POST /v1/distributors/:address/retry` | `Retry { periodStart, nonce, deadline }` + tanda tangan | Owner, dan job berstatus `CANCELLED_BY_ISSUER` |
 
-Policy yang tidak pernah dipakai distributor dihapus setelah 7 hari.
+Policy yang tidak pernah dipakai distributor dihapus setelah 7 hari. Bila ada lebih dari 2.000 yang tidak terpakai, yang tertua dihapus saat itu juga, supaya orang asing tidak bisa memenuhi database.
 
-**Penting:** wizard mengirim policy dan menunggu jawaban sukses **sebelum** meminta tanda tangan transaksi. Dengan begitu tidak ada distributor dengan policy yang isinya tidak diketahui. Untuk distributor yang dibuat langsung lewat kontrak, siapa pun bisa mengirim isinya belakangan, karena hash membuktikan keasliannya.
+**Penting:** wizard mengirim policy dan menunggu jawaban sukses **sebelum** meminta tanda tangan transaksi. Dengan begitu tidak ada distributor dengan policy yang isinya tidak diketahui. Untuk distributor yang dibuat langsung lewat kontrak, siapa pun bisa mengirim isinya belakangan, karena hash membuktikan keasliannya. Aturan untuk policy baru tetap berlaku: yang chain, aset, periode, minimum, atau tokennya tidak didukung Azara ditolak, dan distributor itu butuh publisher sendiri.
 
 ## 5. Header keamanan
 

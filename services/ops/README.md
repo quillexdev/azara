@@ -22,12 +22,16 @@ What it found is a line in the log and a row in the table `ops_runs`.
 | `restore <file\|latest>` | Replaces the database with a copy |
 | `canary` | Practises the first payout of mainnet. Not in production, where only the autopilot does it |
 | `acceptance <suite\|all> [ID …]` | Plays the scenarios of docs/12. With IDs it plays only those, which never counts as a run |
+| `compare-engines <distributor> <epoch>` | Runs both engines over the ledger of an epoch, and compares them with the contract |
 | `release-hold <distributor>` | Has a held period computed again |
 | `notice <text>`, `notice --clear` | Shows a text on every page of the website, and takes it away |
 | `preflight-rpc`, `estimate-funding` | Measure the RPCs, and say how much ETH the Treasury needs |
-| `database-setup` | Creates the roles and the tables of an environment |
+| `database-setup` | Creates the roles and brings the tables up to date. `autopilot` does the same when it starts, so only the rehearsal needs it |
 | `contracts-build`, `contracts-deploy`, `contracts-verify`, `distribute-gas` | Do by hand what the autopilot does on its own. `contracts-deploy` refuses mainnet |
 | `rehearsal-reset`, `rehearsal-fund` | Empty the rehearsal, and give its Treasury what it asks for |
+
+No other service can change the tables, so a new version begins with `ops`. The others wait for it,
+and stop after five minutes.
 
 ## The autopilot
 
@@ -139,7 +143,7 @@ Every field is required, and no other field is allowed:
   "contracts": {
     "slither": { "high": 0, "medium": 0 },
     "coverage": { "lines": 99.1, "statements": 98.7, "branches": 98.2, "functions": 99.5 },
-    "mutations": { "planted": 20, "caught": 20 },
+    "mutations": { "planted": 22, "caught": 22 },
     "evidence": "https://github.com/quillexdev/azara/blob/main/reports/run-1/contracts.md"
   },
   "review": { "round": 3, "newFindings": 0, "evidence": "https://github.com/quillexdev/azara/blob/main/reports/run-1/review-3.md" },

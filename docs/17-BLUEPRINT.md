@@ -43,21 +43,22 @@ packages/chain/src/
 packages/db/
   src/schema.ts src/client.ts src/lock.ts migrations/*.sql
 packages/cli/src/main.ts
-services/_shared/   env.ts log.ts health.ts shutdown.ts heartbeat.ts
+services/_shared/   service.ts env.ts log.ts alerts.ts health.ts repeat.ts watch.ts lag.ts
+                    contracts.ts peer.ts transactions.ts entrypoint.sh build.mjs
 services/api/src/        main.ts app.ts routes/*.ts middleware/*.ts openapi.ts
-services/indexer/src/    main.ts factory.ts distributor.ts token.ts splitter.ts jobs/*.ts
-services/publisher/src/  main.ts plan.ts build.ts submit.ts upkeep.ts
-services/attester/src/   main.ts review.ts engine.ts submit.ts
+services/indexer/src/    main.ts factory.ts contracts.ts events.ts token.ts jobs/*.ts
+services/publisher/src/  main.ts plan.ts build.ts jobs.ts space.ts submit.ts upkeep.ts
+services/attester/src/   main.ts follow.ts review.ts engine.ts submit.ts
 services/ops/src/        main.ts commands/*.ts autopilot/*.ts acceptance/**/*.ts
 services/ops/scripts/    create-wallets.mjs
 services/workbench/      Dockerfile run.mjs
 services/rattle-forge/   Dockerfile forge.sh
 services/chain/          Dockerfile (anvil, hanya rehearsal)
 contracts/               docs/03
-engine/rust engine/rattle engine/vectors
+engine/rust engine/vectors
 apps/web/
   app/(site)/…           rute docs/08 §2
-  app/launch/page.tsx    hanya staging dan rehearsal
+  app/(site)/launch/page.tsx   hanya staging dan rehearsal
   components/ui components/domain components/branch
   lib/api.ts lib/wagmi.ts lib/config.ts lib/errors.ts lib/format.ts
   workers/recompute.worker.ts

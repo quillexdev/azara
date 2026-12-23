@@ -2,183 +2,57 @@
 
 ## 1. Umum
 
-- Node.js, TypeScript, satu Dockerfile multi-stage per service, pengguna non-root, `NODE_ENV=production`.
-- Setiap service menyajikan `GET /healthz` (proses hidup) dan `GET /readyz` (database, RPC, dan pekerjaan pertama siap). Railway memakai `/readyz` sebagai healthcheck.
-- Log JSON lewat `pino` dengan `service`, `env`, `requestId`, `distributor`, `epochId`, `txHash`. Kunci, header otorisasi, dan URL RPC berisi API key disensor.
+- Node.js, TypeScript, satu Dockerfile multi-stage per service, pengguna non-root, `NODE_ENV=production`. Hanya workbench yang berjalan sebagai root, karena ia memasang alat sendiri. Ia tidak memegang rahasia.
+- Setiap service menyajikan `GET /healthz` (proses hidup) dan `GET /readyz` (database dan RPC sudah menjawab, jadi service bisa mengambil alih). Railway memakai `/readyz` sebagai healthcheck, hanya saat deploy. Worker yang masih menunggu kunci §1 sudah siap, karena yang lama baru berhenti setelah yang baru siap. Keadaan sesudahnya ada di `heartbeats` dan `/v1/status`.
+- Log JSON lewat `pino` dengan `service`, `env`, `requestId`, `distributor`, `epochId`, `txHash`. Kunci, header otorisasi, dan URL RPC berisi API key disensor, juga di alarm, `heartbeats`, dan alasan yang tampil lewat API.
 - `SIGTERM`: berhenti mengambil pekerjaan, selesaikan yang berjalan (maks 25 detik), tutup koneksi.
 - **`awaiting_contracts`:** bila `eth_getCode(FACTORY_ADDRESS)` kosong, service tetap `ready`, menulis detak dengan keadaan itu, dan memeriksa lagi setiap 60 detik. Tidak ada service yang gagal mulai karena kontrak belum ada.
 - Worker tunggal memegang `pg_advisory_lock` di koneksi khusus. Bila dua instance menyala saat deploy, yang kedua menunggu.
-- Migrasi database berjalan lewat *pre-deploy command* service `api`, bukan di setiap service.
+- Migrasi database dijalankan `ops`: oleh `autopilot` saat mulai, dan oleh `database-setup`, `rehearsal-reset`, serta `restore`. Service lain tidak punya peran yang bisa mengubah tabel (`16` D-79).
 
 ## 2. Role database
 
 | Role | Hak |
 |---|---|
-| `azara_app` | Baca-tulis skema `public` (indexer, publisher, api, ops) |
-| `azara_attester` | Baca-tulis skema `attester`, **baca** `public.ledgers` dan `public.policies` saja |
-| `azara_migrator` | DDL, hanya untuk migrasi |
+| `azara_app` | Baca-tulis skema `public` (indexer, publisher, api, ops). **Baca** `attester.reviews`, `attester.heartbeats`, dan `attester.outbox_txs` |
+| `azara_attester` | Baca-tulis skema `attester`. **Baca** `public.ledgers`, `public.policies`, `public.chain_cursors`, dan `public.schema_migrations` saja |
+| `azara_migrator` | Pemilik semua tabel. Hanya untuk migrasi, dan kata sandinya hanya ada di `ops` |
 
 ## 3. Skema (Postgres)
 
-```sql
-create table chain_cursors (
-  stream text primary key,                 -- 'factory', 'distributor:0x…', 'token:0x…'
-  next_block bigint not null,
-  updated_at timestamptz not null default now()
-);
+Sumbernya `packages/db/migrations/*.sql`, dengan tipe TypeScript di `packages/db/src/schema.ts`. Migrasi yang sudah berjalan tidak pernah diubah. Jumlah token `numeric(78,0)`, alamat dan hash teks huruf kecil, waktu blok detik Unix (`bigint`).
 
-create table policies (
-  hash text primary key,                   -- 0x…
-  body jsonb not null,                     -- validated azara-policy-1
-  canonical text not null,                 -- exact bytes that were hashed
-  created_at timestamptz not null default now()
-);
+| Tabel | Isi | Kunci |
+|---|---|---|
+| `chain_head` | Blok terbaru dan blok aman, dengan waktunya | satu baris |
+| `chain_cursors` | Sampai mana setiap aliran log dibaca, dan dari mana | `stream` |
+| `chain_events` | Event mentah semua kontrak Azara, supaya reorg cukup diputar ulang (`16` D-32) | `(block_number, log_index, block_hash)` |
+| `factories` | Factory, operator, dan batas waktunya | `address` |
+| `distributors` | Keadaan setiap distributor, dengan peran dan policy yang dijadwalkan | `address` |
+| `splitters` | Splitter dan jumlah yang sudah lewat | `address` |
+| `epochs` | Epoch: `proposed`, `review`, `cancelled`, atau `closed`. `open`, `ended`, dan `stale` diturunkan dari waktu. Juga siapa yang mengusulkan dan membatalkan, `data_uri`, dan `claimed_count` | `(distributor, id)` |
+| `claims` | Klaim yang terjadi di chain | `(distributor, epoch_id, account)` |
+| `fundings` | Dana masuk | `(distributor, block_number, log_index)` |
+| `tokens` | Nama, desimal, dan `status`: `ok`, `unreliable`, atau `over_capacity` | `address` |
+| `token_transfers`, `balance_checkpoints` | Transfer yang belum dirangkum, dan saldo sebelum sebuah blok | `(token, block_number, …)` |
+| `policies` | Policy: isi, dan teks persis yang di-hash | `hash` |
+| `ledgers` | Ledger dan hasilnya (gzip), dan simpul pohon untuk proof | `data_hash` |
+| `payouts` | Pembayaran per penerima, dengan posisinya di pohon | `(distributor, epoch_id, account)` |
+| `epoch_jobs` | Keadaan pekerjaan publisher (§5) | `(distributor, period_start)` |
+| `outbox_txs` | Transaksi: tujuan (`null` untuk membuat kontrak), data, nilai, nonce, byte yang ditandatangani, biaya, galat | `id`, dan `purpose` unik |
+| `profiles` | Nama, deskripsi, dan situs dari owner | `distributor` |
+| `contract_artifacts`, `source_checks` | Standard JSON input yang diuji, dan kemajuan verifikasi sumber | `(name, commit)`, `address` |
+| `settings` | `site_open`, `notice`, `hidden_distributors`, `gate`, `funding`, `peer`, `factory_wait_block:<alamat>` | `key` |
+| `launch_steps`, `ops_runs`, `heartbeats` | Langkah autopilot, hasil perintah, detak service | `id`, `id`, `service` |
 
-create table distributors (
-  address text primary key,
-  owner text not null, pending_owner text,
-  asset text not null,
-  publisher text not null, attester text not null,
-  policy_hash text not null,
-  review_period bigint not null, claim_window bigint not null,
-  role_delay bigint not null, start_at bigint not null,
-  next_period_start bigint not null,
-  epoch_count integer not null default 0,
-  pending_roles jsonb, pending_policy jsonb,
-  created_block bigint not null, created_tx text not null, created_at timestamptz not null,
-  source_verified boolean not null default false
-);
-create index on distributors (owner);
-
-create table splitters (
-  address text primary key,
-  distributor text not null references distributors,
-  beneficiary text not null, share_bps integer not null,
-  total_received numeric(78,0) not null default 0,
-  total_shared numeric(78,0) not null default 0,
-  created_tx text not null
-);
-
-create table epochs (
-  distributor text not null references distributors,
-  id integer not null,
-  status text not null,                    -- proposed|review|cancelled|closed; open/ended/stale derived from time
-  root text not null, data_hash text not null, policy_hash text not null,
-  pool numeric(78,0) not null, total numeric(78,0) not null,
-  claimed numeric(78,0) not null default 0,
-  recipients integer not null,
-  period_start bigint not null, period_end bigint not null,
-  start_block bigint not null, end_block bigint not null,
-  proposed_at bigint not null, claimable_at bigint, expires_at bigint,
-  propose_tx text not null, attest_tx text, cancel_tx text, cancelled_by text, close_tx text,
-  primary key (distributor, id)
-);
-
-create table payouts (
-  distributor text not null, epoch_id integer not null, data_hash text not null,
-  account text not null,
-  weight numeric(78,0) not null, amount numeric(78,0) not null,
-  tree_index integer not null,
-  claimed_tx text, claimed_to text, claimed_at timestamptz,
-  primary key (distributor, epoch_id, account)
-);
-create index on payouts (account);
-
-create table ledgers (
-  data_hash text primary key,
-  body_gzip bytea not null, raw_bytes integer not null,
-  result_gzip bytea not null,
-  tree bytea not null,                     -- concatenated 32-byte nodes, for proofs
-  created_at timestamptz not null default now()
-);
-
-create table fundings (
-  distributor text not null, tx_hash text not null, log_index integer not null,
-  from_address text not null, amount numeric(78,0) not null,
-  via_splitter boolean not null default false,
-  block_number bigint not null, block_time timestamptz not null,
-  primary key (tx_hash, log_index)
-);
-
-create table tokens (
-  address text primary key,
-  symbol text, name text, decimals integer,
-  created_block bigint, tracked boolean not null default false, status text not null default 'ok'
-);
-create table token_transfers (
-  token text not null, block_number bigint not null, log_index integer not null,
-  from_address text not null, to_address text not null, amount numeric(78,0) not null,
-  primary key (token, block_number, log_index)
-);
-create table balance_checkpoints (
-  token text not null, block_number bigint not null,       -- balances after all transfers before this block
-  account text not null, balance numeric(78,0) not null,
-  primary key (token, block_number, account)
-);
-
-create table epoch_jobs (
-  distributor text not null, period_start bigint not null,
-  state text not null, attempt integer not null default 0,
-  epoch_id integer, data_hash text, last_error_code text, last_error text,
-  next_run_at timestamptz not null default now(), updated_at timestamptz not null default now(),
-  primary key (distributor, period_start)
-);
-
-create table outbox_txs (
-  id bigserial primary key, sender text not null, purpose text not null unique,
-  to_address text not null, data text not null, nonce integer,
-  tx_hash text, status text not null default 'queued',      -- queued|sent|confirmed|failed
-  gas_used numeric(78,0), fee_paid numeric(78,0),
-  created_at timestamptz not null default now(), updated_at timestamptz not null default now()
-);
-
-create table profiles (
-  distributor text primary key references distributors,
-  name text not null, description text not null default '', website text,
-  signer text not null, nonce integer not null, updated_at timestamptz not null default now()
-);
-
-create table factories (
-  address text primary key, chain_id bigint not null,
-  deploy_block bigint not null, publisher text not null, attester text not null,
-  params jsonb not null, retired boolean not null default false
-);
-
-create table contract_artifacts (           -- written by ops from the tested image
-  name text not null, commit text not null,
-  standard_json jsonb not null, abi jsonb not null, bytecode text not null,
-  primary key (name, commit)
-);
-
-create table settings (key text primary key, value jsonb not null, updated_at timestamptz not null default now());
--- keys: site_open, hidden_distributors
-
-create table launch_steps (
-  id text primary key,                     -- T1..T8, M1..M6
-  state text not null,                     -- pending|running|done|waiting|needs_agent
-  attempt integer not null default 0, detail jsonb not null default '{}',
-  started_at timestamptz, finished_at timestamptz
-);
-
-create table ops_runs (
-  id bigserial primary key, command text not null, commit text not null,
-  passed boolean, summary jsonb not null default '{}',
-  started_at timestamptz not null default now(), finished_at timestamptz
-);
-
-create table heartbeats (
-  service text primary key, version text not null, detail jsonb not null, at timestamptz not null
-);
-```
-
-Skema `attester` punya salinan sendiri dari `chain_cursors`, `token_transfers`, `balance_checkpoints`, ditambah `reviews(distributor, epoch_id, verdict, reasons jsonb, engine_sha256, checked_at)`.
+Skema `attester` punya `chain_cursors`, `token_transfers`, `balance_checkpoints`, `outbox_txs`, dan `heartbeats` sendiri, ditambah `known_distributors` dan `reviews(distributor, epoch_id, attempt, verdict, checks, data_hash, proposal, engine_sha256, checked_at)`. `proposal` adalah hash seluruh isi usulan di chain, jadi satu keputusan hanya berlaku untuk satu usulan (`16` D-80).
 
 `purpose` di `outbox_txs` unik, misalnya `propose:0xabc…:7:<dataHash>`. Ini yang mencegah transaksi ganda setelah restart.
 
 ## 4. Indexer
 
 1. Memantau factory, semua distributor dan splitter, serta token yang dipakai policy aktif.
-2. Baca log per rentang blok yang **menyesuaikan diri**: mulai 10.000 blok, kalikan dua bila sukses dan ringan, bagi dua bila RPC menolak. Batas antar-penyedia sangat berbeda (100 sampai 100.000 blok, sebagian membatasi ukuran jawaban). Jangan menanam angka tetap.
+2. Baca log per rentang blok yang **menyesuaikan diri**: mulai 10.000 blok, kalikan sampai empat bila sukses dan ringan. Bila RPC menolak, kembali ke rentang terakhir yang berhasil, atau bagi dua bila belum ada. Batas antar-penyedia sangat berbeda (100 sampai 100.000 blok, sebagian membatasi ukuran jawaban). Jangan menanam angka tetap.
 3. Menulis log dan memajukan kursor dalam **satu** transaksi database.
 4. Proses dua lapis: sampai blok `latest` untuk tampilan, dan `safe` untuk perhitungan epoch. Baris di atas `safe` dihapus dan dibaca ulang bila hash blok berubah.
 5. Waktu blok diambil dari `eth_getBlockByNumber`, bukan dari field log.
@@ -189,7 +63,7 @@ Chain ini membuat blok kira-kira setiap 100 ms, sekitar 6 juta blok per minggu. 
 
 ## 5. Publisher
 
-Berjalan tiap 30 detik untuk setiap distributor.
+Berjalan tiap 30 detik untuk setiap distributor (2 detik di `rehearsal`, supaya periode 60 detik bisa diuji).
 
 ```mermaid
 stateDiagram-v2
@@ -223,7 +97,7 @@ stateDiagram-v2
 
 ## 6. Attester
 
-Dipicu event `EpochProposed` dari RPC B, ditambah pemindaian tiap 60 detik.
+Membaca keadaan semua distributor dari RPC B tiap 15 detik (2 detik di `rehearsal`). Event tidak dibutuhkan: usulan yang terlewat ditemukan pada putaran berikutnya.
 
 ### 6.1 Pemeriksaan (semua harus lolos)
 
@@ -243,7 +117,8 @@ Dipicu event `EpochProposed` dari RPC B, ditambah pemindaian tiap 60 detik.
 ### 6.2 Hasil
 
 - Semua lolos → `attest(id, root, dataHash)`.
-- A1–A4 gagal → langsung `cancel(id)`. Masukannya sudah pasti salah.
+- A1 gagal → bukan distributor yang dilayani service ini, jadi epoch-nya dibiarkan.
+- A2–A4 gagal → langsung `cancel(id)`. Masukannya sudah pasti salah.
 - A5–A10 gagal → baca ulang semua data dari nol setelah 2 menit dan periksa sekali lagi. Gagal lagi → `cancel(id)`, simpan alasan, alarm **kritis**. Jeda ini mencegah satu gangguan RPC membatalkan epoch yang benar.
 - RPC atau database bermasalah → **tidak** melakukan apa pun, coba lagi. Epoch menjadi basi setelah `staleAfter`, dan itu aman.
 
@@ -251,10 +126,11 @@ Dipicu event `EpochProposed` dari RPC B, ditambah pemindaian tiap 60 detik.
 
 - RPC B harus dari penyedia berbeda. Bila di testnet hanya ada satu RPC yang memadai, setel `ATTESTER_RPC_INDEPENDENT=false` dan status menampilkannya. Di production nilai ini **harus** `true`.
 - Attester tidak membaca `payouts`, `token_transfers` publik, atau hasil publisher. Epoch yang disetujui dengan kuncinya tanpa catatannya sendiri diperiksa dengan cara yang sama, dan dibatalkan sebelum klaim dibuka bila tidak lolos atau tidak sempat diperiksa (`16` D-70). Ia hanya membaca berkas ledger dan isi policy, lalu memeriksa hash keduanya.
+- Kunci attester hanya menandatangani keputusan yang dibuat proses itu sendiri sejak mulai. Isi databasenya bukan alasan untuk menyetujui apa pun: setelah restart, usulan yang persetujuannya belum terkirim diperiksa lagi (`16` D-80).
 
 ### 6.4 Rekonsiliasi saldo
 
-Dilakukan publisher dan attester masing-masing, di blok `endBlock − 1` bila RPC punya state-nya, atau di blok terbaru setelah memutar transfer sampai blok itu.
+Dilakukan publisher dan attester masing-masing, di blok terbaru setelah memutar transfer sampai blok itu. RPC publik hanya menyimpan state beberapa ratus blok (`10` §3), jadi state di `endBlock − 1` tidak diandalkan.
 
 1. Jumlah semua saldo hasil perhitungan = `totalSupply()`.
 2. `balanceOf` untuk 200 pemegang terbesar ditambah 100 acak (benih = `dataHash`) sama persis.
@@ -267,10 +143,10 @@ Gagal berarti token mengubah saldo tanpa event, atau ada log yang hilang: `held:
 |---|---|---|---|
 | `verify-source` | `indexer` | Saat ada kontrak baru, ulangi 5× dengan jeda naik | Verifikasi di Blockscout. Mati bila `EXPLORER_API_URL` kosong |
 | `gas-watch` | `ops` | 5 menit | Saldo publisher dan attester. Di bawah kebutuhan 7 hari → `distribute-gas` dari Treasury, lalu alarm bila Treasury juga kurang |
-| `drift-check` | `ops` | 1 jam | Bandingkan database dengan kontrak: `reserved`, `claimed`, `epochCount` |
+| `drift-check` | `ops` | 1 jam, 30 detik di `rehearsal` | Bandingkan database dengan kontrak: `reserved`, `claimed`, `epochCount` |
 | `recompute-audit` | `ops` | Harian | Ambil 5 epoch lama secara acak, unduh ledger lewat API publik, hitung ulang, bandingkan root di chain |
 | `backup` | `ops` | Harian | `pg_dump` terkompresi ke volume `ops`, simpan 7. Versi klien sama dengan server |
-| `prune` | `indexer` | Harian | Hapus policy tak terpakai > 7 hari, transfer yang sudah dirangkum checkpoint, dan log `ops_runs` > 90 hari |
+| `prune` | `indexer` | 1 jam | Hapus policy tak terpakai > 7 hari, transfer yang sudah dirangkum checkpoint, dan log `ops_runs` > 90 hari. Attester merangkum transfer di skemanya sendiri |
 
 ## 8. Profil distributor
 
@@ -289,13 +165,14 @@ Verifikasi memakai `publicClient.verifyTypedData` agar dompet kontrak (ERC-1271)
 2. `simulateContract` di blok terbaru. Revert → terjemahkan galat kontrak ke kode, jangan kirim.
 3. Kirim dengan nonce dari penghitung lokal yang dicocokkan dengan chain. Batas gas = estimasi × 1,3.
 4. Tunggu receipt, cek `status`, lalu tunggu event terbaca indexer.
-5. Tidak ada receipt dalam 60 detik: cari hash di RPC lain sebelum mengirim ulang dengan nonce yang sama.
+5. Tidak ada receipt: kirim lagi byte yang sama, dengan nonce yang sama, pada setiap putaran. Setelah 60 detik periksa nonce di chain. Transaksi baru dibuat hanya bila nonce itu sudah dipakai transaksi lain.
 6. Batas biaya per transaksi: `MAX_TX_FEE_WEI`. Terlewati → tahan dan alarm.
+7. Tepat sebelum menandatangani, publisher (`16` D-71) dan attester (`16` D-80) memeriksa sendiri apakah transaksi itu memang boleh mereka kirim. Baris di `outbox_txs` saja tidak cukup.
 
 ## 10. Urutan mulai dan ketahanan
 
-- Migrasi hanya dijalankan `api`. Service lain menunggu versi skema yang diharapkan sampai 5 menit, lalu berhenti dengan pesan jelas.
-- Semua pekerjaan idempoten. Kuncinya: `(distributor, period_start)` untuk epoch, `purpose` untuk transaksi, `(tx_hash, log_index)` untuk event.
+- Migrasi hanya dijalankan `ops`, jadi `ops` di-deploy lebih dulu. Service lain menunggu versi skema yang diharapkan sampai 5 menit, lalu berhenti dengan pesan jelas.
+- Semua pekerjaan idempoten. Kuncinya: `(distributor, period_start)` untuk epoch, `purpose` untuk transaksi, `(block_number, log_index, block_hash)` untuk event.
 - Kursor chain dan data yang dihasilkannya selalu ditulis dalam satu transaksi.
 - Setiap putaran worker punya batas waktu, dan galat satu distributor tidak menghentikan distributor lain.
 - Jam yang dipakai untuk keputusan adalah `timestamp` blok, bukan jam server.

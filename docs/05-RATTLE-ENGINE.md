@@ -59,7 +59,7 @@ Tujuan: menghasilkan toolchain, lalu biner mesin beserta verdict-nya. Satu volum
 4. `(cd antt && rustup target add x86_64-unknown-linux-musl)` lalu `cd rattle && ./bootstrap.sh`, di latar belakang dengan log ke `/forge/logs`. Build yang sehat bisa diam selama satu jam.
 5. Cek instalasi: `echo hello | bazel run //tests/programs/cat` mencetak `hello`.
 6. Simpan `build/rattle` dan SHA-256-nya di `/forge/toolchain/`.
-7. Build `engine/rattle`, salin hasil ke `/forge/artifacts/<git-sha>/`.
+7. Build `engine/rattle`, salin hasil ke `/forge/artifacts/<hash sumber>/`.
 
 **Memori.** Kebutuhan resmi bootstrap adalah 32 GiB, sedangkan dokumentasi Railway menyebut satu replika Pro maksimal **24 vCPU dan 24 GB**. Jadi bootstrap di Railway **mungkin gagal**, dan jalur cadangan harus siap sejak awal. Setelah toolchain jadi, build mesin sehari-hari (16 GiB) muat di Railway Pro.
 

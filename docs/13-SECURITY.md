@@ -33,12 +33,13 @@
 
 - Satu kunci hanya ada di satu service. Tidak ada kunci di Vercel.
 - Publisher dan attester tidak pernah berada di proses, container, atau role database yang sama.
-- Treasury tidak punya kuasa atas kontrak apa pun setelah deploy.
+- Treasury tidak punya kuasa atas factory atau distributor orang lain setelah deploy. Ia hanya pemilik distributor pembayaran pertamanya sendiri (`12` §7), seperti issuer mana pun.
 - Saldo operator dibatasi kebutuhan 30 hari.
 - Rotasi kunci operator membutuhkan factory baru untuk distributor baru. Distributor lama dialihkan oleh issuer masing-masing lewat *Schedule new operators*. UI menampilkan ajakan itu bila alamat operator sudah masuk daftar pensiun.
 
 - Mnemonic uji hanya ada di `rehearsal` dan `staging`. Mnemonic canary hanya di `production`.
-- `workbench`, `rattle-forge`, dan `chain` tidak memegang rahasia apa pun.
+- `workbench` dan `rattle-forge` tidak memegang rahasia apa pun. `chain` hanya memegang `CHAIN_ADMIN_SECRET`, yang membuka metode uji chain privat itu sendiri (`16` D-40).
+- `api`, satu-satunya service Azara yang bisa dicapai dari luar, tidak memegang kunci chain dan tidak punya peran database yang bisa mengubah tabel atau skema `attester`.
 - Service `ops` production memegang kunci Treasury. Setelah canary selesai, kunci itu hanya dipakai untuk membagikan gas.
 
 ## 4. Kode kontrak
@@ -61,7 +62,7 @@ Diterapkan publisher (memotong pool) dan attester (menolak lebih). Sisa pool iku
 
 Ditampilkan di `/security` dan wizard: `Each epoch pays out at most {limit}. Anything above that rolls into the next one.`
 
-Agent tidak pernah menaikkan batas ini. Pemilik bisa mengubah `MAX_POOL` di Railway sendiri, sebaiknya setelah ada peninjauan kontrak oleh pihak independen serta ≥ 30 epoch production tanpa insiden. Batas ini dijalankan service, bukan kontrak, jadi issuer dengan operator sendiri tidak terikat.
+Agent tidak pernah menaikkan batas ini. Pemilik bisa mengubahnya sendiri dengan baris `MAX_POOL=ETH=2,WETH=2,USDG=5000` di `owner.env`, lalu meminta deploy production. Kelima service harus memakai nilai yang sama, karena attester menolak pool di atas batasnya sendiri: bila naik, deploy `attester` lebih dulu, bila turun, `publisher` lebih dulu. Sebelum factory mainnet ada, gerbang menolak nilai di atas tabel ini. Menaikkannya sebaiknya setelah ada peninjauan kontrak oleh pihak independen serta ≥ 30 epoch production tanpa insiden. Batas ini dijalankan service, bukan kontrak, jadi issuer dengan operator sendiri tidak terikat.
 
 ## 6. Kejujuran
 

@@ -35,7 +35,7 @@ flowchart LR
 
 ## 2. Prinsip
 
-1. **Chain adalah sumber kebenaran.** Database boleh dihapus dan dibangun ulang dari chain ditambah berkas ledger.
+1. **Chain adalah sumber kebenaran.** Database boleh dihapus dan dibangun ulang dari chain ditambah berkas ledger. Factory yang sudah diganti hanya ditemukan bila alamatnya ada di `OLDER_FACTORIES` (`11` §8).
 2. **Uang tidak bergantung pada web.** Bila Azara mati, klaim masih bisa dilakukan lewat explorer dengan ledger dan proof yang bisa dihitung siapa pun.
 3. **Publisher dan attester tidak berbagi kunci, proses, skema database, atau mesin hitung.** Keduanya memakai paket pembaca log yang sama. Risiko bug bersama itu ditutup dengan rekonsiliasi saldo (`06` §6.4).
 4. **Deterministik.** Masukan yang sama menghasilkan byte yang sama di TypeScript, Rattle, dan browser.
@@ -51,7 +51,7 @@ flowchart LR
 | `publisher` | Worker, selalu nyala | 1 | Tidak | `PUBLISHER_PRIVATE_KEY` |
 | `attester` | Worker, selalu nyala | 1 | Tidak | `ATTESTER_PRIVATE_KEY` |
 | `ops` | Autopilot, atau sekali jalan | 1 | Tidak | `DEPLOYER_PRIVATE_KEY`, dompet uji di luar production |
-| `chain` | `anvil`, hanya `rehearsal` | 1 | Ya | Tidak |
+| `chain` | `anvil`, hanya `rehearsal` | 1 | Ya | Tidak. `CHAIN_ADMIN_SECRET` hanya membuka metode uji chain ini |
 | `workbench` | Terminal jarak jauh agent, hanya `rehearsal` | 0–1 | Tidak | Tidak |
 | `rattle-forge` | Dijalankan saat perlu, dengan volume | 0–1 | Tidak | Tidak |
 | `web` | Vercel | n/a | Ya | Tidak |
@@ -74,11 +74,10 @@ azara/
   reports/                      # phase reports, English
   deployments/                  # 46630.json, 4663.json (public addresses only)
   contracts/
-    foundry.toml  remappings.txt
+    foundry.toml  limits.json  mutate.mjs
     src/      AzaraDistributor.sol  AzaraFactory.sol  RevenueSplitter.sol
-    script/   Deploy.s.sol
-    test/     Distributor.t.sol  Factory.t.sol  Splitter.t.sol
-              DistributorInvariant.t.sol  RootParity.t.sol  mocks/
+    test/     AzaraDistributor.t.sol  AzaraFactory.t.sol  RevenueSplitter.t.sol
+              invariant/  RootParity.t.sol  mocks/
   packages/
     protocol/   # ledger, engine, policy, keccak, merkle, ABIs, vectors. Runs in browser and Node.
     chain/      # chain config, clients, log reader, block search, tx sender
@@ -88,8 +87,7 @@ azara/
     api/  indexer/  publisher/  attester/  ops/        # each with a Dockerfile
     chain/  workbench/  rattle-forge/                  # rehearsal only
   engine/
-    rust/       Cargo.toml  src/main.rs  src/core/*.rs    # fallback build, same algorithm
-    rattle/     MODULE.bazel  azara_core/  azara_engine/  # specs/, proofs/, src/
+    rust/       Cargo.toml  src/*.rs    # the engine that runs, see D-22
     vectors/    # canonical vectors from docs/04
   apps/
     web/        # Next.js

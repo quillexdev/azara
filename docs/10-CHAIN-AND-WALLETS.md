@@ -80,4 +80,4 @@ kebutuhan = 3 × (deploy factory + acceptance penuh)
 
 Bila saldo masuk kurang dari kebutuhan, `/launch` menampilkan kekurangannya. Bila lebih, kelebihannya tetap menjadi cadangan gas.
 
-**Batas transfer internal:** maksimal kebutuhan 30 hari per dompet operator. Tidak ada transfer ke alamat di luar daftar `deployments/<chainId>.json`.
+**Batas transfer internal:** maksimal kebutuhan 30 hari per dompet operator. Di luar itu Treasury hanya mengirim ke dompet uji atau canary lingkungannya dan ke distributor miliknya sendiri. `ops` menolak menandatangani transfer lain.

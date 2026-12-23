@@ -13,11 +13,11 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 | `RECOMPUTE_MISMATCH` | Kritis | `recompute-audit` gagal, atau ledger sebuah epoch hilang dan tidak bisa dihitung lagi |
 | `EPOCH_HELD` | Tinggi | Job berstatus `held` selain `CANCELLED_BY_ISSUER`, atau epoch yang gagal dihitung 8 kali berturut-turut (sekitar satu jam), bila distributornya berisi paling sedikit seperseribu batas per epoch |
 | `NO_VERDICT` | Tinggi | Attester belum menjawab usulan setelah 2 jam atau setengah `staleAfter` |
-| `LOW_GAS` | Tinggi | Saldo operator < kebutuhan 7 hari |
+| `LOW_GAS` | Tinggi | Saldo operator < kebutuhan 7 hari dan Treasury tidak bisa mengisinya |
 | `LOW_SPACE` | Tinggi | Database memakai lebih dari 70% `DATABASE_MAX_GB`. Di atas itu, epoch yang besar dibanding pembayarannya menunggu, dan di atas 97% semua epoch (`16` D-72) |
-| `FEE_TOO_HIGH` | Tinggi | Biaya satu transaksi di atas `MAX_TX_FEE_WEI`, jadi belum dikirim |
-| `INDEXER_LAG` | Tinggi | > 5 menit di belakang chain, atau event sebuah distributor tidak bisa diterapkan |
-| `TASK_FAILING` | Tinggi | Satu tugas di dalam service gagal terus selama 5 menit |
+| `FEE_TOO_HIGH` | Tinggi | Biaya satu transaksi publisher atau attester di atas `MAX_TX_FEE_WEI`, jadi belum dikirim. Treasury menunggu 5 menit, lalu langkahnya gagal |
+| `INDEXER_LAG` | Tinggi | > 5 menit di belakang chain, atau event sebuah distributor maupun transfer sebuah token tidak bisa dibaca selama 5 menit |
+| `TASK_FAILING` | Tinggi | Satu tugas di dalam service gagal terus selama 5 menit (di autopilot 15 atau 30 menit), job harian gagal dua kali berturut-turut, transaksi tanpa receipt selama beberapa menit, atau mesin kedua tidak bisa dimuat |
 | `LAUNCH_STOPPED` | Tinggi | Autopilot berhenti dan butuh perhatian |
 | `ENGINE_HASH` | Kritis | SHA-256 biner tidak cocok saat mulai |
 | `BACKUP_FAILED` | Sedang | Backup harian gagal |
@@ -30,13 +30,13 @@ Dalam 1 jam setelah dikonfirmasi: `ops notice <teks>`. Teks biasa berbahasa Ingg
 **Usulan atau persetujuan yang tidak dikenal (kemungkinan kunci bocor)**
 1. Kunci yang masih aman segera `cancel` semua epoch `Proposed` dan `Review` yang tidak dikenal. Service melakukan ini otomatis untuk `UNEXPECTED_*`.
 2. Hentikan service yang kuncinya dicurigai.
-3. Pindahkan sisa ETH operator ke Treasury.
-4. Buat kunci baru, deploy factory baru, tandai operator lama pensiun, tampilkan ajakan mengganti operator di setiap distributor terkait.
+3. Biarkan sisa ETH di dompet operator itu. Isinya paling banyak gas untuk 30 hari, service menolak mengirimnya, dan memindahkannya dengan tangan berarti membuka kunci di komputer lain.
+4. Buat kunci baru dan deploy factory baru (`11` §8). Operator lama lalu tercatat pensiun, dan setiap distributor yang masih menyebutnya menampilkan ajakan mengganti operator dengan tautan ke halaman Manage.
 5. Tulis laporan kejadian di `reports/incidents/`.
 
 **Attester menolak**
 1. Bandingkan alasan A2–A10 di `attester.reviews`.
-2. Jalankan kedua mesin atas ledger yang sama di `ops`.
+2. `ops compare-engines <distributor> <epoch>` menjalankan kedua mesin atas ledger epoch itu, dan membandingkan hasilnya dengan kontrak.
 3. Bila mesin berbeda hasil: hentikan publisher untuk **semua** distributor, karena satu di antaranya salah. Temukan ledger terkecil yang menimbulkan perbedaan, tambahkan ke vektor, perbaiki, uji ulang, lanjutkan.
 4. Bila masukan berbeda: periksa RPC dan kursor. Attester dan publisher sudah membaca ulang transfer token itu sekali.
 5. Setelah penyebabnya hilang: `ops release-hold <distributor>`. Publisher lalu menghitung periode itu lagi.

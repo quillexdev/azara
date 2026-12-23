@@ -45,7 +45,8 @@ invariant and mutation tests and a static analyzer, and read line by line severa
 the engineer who wrote them. See `reports/run-1/S3.md`.
 
 - Effect: a mistake that all of this missed could cost the funds in a distributor.
-- Solution: have them reviewed before raising the value limits in `MAX_POOL`.
+- Solution: have them reviewed before raising the value limits with `MAX_POOL` in `owner.env`,
+  see `docs/13-SECURITY.md` section 5.
 
 ## Value limits are kept by the services
 
@@ -56,17 +57,23 @@ the contract. A distributor whose issuer appoints other operators is not bound b
 
 - Funds that no epoch has reserved can only be paid out through an epoch. If the keys of
   the issuer, the publisher and the attester are all lost, they stay in the distributor.
-- An epoch whose policy file is lost, or whose policy names another asset or network, cannot
-  be computed by Azara. The issuer can appoint operators who settle it in another way.
+- An epoch whose policy file is lost, or whose policy names an asset, network, period or token
+  that Azara doesn't support, cannot be computed by Azara. That can only happen to a distributor
+  that was created without the website. The issuer can appoint operators who settle it in
+  another way.
+- When Azara replaces its operators, for example after a stolen key, old distributors keep the
+  old ones until their issuers schedule the new ones. Their pages say so.
 - Policy files and ledgers are stored in Azara's database and its backups. The hash of each
   is on chain, so any copy that somebody saved can be checked and used.
 
 ## Capacity
 
 - **One epoch holds at most 500,000 transfers and 100,000 recipients.** When several periods
-  are over and don't fit together, an epoch covers as many of them as fit and pays their part
-  of the funds, also when that is less than the minimum pool. When one period alone is too
-  large, or when that part is too small to pay anybody, the payouts of that token wait.
+  are over and their transfers don't fit together, an epoch covers as many of them as fit and
+  pays their part of the funds, also when that is less than the minimum pool. When one period
+  alone has too many transfers, when an epoch would pay more than 100,000 recipients or need a
+  ledger above 120 MB, or when that part is too small to pay anybody, the payouts of that token
+  wait.
   - Effect: somebody who spends about 0.04 ETH on gas for 500,000 transfers within one period
     delays the payouts of a token. No funds are lost, and the issuer can appoint other operators.
   - Solution: raise `MAX_EPOCH_TRANSFERS` or `MAX_EPOCH_RECIPIENTS` in all services, then run

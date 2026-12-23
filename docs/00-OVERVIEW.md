@@ -31,9 +31,10 @@ Opsional, taruh di berkas `owner.env` di folder ini (diabaikan git). Kosongkan y
 ```
 RPC_URL_PRIMARY=        # mainnet, misalnya Alchemy
 RPC_URL_SECONDARY=      # mainnet, penyedia berbeda
-WC_PROJECT_ID=          # WalletConnect
+WC_PROJECT_ID=          # WalletConnect, belum dipakai (docs/16 D-64)
 CUSTOM_DOMAIN=
-ALERT_WEBHOOK_URL=
+ALERT_WEBHOOK_URL=      # menerima alarm dari staging dan production
+MAX_POOL=               # batas per epoch di mainnet, misalnya ETH=2,WETH=2,USDG=5000 (docs/13 §5)
 RATTLE_SSH_TARGET=      # user@host, Linux x86-64, 12 core, RAM 32 GB
 ```
 

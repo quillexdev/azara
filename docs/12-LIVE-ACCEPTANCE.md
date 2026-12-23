@@ -15,7 +15,7 @@ Yang **tidak** bisa dibuktikan di `rehearsal` dan baru teruji di testnet: perila
 | Suite | `rehearsal` | `staging` | `production` |
 |---|:-:|:-:|:-:|
 | `contracts`, `engine` | ✓ | | |
-| `pre-contract` (§4) | | ✓ sebelum kontrak | ✓ sebelum kontrak |
+| `pre-contract` (§4) | ✓ bagian dari `all` | ✓ sebelum kontrak | ✓ sebelum kontrak |
 | `chain` (§2) | ✓ | ✓ | |
 | `faults` (§3) | ✓ | | |
 | `api` | ✓ | ✓ | baca saja |
@@ -36,7 +36,7 @@ Periode 60 detik di `rehearsal`, 600 detik di `staging`.
 | C3 | Epoch otomatis penuh: propose → attest → review → open | Tanpa campur tangan. Diusulkan ≤ 3 menit setelah blok aman |
 | C4 | Klaim sendiri, klaim untuk orang lain, `Claim all` 5 epoch lewat Multicall3 | Saldo penerima naik tepat sesuai `amount` |
 | C5 | `holders-twab` atas token uji, 25 dompet, transfer acak selama jendela | Jatah sama dengan perhitungan `ops` yang ditulis terpisah |
-| C6 | Dompet membeli besar 1 blok sebelum periode berakhir | Jatahnya mendekati nol, sesuai rumus |
+| C6 | Dompet membeli besar beberapa detik sebelum periode berakhir (3 di `rehearsal`, 10 di `staging`) | Jatahnya mendekati nol dan persis sesuai rumus. Pembelian yang masuk lebih dari seperdua puluh periode sebelum akhir diulang |
 | C7 | Pengecualian pool dan burn, serta distributor yang memegang token yang sama | Semuanya tidak ada di pohon |
 | C8 | Issuer membatalkan saat review, lalu *Propose again* | Periode sama, ID baru, klaim berhasil |
 | C9 | Pool di bawah minimum | Tidak ada epoch, periode bergabung |
@@ -55,7 +55,7 @@ Distributor yang dibuat suite di `staging` hanya terlihat selama suite berjalan.
 
 | ID | Gangguan | Lulus bila |
 |---|---|---|
-| F1 | Publisher uji mengusulkan root salah. Memakai factory uji dengan publisher milik `ops` dan attester milik service | Attester membatalkan setelah dua pemeriksaan, alarm muncul, tidak ada dana keluar |
+| F1 | Publisher uji mengusulkan root salah. Memakai distributor resmi yang publisher-nya diganti ke kunci milik `ops`, dengan attester milik service (`16` D-44) | Attester membatalkan setelah dua pemeriksaan, alarm muncul, tidak ada dana keluar |
 | F2 | Ledger diubah satu byte di database | Attester menolak pada A2, browser menampilkan `No match` |
 | F3 | RPC A mati | Beralih ke cadangan, tidak ada transaksi ganda |
 | F4 | RPC B mati | Attester diam, tidak menyetujui apa pun |
