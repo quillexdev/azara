@@ -5,8 +5,6 @@ export type Hex = `0x${string}`;
 /** An account address. Inside Azara it is always lowercase. */
 export type Address = `0x${string}`;
 
-export type Mode = "holders-twab" | "fixed-split";
-
 // ------------------------------------------------------------------- policy
 
 type PolicyCommon = {

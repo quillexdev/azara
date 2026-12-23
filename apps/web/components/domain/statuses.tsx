@@ -1,4 +1,4 @@
-import type { EpochState, PayoutStatus } from "@azara/protocol/api";
+import type { EpochState } from "@azara/protocol/api";
 import { StatusTag } from "@/components/ui/status-tag.tsx";
 import type { Tone } from "@/components/ui/status-tag.tsx";
 import type { GlyphKind } from "@/components/ui/leaf-glyph.tsx";
@@ -15,24 +15,8 @@ const EPOCH: Record<EpochState, Look> = {
   closed: { text: "Closed", tone: "neutral", glyph: "outline" },
 };
 
-const PAYOUT: Record<PayoutStatus, Look> = {
-  claimable: { text: "Ready to claim", tone: "blossom", glyph: "full" },
-  upcoming: { text: "Coming up", tone: "neutral", glyph: "half" },
-  claimed: { text: "Claimed", tone: "leaf", glyph: "full" },
-  expired: { text: "Expired", tone: "neutral", glyph: "outline" },
-};
-
 export function EpochStatus({ status }: { status: EpochState }) {
   const { text, tone, glyph } = EPOCH[status];
-  return (
-    <StatusTag glyph={glyph} tone={tone}>
-      {text}
-    </StatusTag>
-  );
-}
-
-export function PayoutStatusTag({ status }: { status: PayoutStatus }) {
-  const { text, tone, glyph } = PAYOUT[status];
   return (
     <StatusTag glyph={glyph} tone={tone}>
       {text}

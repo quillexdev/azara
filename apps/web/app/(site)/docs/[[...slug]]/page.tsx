@@ -10,7 +10,7 @@ type Props = { params: Promise<{ slug?: string[] }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug = [] } = await params;
   const guide = findGuide(slug);
-  if (guide === undefined) return {};
+  if (guide === undefined) notFound();
   return { title: `${guide.title} · Docs`, description: guide.description, alternates: { canonical: guidePage(guide) } };
 }
 

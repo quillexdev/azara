@@ -58,5 +58,3 @@ export const DOC_PAGES = [
     description: "Short answers about operators, shares, dust, failed claims and what happens if Azara stops.",
   },
 ] as const satisfies readonly DocPage[];
-
-export type DocSlug = (typeof DOC_PAGES)[number]["slug"];

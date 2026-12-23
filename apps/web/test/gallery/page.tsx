@@ -11,7 +11,7 @@ import { HowItWorks } from "@/components/branch/how-it-works.tsx";
 import { PolicyDiff } from "@/components/domain/policy-diff.tsx";
 import { PolicySentence } from "@/components/domain/policy-sentence.tsx";
 import { recipientsText } from "@/components/domain/policy-text.ts";
-import { EpochStatus, PayoutStatusTag } from "@/components/domain/statuses.tsx";
+import { EpochStatus } from "@/components/domain/statuses.tsx";
 import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
 import { elements } from "@/components/mdx/elements.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
@@ -126,9 +126,6 @@ export default async function Gallery({ searchParams }: { searchParams: Promise<
         <div className="flex flex-wrap gap-x-6 gap-y-3">
           {(["proposed", "stale", "review", "open", "ended", "cancelled", "closed"] as const).map((status) => (
             <EpochStatus key={status} status={status} />
-          ))}
-          {(["claimable", "upcoming", "claimed", "expired"] as const).map((status) => (
-            <PayoutStatusTag key={status} status={status} />
           ))}
         </div>
       </Show>

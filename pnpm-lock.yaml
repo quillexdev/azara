@@ -389,9 +389,6 @@ importers:
       '@azara/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@azara/protocol':
-        specifier: workspace:*
-        version: link:../../packages/protocol
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)

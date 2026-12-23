@@ -141,7 +141,7 @@ checks one after the other.
 | Rows | `DataTable`, a list on phones. Numbers get `isNumber` and stay on one line, `Moment` is a date that takes two when it has to. `isWide` for more columns than a small tablet has room for, `hasNotes` for titles with notes below them. `DiffTable`, `PolicyDiff` and `OperatorsDiff` for before and after |
 | A long list from the server | `Pager` with links to its first and next page, `SearchForm` for a search that has a link of its own. Both work without JavaScript |
 | Steps in time | `Timeline`, `Countdown`, `Progress` for work that moves on |
-| A state | `EpochStatus`, `PayoutStatusTag`, both made of `StatusTag` |
+| A state | `EpochStatus`, made of `StatusTag` |
 | A form | `Field` with `Input`, `Textarea` or `Select`; `Checkbox`, `RadioGroup`, `StepWizard`. After a failed check call `focusFirstError(form)` |
 | Extra details | `Disclosure`, `Dialog`, `CodeBlock`. `Notice` for what has to be read before the rest |
 | The rules of a distributor | `PolicySentence`, and `recipientsText()` for a cell |
