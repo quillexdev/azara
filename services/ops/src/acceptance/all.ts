@@ -31,9 +31,18 @@ async function play({ env, database: { db }, log, signal }: AllRun): Promise<Out
   };
 }
 
-const withScenarios = z.object({ scenarios: z.array(z.object({ id: z.string(), result: z.string(), reason: z.string().nullable(), seconds: z.number() })) });
+const scenario = z.object({
+  id: z.string(), result: z.string(), reason: z.string().nullable(), seconds: z.number(),
+  evidence: z.object({ repeatedAfter: z.unknown() }).partial().nullish(),
+});
+const withScenarios = z.object({
+  scenarios: z.array(scenario.transform(({ evidence, ...rest }) => (evidence?.repeatedAfter === undefined ? rest : { ...rest, repeatedAfter: evidence.repeatedAfter }))),
+});
 
-/** Leaves out the evidence, which is in the line that each scenario has written. */
+/**
+ * Leaves out the evidence, which is in the line that each scenario has written. Only a first try
+ * that failed stays, because a scenario that needed a second one is no clean pass.
+ */
 export function summarize(run: Awaited<ReturnType<typeof lastRun>>, since: Date): { passed: boolean; [detail: string]: unknown } {
   if (run === null || run.startedAt < since) return { passed: false, error: "it has not run" };
   const { passed, summary, startedAt, finishedAt } = run;

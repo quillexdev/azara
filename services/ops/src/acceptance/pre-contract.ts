@@ -1,5 +1,6 @@
 // What has to be right while there are no contracts yet. After this only the owner's money is
-// missing, and nobody looks again before it arrives. See docs/12 section 4.
+// missing, and nobody looks again before it arrives. See docs/12 section 4. When these contracts
+// follow older ones, everything goes on working for those in the meantime. See D-107 and D-108.
 import { createReader } from "@azara/chain/clients";
 import { formatAmount } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
@@ -33,16 +34,19 @@ const NEW_BLOCK_WITHIN_MS = 60_000;
 const LOOK_EVERY_MS = 1_000;
 const PAGE_WITHIN_MS = 60_000;
 const NOT_YET = "Contracts aren't live on this network yet.";
+const hasOlderContracts = ({ env }: EarlyRun): boolean => env.OLDER_FACTORIES.length > 0;
 
 type Rpc = { host: string; client: PublicClient };
 type Early = { run: EarlyRun; api: Api; treasury: Address; rpcs: readonly Rpc[] };
 
-async function findServices({ run: { env, database: { db }, signal }, api }: Early, { evidence }: Notes): Promise<void> {
+async function findServices({ run, api }: Early, { evidence }: Notes): Promise<void> {
+  const { env, database: { db }, signal } = run;
+  const isAtWork = hasOlderContracts(run);
   const { status: ready } = await fetch(`${env.PUBLIC_API_URL}/readyz`, { signal: AbortSignal.any([signal, AbortSignal.timeout(ANSWER_WITHIN_MS)]) });
   mustEqual("the answer of the API about itself", ready, 200);
   const beats = await readBeats(db);
   mustEqual("what is wrong with the services", [...WAITING, "ops"].flatMap((name) => whyNotAlive(beats, name, env.APP_COMMIT) ?? []), []);
-  mustEqual("what the services do", WAITING.map((name) => beats.get(name)?.detail.state), WAITING.map(() => "awaiting_contracts"));
+  mustEqual("what the services do", WAITING.map((name) => beats.get(name)?.detail.state), WAITING.map(() => (isAtWork ? "working" : "awaiting_contracts")));
   // The factory names both for good, so they have to hold the keys of the addresses that it gets.
   const { publisher, attester } = operatorsOf(env);
   mustEqual("the wallets of the operators", ["publisher", "attester"].map((name) => beats.get(name)?.detail.wallet), [publisher, attester]);
@@ -50,14 +54,15 @@ async function findServices({ run: { env, database: { db }, signal }, api }: Ear
   const status = await api.get("/v1/status", statusResponse);
   mustEqual("the contracts on the status page", status.contractsReady, false);
   mustEqual("the services on the status page", Object.fromEntries(status.services.map(({ name, state }) => [name, state])), {
-    api: "ok", ...Object.fromEntries(WAITING.map((name) => [name, "waiting"])),
+    api: "ok", ...Object.fromEntries(WAITING.map((name) => [name, isAtWork ? "ok" : "waiting"])),
   });
   mustEqual("the versions of the services", [...new Set(status.services.map(({ version }) => version))], [env.APP_COMMIT]);
   evidence({ version: env.APP_COMMIT, overall: status.overall, publisher, attester });
 }
 
 /** The address follows from the first transaction of the Treasury, so the Treasury must not have sent any. */
-async function announceFactory({ run: { env }, api, treasury, rpcs }: Early, { evidence }: Notes): Promise<void> {
+async function announceFactory({ run, api, treasury, rpcs }: Early, { evidence }: Notes): Promise<void> {
+  const { env } = run;
   const planned = planContracts(env.APP_ENV, treasury);
   const [factory] = planned;
   // Whoever compares a website with the repository has to find this one there. The workbench can
@@ -71,7 +76,8 @@ async function announceFactory({ run: { env }, api, treasury, rpcs }: Early, { e
   }
   const [config, { items }] = await Promise.all([api.get("/v1/config", configResponse), api.get("/v1/distributors", distributorsResponse)]);
   mustEqual("the factory that everybody is told about", config.factory, factory.address);
-  mustEqual("whether the contracts are ready, and how many distributors there are", [config.contractsReady, items.length], [false, 0]);
+  mustEqual("whether the contracts are ready", config.contractsReady, false);
+  if (!hasOlderContracts(run)) mustEqual("how many distributors there are", items.length, 0);
   for (const { host, client } of rpcs) {
     const [code, sent] = await Promise.all([client.getCode({ address: factory.address }), client.getTransactionCount({ address: treasury })]);
     mustEqual(`the code of the factory at ${host}`, code, undefined);
@@ -156,17 +162,20 @@ async function askOwner({ run, api, treasury }: Early, { evidence }: Notes): Pro
   evidence({ address, amount: `${amount} testnet ETH`, balanceWei });
 }
 
-/** A closed site says that it opens soon, and never that there is something to pay. */
+/** A closed site says that it opens soon, and never that there is something to pay. One that has opened for older contracts stays open. */
 async function keepClosed({ run, api }: Early, { evidence }: Notes): Promise<void> {
   const { env, signal } = run;
-  mustEqual("whether the site is open", (await api.get("/v1/config", configResponse)).siteOpen, false);
-  const home = await fetch(env.WEB_URL, { signal: AbortSignal.any([signal, AbortSignal.timeout(ANSWER_WITHIN_MS)]) });
-  const text = await home.text();
-  for (const sentence of ["Azara opens soon.", "Revenue payouts anyone can recompute, on Robinhood Chain."]) must(text.includes(sentence), `the opening page doesn't say "${sentence}"`);
+  const { siteOpen } = await api.get("/v1/config", configResponse);
+  if (!hasOlderContracts(run)) mustEqual("whether the site is open", siteOpen, false);
   await withBrowser(siteOf(run), async (context) => {
     const page = await context.newPage();
     mustEqual("the answer of /launch", (await page.goto("/launch", { timeout: PAGE_WITHIN_MS }))?.status(), 404);
   });
+  evidence({ siteOpen, launch: 404 });
+  if (siteOpen) return;
+  const home = await fetch(env.WEB_URL, { signal: AbortSignal.any([signal, AbortSignal.timeout(ANSWER_WITHIN_MS)]) });
+  const text = await home.text();
+  for (const sentence of ["Azara opens soon.", "Revenue payouts anyone can recompute, on Robinhood Chain."]) must(text.includes(sentence), `the opening page doesn't say "${sentence}"`);
   // The first page that the public ever sees. The web suite only knows the open site.
   const found = await withBrowser({ ...siteOf(run), secret: null }, async (context) => {
     const page = await context.newPage();
@@ -175,7 +184,7 @@ async function keepClosed({ run, api }: Early, { evidence }: Notes): Promise<voi
     return await lookAround(page, "opening");
   });
   mustEqual("what is wrong with the opening page", found, { overflow: [], violations: [] });
-  evidence({ home: home.status, launch: 404 });
+  evidence({ home: home.status });
 }
 
 async function copyDatabase({ run: { env, database: { db }, signal } }: Early, { evidence }: Notes): Promise<void> {
