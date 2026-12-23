@@ -317,9 +317,25 @@ describe("an epoch", () => {
     await trade(3);
     await round();
     expect(await epochs(address)).toMatchObject([{ status: "proposed", periodStart: startAt, periodEnd: startAt + 2n * PERIOD, pool: (2n * ETHER) / 3n }]);
-    // Nobody expects a payout from so little, so nobody has to look.
+    // More funds may still help, so nobody has to look.
     expect(await jobs(forNobody.address)).toMatchObject([{ state: "rolled_over", periodEnd: startAt + 3n * PERIOD, lastErrorCode: "NO_RECIPIENTS" }]);
     expect(alerts).toEqual([]);
+  });
+
+  it("raises an alarm when nobody would be paid even from the largest pool", async () => {
+    const azara = await deployAzara(chain);
+    const { db, round, epochs, jobs, alerts } = await start(azara);
+    const rules = fixed({ minAmount: String(2n * ETHER) });
+    const { address } = await open(azara, db, rules, { fund: 2n * ETHER - 1n });
+    await chain.wait(PERIOD);
+    await round();
+    expect(await jobs(address)).toMatchObject([{ state: "rolled_over", lastErrorCode: "NO_RECIPIENTS" }]);
+    expect(alerts).toEqual([]);
+    await chain.send(ISSUER, address, "0x", 1n);
+    await chain.wait(PERIOD);
+    await round();
+    expect(await epochs(address)).toEqual([]);
+    expect(alerts).toEqual(["EPOCH_HELD"]);
   });
 
   it("pays at most the limit, and the rest later", async () => {

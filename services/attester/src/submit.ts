@@ -231,8 +231,12 @@ async function decide(context: Attester, subject: Subject, signal: AbortSignal):
     await saveReview(db, context, subject, { attempt, verdict: "rechecking", checks: result.checks });
     return;
   }
-  // First the alarm, because sending the transaction can fail.
-  alert("ATTESTER_REJECTED", `epoch ${epoch.id} of ${state.address} failed ${failed.map(({ id }) => id).join(", ")}`, { ...about, failed });
+  // First the alarm, because sending the transaction can fail. Anybody can send funds right before a
+  // proposal, as often as they like. Without the epoch in its text, that alarm comes every six hours at most.
+  const isAboutFunds = failed.every(({ id }) => id === "A8");
+  alert("ATTESTER_REJECTED", isAboutFunds
+    ? `proposals for ${state.address} pay out something else than its funds (A8)`
+    : `epoch ${epoch.id} of ${state.address} failed ${failed.map(({ id }) => id).join(", ")}`, { ...about, failed });
   await conclude(context, subject, { attempt, verdict: "cancelled", checks: result.checks }, signal);
 }
 

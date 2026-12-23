@@ -191,7 +191,7 @@ async function findStep(context: Publisher, state: DistributorState, safe: Block
   const epochId = state.last === null ? null : Number(state.last.id);
   const job = await readJob(db, key);
   if (job?.state === "built" && (job.epochId ?? 0) > (epochId ?? 0)) {
-    await followProposal(context, key, job);
+    await followProposal(context, state, key, job);
     return null;
   }
   const next = plan({
@@ -331,7 +331,7 @@ async function propose(context: Publisher, { key, job }: Build, order: EpochOrde
 
 /** Decides what a failed attempt means for the job. */
 async function noteProblem(context: Publisher, { key, job, order, epochId }: Build, error: unknown): Promise<void> {
-  const { db, log } = context;
+  const { db, config, log } = context;
   const { distributor, periodEnd, policy } = order;
   const attempt = (job?.attempt ?? 0) + 1;
   const code = error instanceof AzaraError ? error.code : null;
@@ -339,6 +339,9 @@ async function noteProblem(context: Publisher, { key, job, order, epochId }: Bui
   if (code === "BLOCK_NOT_FOUND") return; // the indexer is still reading, so try again in the next round
   if (code === "NO_RECIPIENTS") {
     await saveJob(db, key, { state: "rolled_over", epochId, periodEnd, lastErrorCode: code });
+    if (order.pool < maxPoolOf(config, policy.asset)) return; // more funds may help
+    const nobody = "nobody reaches the minimum payout, although it would pay out as much as one epoch can";
+    reportHold(context, { address: distributor, asset: policy.asset }, order.pool, { code: null, reason: nobody });
     return;
   }
   const hold = async (holdCode: HoldCode) => {
@@ -373,7 +376,8 @@ async function noteProblem(context: Publisher, { key, job, order, epochId }: Bui
 }
 
 /** Looks after an epoch that was computed, but is not on the chain yet. */
-async function followProposal({ db, outbox, log }: Publisher, key: JobKey, job: JobRow): Promise<void> {
+async function followProposal(context: Publisher, state: DistributorState, key: JobKey, job: JobRow): Promise<void> {
+  const { db, outbox, log } = context;
   const { epochId, dataHash } = job;
   if (epochId === null || dataHash === null) throw new Error(`the job of ${key.distributor} was built without an epoch`);
   const tx = await outbox.find(proposePurpose(key.distributor, epochId, dataHash));
@@ -387,4 +391,7 @@ async function followProposal({ db, outbox, log }: Publisher, key: JobKey, job: 
       state: "building", epochId: epochId > 1 ? epochId - 1 : null, attempt, lastError: reason, nextRunAt: later(attempt, 15_000, 10 * MINUTE),
     });
   });
+  if (attempt >= FAILURES_BEFORE_ALARM) {
+    reportHold(context, state, state.available, { code: null, reason: `its proposal has failed ${FAILURES_BEFORE_ALARM} times, ${reason}` });
+  }
 }
