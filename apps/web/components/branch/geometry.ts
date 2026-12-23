@@ -32,9 +32,19 @@ export type BranchLayout = {
   /** The middle of the stem from the tip to the base, for the line that grows during a recompute. */
   spine: string;
   base: { x: number; y: number };
-  /** Stands for all payouts that are too small to be drawn. Null when there are none. */
-  bud: { x: number; y: number; angle: number } | null;
+  /** Stands for all payouts that are too small to be drawn, with a place for the words that count them. Null when there are none. */
+  bud: { x: number; y: number; angle: number; label: LabelPlace } | null;
 };
+
+export type LabelPlace = {
+  x: number;
+  y: number;
+  /** Which part of the words stands at this point. */
+  anchor: Anchor;
+  /** How far below this point the words stand, in pixels of the screen. */
+  shift: number;
+};
+type Anchor = "start" | "middle" | "end";
 
 export const VIEW = { width: 600, height: 560 };
 /** Outline of a leaf that is one unit long, attached at the origin and pointing along the x axis. */
@@ -44,8 +54,19 @@ export const VEINS_PATH = `${MIDRIB}M.16-.01Q.2-.12.31-.19M.38-.01Q.42-.13.54-.2
 /** For large leaves, which would look empty with so few veins. */
 export const FINE_VEINS_PATH = `${MIDRIB}M.1-.01Q.13-.11.22-.17M.22-.01Q.25-.13.36-.21M.35-.01Q.39-.13.51-.21M.48-.01Q.52-.11.64-.18M.61-.01Q.65-.09.75-.14M.74-.01Q.77-.06.855-.09M.14 0Q.17.1.27.16M.27 0Q.3.11.42.18M.4 0Q.44.11.56.175M.53 0Q.57.09.68.145M.66 0Q.7.07.79.11M.78 0Q.81.04.88.065`;
 
+export const BUD_LENGTH = 17;
+
 /** Room for the texts at the base and at the tip. */
 const MARGIN = { top: 34, side: 16, bottom: 46 };
+/** The drawing is this many pixels wide on a phone, on a tablet and at most. The words keep their size. */
+const WIDTHS = [295, 420, 560];
+/** In pixels, with a little air around the words. Above the drawing, its sheet has room for them too. */
+const WORDS = { letter: 7, above: 12, below: 5, air: 2, overTop: 12 };
+/** From the best place for the words at the bud to the last one. */
+const LABEL_SHIFTS = [-6, -14, -22, -30, -38, -46, -54];
+const LABEL_ANCHORS: readonly { anchor: Anchor; before: number }[] = [
+  { anchor: "middle", before: 0.5 }, { anchor: "start", before: 0 }, { anchor: "end", before: 1 },
+];
 /** So that a single leaf doesn't fill the whole drawing. */
 const LONGEST_LEAF = 300;
 /** The only leaves that aren't to scale. Without a size they could be neither seen nor touched. */
@@ -84,7 +105,8 @@ export function layoutBranch(root: Hex, payouts: readonly BranchPayout[], recipi
   const tree = growTree(measure(payouts));
   const count = tree === null ? 0 : tree.size;
   const twigs = tree === null ? [] : cut(tree, Math.max(5, Math.ceil(1.7 * Math.sqrt(count))));
-  const hasBud = recipients > payouts.length;
+  const rest = recipients - payouts.length;
+  const hasBud = rest > 0;
 
   const spine = bendSpine(random, 2 + 1.1 * Math.sqrt(count));
   const placed: Twig[] = [];
@@ -111,7 +133,7 @@ export function layoutBranch(root: Hex, payouts: readonly BranchPayout[], recipi
     side = -side;
     end = at + 2 * STEP;
   });
-  return fit({ spine, end: hasBud ? clearTip(spine, end, taken) : end, placed, hasBud });
+  return fit({ spine, end: hasBud ? clearTip(spine, end, taken) : end, placed, rest });
 }
 
 // ------------------------------------------------------------- leaves
@@ -239,11 +261,13 @@ type Drawing = {
   spine: Spine;
   end: number;
   placed: Twig[];
-  hasBud: boolean;
+  /** How many payouts have no leaf. */
+  rest: number;
 };
 
 /** Turns, scales and moves everything so that it fills the view box. */
-function fit({ spine, end, placed, hasBud }: Drawing): BranchLayout {
+function fit({ spine, end, placed, rest }: Drawing): BranchLayout {
+  const hasBud = rest > 0;
   const stem = spine.slice(0, Math.round(end / STEP) + 1);
   const leaves = placed.flatMap((twig) => twig.leaves);
   const longest = leaves.reduce((most, { length }) => Math.max(most, length), 0.001);
@@ -277,11 +301,12 @@ function fit({ spine, end, placed, hasBud }: Drawing): BranchLayout {
   const middle = stem.map((point) => ({ ...place(point), angle: point.angle + turn }));
   const tip = middle.at(-1) ?? { x: 0, y: 0, angle: -90 };
   const base = middle[0] ?? tip;
+  const drawn = leaves.map((leaf) => ({
+    account: leaf.account, x: round(place(leaf).x), y: round(place(leaf).y), angle: round(leaf.angle + turn),
+    length: round(Math.max(SHORTEST_LEAF, leaf.length * scale)),
+  }));
   return {
-    leaves: leaves.map((leaf) => ({
-      account: leaf.account, x: round(place(leaf).x), y: round(place(leaf).y), angle: round(leaf.angle + turn),
-      length: round(Math.max(SHORTEST_LEAF, leaf.length * scale)),
-    })),
+    leaves: drawn,
     stem: taper(middle, placed, scale),
     twigs: placed.flatMap(({ from, to, leaves: own }) =>
       to === null ? [] : [{ path: line([place(pointAt(spine, from)), place(to)]), width: round(2 * thickness(own, scale)) }],
@@ -289,8 +314,38 @@ function fit({ spine, end, placed, hasBud }: Drawing): BranchLayout {
     stalks: leaves.map((leaf) => line([place(leaf.foot), place(leaf)])).join(""),
     spine: line(middle.filter((_, index) => index % 4 === 0 || index === middle.length - 1).toReversed()),
     base: { x: round(base.x), y: round(base.y) },
-    bud: hasBud ? { x: round(tip.x), y: round(tip.y), angle: round(tip.angle) } : null,
+    bud: hasBud ? { x: round(tip.x), y: round(tip.y), angle: round(tip.angle), label: placeLabel(endOf(tip, tip.angle, BUD_LENGTH), drawn, rest) } : null,
   };
+}
+
+/** Finds the place at the bud where the words cover the fewest leaves, on small and large screens. Nearly always it is none. */
+function placeLabel({ x, y }: Point, leaves: readonly PlacedLeaf[], rest: number): LabelPlace {
+  const circles = leaves.flatMap(cover);
+  const width = WORDS.letter * `+${rest.toLocaleString("en")} more`.length;
+  const countCovered = (before: number, shift: number) =>
+    WIDTHS.reduce((sum, pixels) => {
+      const unit = VIEW.width / pixels;
+      const left = x - (before * width + WORDS.air) * unit;
+      const right = left + (width + 2 * WORDS.air) * unit;
+      const [top, bottom] = [y + (shift - WORDS.above) * unit, y + (shift + WORDS.below) * unit];
+      if (left < 0 || right > VIEW.width || top < -WORDS.overTop * unit) return Infinity;
+      return sum + circles.filter((leaf) => Math.hypot(leaf.x - clamp(leaf.x, left, right), leaf.y - clamp(leaf.y, top, bottom)) < leaf.r).length;
+    }, 0);
+
+  let best = { anchor: anchorAt(x), shift: LABEL_SHIFTS[0] ?? 0, covered: Infinity };
+  for (const shift of LABEL_SHIFTS) {
+    for (const { anchor, before } of LABEL_ANCHORS) {
+      const covered = countCovered(before, shift);
+      if (covered < best.covered) best = { anchor, shift, covered };
+    }
+  }
+  return { x: round(x), y: round(y), anchor: best.anchor, shift: best.shift };
+}
+
+/** Words near an edge of the drawing grow away from it. */
+export function anchorAt(x: number): Anchor {
+  const part = x / VIEW.width;
+  return part < 0.2 ? "start" : part > 0.8 ? "end" : "middle";
 }
 
 /** Half the width of wood. Like in a real plant, its cross-section follows the leaves it carries. */
@@ -314,7 +369,7 @@ function line(points: readonly Point[]): string {
 
 // ------------------------------------------------------------ helpers
 
-function cover({ x, y, angle, length }: Placed): Circle[] {
+function cover({ x, y, angle, length }: Pick<PlacedLeaf, "x" | "y" | "angle" | "length">): Circle[] {
   return COVER.map((circle) => ({ ...move({ x: circle.x * length, y: circle.y * length }, { x, y }, angle), r: circle.r * length }));
 }
 
@@ -330,6 +385,10 @@ function move({ x, y }: Point, to: Point, turn: number): Point {
 
 function endOf(start: Point, angle: number, distance: number): Point {
   return move({ x: distance, y: 0 }, start, angle);
+}
+
+function clamp(value: number, from: number, to: number): number {
+  return Math.min(to, Math.max(from, value));
 }
 
 function round(value: number): number {

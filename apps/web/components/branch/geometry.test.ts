@@ -2,7 +2,7 @@ import { keccak256Hex } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { describe, expect, test } from "vitest";
 import { layoutBranch, VIEW } from "./geometry.ts";
-import type { BranchPayout, PlacedLeaf } from "./geometry.ts";
+import type { BranchPayout, LabelPlace, PlacedLeaf } from "./geometry.ts";
 
 const hash = (label: string) => keccak256Hex(new TextEncoder().encode(label));
 const accountOf = (index: number) => hash(`account ${index}`).slice(0, 42) as Address;
@@ -123,18 +123,42 @@ test("the same epoch always has the same branch, and another root another one", 
   expect(layoutBranch(hash("a"), payouts, 20)).not.toEqual(layoutBranch(hash("b"), payouts, 20));
 });
 
+/** An epoch with amounts of very different size. */
+function epochOf(run: number, recipients: number) {
+  const drawn = Math.min(48, recipients);
+  const amounts = Array.from({ length: drawn }, (_, index) => BigInt(hash(`${run} ${index}`)) >> 190n)
+    .map((amount) => amount * amount + 1n)
+    .sort((a, b) => (a > b ? -1 : 1));
+  return { drawn, ...layoutBranch(hash(`root ${run}`), payoutsOf(`run ${run}`, amounts, recipients), recipients) };
+}
+
 test("two hundred different epochs all fit, without overlaps", () => {
   const broken = Array.from({ length: 200 }, (_, run) => {
-    const recipients = 1 + (Number.parseInt(hash(`count ${run}`).slice(2, 6), 16) % 300);
-    const drawn = Math.min(48, recipients);
-    const amounts = Array.from({ length: drawn }, (_, index) => BigInt(hash(`${run} ${index}`)) >> 190n)
-      .map((amount) => amount * amount + 1n)
-      .sort((a, b) => (a > b ? -1 : 1));
-    const { leaves } = layoutBranch(hash(`root ${run}`), payoutsOf(`run ${run}`, amounts, recipients), recipients);
+    const { leaves, drawn } = epochOf(run, 1 + (Number.parseInt(hash(`count ${run}`).slice(2, 6), 16) % 300));
     return leaves.length !== drawn || countOverlaps(leaves.filter(({ length }) => length > 7)) > 0;
   });
   expect(broken.filter(Boolean)).toHaveLength(0);
 }, 60_000); // about a second, but the machine often does a lot more at the same time
+
+/** Whether some leaf lies below the words, in a drawing that is this many pixels wide. */
+function areCovered({ x, y, anchor, shift }: LabelPlace, words: string, leaves: readonly PlacedLeaf[], pixels: number): boolean {
+  const unit = VIEW.width / pixels;
+  const width = 7 * words.length * unit;
+  const left = x - { start: 0, middle: 0.5, end: 1 }[anchor] * width;
+  const [top, bottom] = [y + (shift - 10) * unit, y + (shift + 2) * unit];
+  const corners = [{ x: left, y: top }, { x: left + width, y: top }, { x: left + width, y: bottom }, { x: left, y: bottom }];
+  return leaves.map(outlineOf).some((outline) => outline.some((point) => isInside(point, corners)) || corners.some((corner) => isInside(corner, outline)));
+}
+
+test("the words at the bud keep off the leaves, on a phone and on a large screen", () => {
+  const recipients = 1_260;
+  const places = Array.from({ length: 200 }, (_, run) => epochOf(run, recipients));
+  for (const pixels of [295, 540]) {
+    const covered = places.filter(({ leaves, bud }) => bud !== null && areCovered(bud.label, "+1,212 more", leaves, pixels));
+    // Now and then there is no free place around the bud. Then the letters keep a gap to the leaf behind them.
+    expect(covered.length).toBeLessThan(0.05 * places.length);
+  }
+}, 60_000);
 
 test("two leaves from the same fork of the Merkle tree grow next to each other", () => {
   const payouts = payoutsOf("forks", Array.from({ length: 32 }, (_, index) => BigInt(1_000 - index)));

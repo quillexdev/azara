@@ -9,7 +9,8 @@ import { shortAddress } from "@/lib/address.ts";
 import { cx } from "@/lib/classes.ts";
 import { amountText, countOf, countText, shortHex } from "@/lib/format.ts";
 import type { Branch, BranchLeaf, Recompute } from "./branch.ts";
-import { FINE_VEINS_PATH, LEAF_PATH, VEINS_PATH, VIEW } from "./geometry.ts";
+import { anchorAt, FINE_VEINS_PATH, LEAF_PATH, VEINS_PATH, VIEW } from "./geometry.ts";
+import type { LabelPlace } from "./geometry.ts";
 
 type Props = {
   /** From `branchOf`, made on the server. */
@@ -89,14 +90,10 @@ export function BranchView({ branch, visitor = null, recompute = null }: Props) 
               />
             ))}
           </svg>
-          <Label at={branch.base} isMono shift={22}>
+          <Label at={{ ...branch.base, anchor: anchorAt(branch.base.x), shift: 22 }} isMono>
             {shortHex(branch.root)}
           </Label>
-          {branch.bud !== null && (
-            <Label at={tipOf(branch.bud)} shift={-6}>
-              {`+${countText(branch.recipients - leaves.length)} more`}
-            </Label>
-          )}
+          {branch.bud !== null && <Label at={branch.bud.label}>{`+${countText(branch.recipients - leaves.length)} more`}</Label>}
         </svg>
         {/* The keyboard walks through the leaves with this slider, which only shows its effect. */}
         <input
@@ -157,14 +154,8 @@ function Leaf({ leaf, look, isPointed, onPoint }: { leaf: BranchLeaf; look: Look
   );
 }
 
-/** The bud stands for the payouts that have no leaf of their own. */
+/** The bud stands for the payouts that have no leaf of their own. It is as long as BUD_LENGTH says. */
 const BUD_PATH = "M0 3C6 3 12-1 17 0 13 5 6 8 0 3ZM0-3C6-3 12 1 17 0 13-5 6-8 0-3Z";
-const BUD_LENGTH = 17;
-
-function tipOf({ x, y, angle }: { x: number; y: number; angle: number }): { x: number; y: number } {
-  const turn = (angle * Math.PI) / 180;
-  return { x: x + BUD_LENGTH * Math.cos(turn), y: y + BUD_LENGTH * Math.sin(turn) };
-}
 
 /** Where the line of a recompute stops when the root doesn't match: just above the base. */
 const SHORT_OF_BASE = 0.93;
@@ -204,23 +195,20 @@ function Wood({ branch, progress, isMatch }: { branch: Branch; progress: number 
   );
 }
 
-type LabelProps = { at: { x: number; y: number }; shift: number; isMono?: boolean; children: string };
-
 /**
  * Text at a point of the drawing. It lives outside the view box, so it doesn't shrink on a phone. The
  * letters keep a gap to a leaf that happens to be behind them.
  */
-function Label({ at, shift, isMono = false, children }: LabelProps) {
-  const part = at.x / VIEW.width;
+function Label({ at: { x, y, anchor, shift }, isMono = false, children }: { at: LabelPlace; isMono?: boolean; children: string }) {
   return (
     <text
       className={cx("fill-ink stroke-surface text-13 [paint-order:stroke]", isMono && "font-mono")}
       dy={shift}
       strokeLinejoin="round"
       strokeWidth={5}
-      textAnchor={part < 0.2 ? "start" : part > 0.8 ? "end" : "middle"}
-      x={`${100 * part}%`}
-      y={`${(100 * at.y) / VIEW.height}%`}
+      textAnchor={anchor}
+      x={`${(100 * x) / VIEW.width}%`}
+      y={`${(100 * y) / VIEW.height}%`}
     >
       {children}
     </text>
@@ -270,7 +258,7 @@ function summaryOf(branch: Branch): string {
   return [
     `Epoch ${id} as a branch with ${countOf(recipients, "payout")}.`,
     ...(recipients > leaves.length ? [`The ${leaves.length} largest are drawn as leaves.`] : []),
-    `${countText(claimed)} of ${countOf(leaves.length, "leaf", "leaves")} ${claimed === 1 ? "is" : "are"} claimed.`,
+    `${countText(claimed)} of ${countOf(leaves.length, "leaf", "leaves")} ${claimed === 1 || leaves.length === 1 ? "is" : "are"} claimed.`,
     `The root is ${shortHex(root)}.`,
   ].join(" ");
 }
