@@ -60,6 +60,9 @@ const FUNDED = {
   costs: { deployWei: "410000000000000", testsWei: "2300000000000000", canaryWei: "3000000000000000", reserveWei: "6290000000000000" },
 };
 
+/** The services cut addresses short that come with an error. */
+const UNVERIFIED = "Nobody took the source yet. AzaraFactory: explorer: the explorer answered with status 503. Sourcify: no answer from https://sourcify.example/…";
+
 /** `done` counts the steps that are over, and `open` has those that say something else. */
 const LAUNCHES = {
   waiting: {
@@ -69,7 +72,7 @@ const LAUNCHES = {
   "launch-running": {
     testnet: {
       state: "running", done: 4,
-      open: { T5: ["waiting", "Nobody took the source yet. AzaraFactory: the explorer is busy"], T6: ["running", 'Running "acceptance chain".'] },
+      open: { T5: ["waiting", UNVERIFIED], T6: ["running", 'Running "acceptance chain".'] },
     },
   },
   live: {
@@ -93,7 +96,7 @@ const LAUNCHES = {
   },
   "launch-mainnet-stuck": {
     testnet: TESTED, failures: {},
-    mainnet: { ...FUNDED, state: "needs_agent", done: 2, open: { M3: ["needs_agent", "Nobody took the source yet. AzaraFactory: the explorer is busy"] } },
+    mainnet: { ...FUNDED, state: "needs_agent", done: 2, open: { M3: ["needs_agent", UNVERIFIED] } },
   },
   "launch-done": { testnet: TESTED, failures: {}, mainnet: { ...FUNDED, state: "done", done: 6, siteUrl: "https://azara.example" } },
   // The site has been open for a while, and a newer version stumbles on the test network.
