@@ -13,6 +13,8 @@ export type Settings = {
   /** Null on the private chain, which has no explorer. */
   explorerUrl: string | null;
   factory: Address;
+  /** Those that Azara has replaced. The distributors that they created still count. */
+  olderFactories: Address[];
   siteUrl: string;
   repoUrl: string;
 };
@@ -36,6 +38,7 @@ export function readSettings(variables: Record<string, string | undefined>): Set
     /^[1-9]\d*$/.test(value) && (env === "production") === (value === MAIN_CHAIN_ID) ? Number(value) : null,
   );
   const factory = read("NEXT_PUBLIC_FACTORY_ADDRESS", "an address", parseAddress);
+  const olderFactories = read("NEXT_PUBLIC_OLDER_FACTORIES", "a list of addresses, separated by commas", parseAddresses);
   const apiUrl = url("NEXT_PUBLIC_API_URL");
   const rpcUrl = url("NEXT_PUBLIC_RPC_URL");
   const siteUrl = url("NEXT_PUBLIC_SITE_URL");
@@ -44,12 +47,12 @@ export function readSettings(variables: Record<string, string | undefined>): Set
   const explorerUrl = hasExplorer ? url("NEXT_PUBLIC_EXPLORER_URL") : null;
 
   if (
-    env === null || chainId === null || factory === null ||
+    env === null || chainId === null || factory === null || olderFactories === null ||
     apiUrl === null || rpcUrl === null || siteUrl === null || repoUrl === null || problems.length > 0
   ) {
     throw new Error(`The settings of the web app are not complete: ${problems.join(", ")}`);
   }
-  return { env, chainId, apiUrl, rpcUrl, explorerUrl, factory, siteUrl, repoUrl };
+  return { env, chainId, apiUrl, rpcUrl, explorerUrl, factory, olderFactories, siteUrl, repoUrl };
 }
 
 function parseEnv(value: string): AppEnv | null {
@@ -58,6 +61,12 @@ function parseEnv(value: string): AppEnv | null {
 
 function parseAddress(value: string): Address | null {
   return /^0x[0-9a-fA-F]{40}$/.test(value) ? (value.toLowerCase() as Address) : null;
+}
+
+function parseAddresses(value: string): Address[] | null {
+  const words = value.split(",").map((word) => word.trim()).filter((word) => word !== "");
+  const addresses = words.map(parseAddress).filter((address) => address !== null);
+  return addresses.length === words.length ? addresses : null;
 }
 
 function parseUrl(value: string): string | null {
@@ -74,6 +83,7 @@ export const settings = readSettings({
   NEXT_PUBLIC_RPC_URL: process.env.NEXT_PUBLIC_RPC_URL,
   NEXT_PUBLIC_EXPLORER_URL: process.env.NEXT_PUBLIC_EXPLORER_URL,
   NEXT_PUBLIC_FACTORY_ADDRESS: process.env.NEXT_PUBLIC_FACTORY_ADDRESS,
+  NEXT_PUBLIC_OLDER_FACTORIES: process.env.NEXT_PUBLIC_OLDER_FACTORIES,
   NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
   NEXT_PUBLIC_REPO_URL: process.env.NEXT_PUBLIC_REPO_URL,
 });

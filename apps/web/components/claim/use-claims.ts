@@ -6,7 +6,6 @@ import { useState } from "react";
 import type { Claim } from "@/lib/claims/claims.ts";
 import { CLAIMS_PER_TRANSACTION, payoutKey } from "@/lib/claims/payouts.ts";
 import type { Payout } from "@/lib/claims/payouts.ts";
-import { settings } from "@/lib/config.ts";
 import { explainRevert, WALLET_TEXT, WalletError } from "@/lib/errors.ts";
 import type { Explanation } from "@/lib/errors.ts";
 import { countOf } from "@/lib/format.ts";
@@ -46,7 +45,7 @@ export function useClaims(account: Address, payouts: readonly Payout[], onClaime
     queryFn: async () => {
       try {
         const { client, checkClaims, costOf } = await loadClaims();
-        const { ready, claimed, refused } = await checkClaims(client, settings.factory, account, payouts);
+        const { ready, claimed, refused } = await checkClaims(client, account, payouts);
         onClaimed(claimed, null);
         // Nobody has to connect a wallet to see what a claim costs.
         return { refused, cost: await costOf(client, wallet ?? account, account, ready).catch(() => null) };
@@ -70,7 +69,7 @@ export function useClaims(account: Address, payouts: readonly Payout[], onClaime
     try {
       const { client, checkClaims, batchesOf, claimAll: allOf, claimedIn } = await loadClaims();
       // Much can happen between the last check and the click.
-      const { ready, claimed, refused } = await checkClaims(client, settings.factory, account, payouts);
+      const { ready, claimed, refused } = await checkClaims(client, account, payouts);
       onClaimed(claimed, null);
       const known = new Set(check.data?.refused.map(({ payout }) => payoutKey(payout)));
       const leftOut = [...claimed.map(wasFirst), ...refused.filter(({ payout }) => !known.has(payoutKey(payout)))];
@@ -89,7 +88,7 @@ export function useClaims(account: Address, payouts: readonly Payout[], onClaime
       }
       if (missing.length === 0) return;
       // Without an answer there is no reason to name, but the receipt has shown that they weren't paid.
-      const now = await checkClaims(client, settings.factory, account, missing).catch(() => ({ ready: missing, claimed: [], refused: [] }));
+      const now = await checkClaims(client, account, missing).catch(() => ({ ready: missing, claimed: [], refused: [] }));
       onClaimed(now.claimed, null);
       setFailed([
         ...leftOut, ...now.claimed.map(wasFirst), ...now.refused,

@@ -20,6 +20,12 @@ describe("the settings of a build", () => {
     expect(read({ NEXT_PUBLIC_EXPLORER_URL: undefined })().explorerUrl).toBeNull();
   });
 
+  test("name older factories only where there are any", () => {
+    expect(settings.olderFactories).toEqual([]);
+    const [one, two] = [`0x${"Ab".repeat(20)}`, `0x${"cd".repeat(20)}`];
+    expect(read({ NEXT_PUBLIC_OLDER_FACTORIES: `${one}, ${two}` })().olderFactories).toEqual([one.toLowerCase(), two]);
+  });
+
   test.each([
     ["NEXT_PUBLIC_APP_ENV", "live"],
     ["NEXT_PUBLIC_CHAIN_ID", "4663"],
@@ -30,6 +36,7 @@ describe("the settings of a build", () => {
     ["NEXT_PUBLIC_RPC_URL", "javascript:alert(1)"],
     ["NEXT_PUBLIC_EXPLORER_URL", "ftp://explorer.example"],
     ["NEXT_PUBLIC_FACTORY_ADDRESS", "0xfac7"],
+    ["NEXT_PUBLIC_OLDER_FACTORIES", "0xfac70000000000000000000000000000000000a1,0xfac7"],
     ["NEXT_PUBLIC_REPO_URL", undefined],
   ])("%s refuses %s without repeating it", (name, value) => {
     const attempt = read({ [name]: value });

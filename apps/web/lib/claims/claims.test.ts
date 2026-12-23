@@ -99,7 +99,7 @@ function network({ refusals = {}, roots = {}, answer }: { refusals?: Refusals; r
   return { client, requests };
 }
 
-const check = (client: ChainClient, payouts: readonly Payout[]) => checkClaims(client, settings.factory, ACCOUNT, payouts);
+const check = (client: ChainClient, payouts: readonly Payout[]) => checkClaims(client, ACCOUNT, payouts);
 
 describe("before anything is sent", () => {
   test("a payout that belongs to its epoch and would work is ready", async () => {

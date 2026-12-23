@@ -3,12 +3,13 @@
 // This needs viem, so a page loads it once there is something to claim.
 import { hashLeaf, verifyProof } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
-import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
+import { distributorAbi } from "@azara/protocol/abi";
 import { decodeFunctionResult, encodeFunctionData, parseAbi, parseEventLogs } from "viem";
 import type { TransactionReceipt } from "viem";
 import type { ChainClient } from "@/lib/chain.ts";
 import { ApiError, explainError, explainRevert } from "@/lib/errors.ts";
 import type { Explanation } from "@/lib/errors.ts";
+import { isDistributor } from "@/lib/factories.ts";
 import { revertName } from "@/lib/revert.ts";
 import { CLAIMS_PER_TRANSACTION, payoutKey } from "./payouts.ts";
 import type { Payout } from "./payouts.ts";
@@ -35,11 +36,10 @@ const multicallAbi = parseAbi([
  * ones there are. Whether amount and proof belong to the epoch is computed here with the root from
  * the chain, and then the contract itself is asked, without sending anything.
  */
-export async function checkClaims(client: ChainClient, factory: Address, account: Address, payouts: readonly Payout[]): Promise<CheckedClaims> {
+export async function checkClaims(client: ChainClient, account: Address, payouts: readonly Payout[]): Promise<CheckedClaims> {
   const distributors = [...new Set(payouts.map(({ distributor }) => distributor))];
   const [areKnown, roots] = await Promise.all([
-    Promise.all(distributors.map((address) =>
-      client.readContract({ address: factory, abi: factoryAbi, functionName: "isDistributor", args: [address] }))),
+    Promise.all(distributors.map((address) => isDistributor(client, address))),
     Promise.all(payouts.map(async ({ distributor, epochId }) =>
       (await client.readContract({ address: distributor, abi: distributorAbi, functionName: "epoch", args: [BigInt(epochId)] })).root)),
   ]);

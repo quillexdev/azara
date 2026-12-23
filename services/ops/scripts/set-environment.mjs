@@ -123,6 +123,12 @@ const owner = readOwner();
 const withOwner = (key, others) => (name === "production" && owner[key] !== undefined ? `${owner[key]},${others}` : others);
 const rpcA = withOwner("RPC_URL_PRIMARY", environment.rpcA);
 const rpcB = withOwner("RPC_URL_SECONDARY", environment.rpcB);
+/** Two hosts with the same last two names, such as a.example.com and b.example.com, count as one provider. */
+const providersOf = (urls) => urls.split(",").map((url) => new URL(url).hostname.split(".").slice(-2).join("."));
+const isIndependent = !providersOf(rpcB).some((provider) => providersOf(rpcA).includes(provider));
+if (name !== "rehearsal" && !isIndependent) {
+  console.warn("The publisher and the attester share a provider of RPC servers. /status says so, and the gate for mainnet refuses servers with the same host.");
+}
 /** Only the owner raises the limits of docs/13 section 5. */
 const maxPool = name === "production" && owner.MAX_POOL !== undefined ? owner.MAX_POOL : environment.maxPool;
 if (!/^ETH=[\d.]+,WETH=[\d.]+,\w+=[\d.]+$/.test(maxPool)) fail("MAX_POOL in owner.env must look like ETH=2,WETH=2,USDG=5000");
@@ -242,7 +248,7 @@ const variables = {
     ...common, ...chain, ...signer,
     DATABASE_URL: databaseUrl("azara_attester", "ATTESTER_DB_PASSWORD"),
     RPC_URLS_B: rpcB,
-    ATTESTER_RPC_INDEPENDENT: String(name !== "rehearsal"),
+    ATTESTER_RPC_INDEPENDENT: String(isIndependent),
   },
   ops: {
     ...app, ...site,
@@ -284,6 +290,7 @@ const web = {
   NEXT_PUBLIC_RPC_URL: environment.web.rpc,
   NEXT_PUBLIC_EXPLORER_URL: environment.explorer[0],
   NEXT_PUBLIC_FACTORY_ADDRESS: wallets.AzaraFactory,
+  NEXT_PUBLIC_OLDER_FACTORIES: chain.OLDER_FACTORIES,
   NEXT_PUBLIC_SITE_URL: environment.web.url,
   NEXT_PUBLIC_REPO_URL: REPOSITORY,
 };
