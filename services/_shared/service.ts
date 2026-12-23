@@ -3,7 +3,7 @@
 import { SCHEMA_VERSION, schemaVersion, openDatabase } from "@azara/db";
 import type { Database, HeartbeatDetail } from "@azara/db";
 import { heartbeats } from "@azara/db/schema";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { Alerts } from "./alerts.ts";
 import type { AlertCode } from "./alerts.ts";
@@ -128,6 +128,8 @@ export async function startService<Shape extends z.ZodRawShape, Prepared>(
       signal.addEventListener("abort", leaveSoon, { once: true });
       const report = (change: Partial<HeartbeatDetail>) => void Object.assign(detail, change);
       report({ startedAt: new Date().toISOString() }); // not earlier, because it may have waited until now
+      const [former] = await database.db.select({ detail: heartbeats.detail }).from(heartbeats).where(eq(heartbeats.service, name));
+      alerts.restore(former?.detail.alerts ?? []);
       let hasBeaten = false;
       const send = () => {
         beat().then((isNew) => {

@@ -13,7 +13,10 @@ import { noteTransactions } from "./transactions.ts";
 
 const log = createLogger("test", "test", "0000000");
 log.level = "silent";
-afterEach(() => void vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("readEnv", () => {
   const shape = { PRIVATE_KEY: z.string().regex(/^0x[0-9a-f]{64}$/), PORT: z.coerce.number().default(80) };
@@ -201,6 +204,39 @@ describe("Alerts", () => {
     expect(alerts.recent.map(({ code }) => code)).toEqual(["LOW_GAS", "EPOCH_HELD"]);
   });
 
+  it("tries again when the webhook refuses, and sends the same alarm anew when nobody got it", async () => {
+    vi.useFakeTimers();
+    const send = vi.fn(() => Promise.resolve(new Response(null, { status: 429 })));
+    vi.stubGlobal("fetch", send);
+    const alerts = new Alerts({ log, webhook: "https://hooks.example/abc", origin: "test publisher" });
+    const raise = () => { alerts.raise("LOW_GAS", "the publisher needs gas"); };
+    raise();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(send).toHaveBeenCalledTimes(2);
+    raise(); // the first one is still on its way
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(send).toHaveBeenCalledTimes(5);
+
+    send.mockResolvedValue(new Response());
+    raise();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(send).toHaveBeenCalledTimes(6);
+    raise();
+    expect(send).toHaveBeenCalledTimes(6);
+  });
+
+  it("keeps what an earlier process has raised", () => {
+    const alerts = new Alerts({ log, webhook: null, origin: "test publisher" });
+    const former = { code: "UNEXPECTED_PROPOSAL", message: "epoch 7 was proposed with our key", at: "2026-12-23T00:00:00.000Z" };
+    alerts.restore([former, { ...former, code: "OF_ANOTHER_VERSION" }]);
+    alerts.raise("LOW_GAS", "the publisher needs gas");
+    expect(alerts.recent.map(({ code }) => code)).toEqual(["LOW_GAS", "UNEXPECTED_PROPOSAL"]);
+    // The problem may still be there, and the restart may have come before the message was out.
+    alerts.raise("UNEXPECTED_PROPOSAL", former.message);
+    expect(alerts.recent.map(({ code }) => code)).toEqual(["UNEXPECTED_PROPOSAL", "LOW_GAS"]);
+    expect(alerts.recent[0]?.at).not.toBe(former.at);
+  });
+
   it("tells nobody the address of an RPC, which can hold a key", () => {
     const send = vi.fn((_url: string, _init: { body: string }) => Promise.resolve(new Response()));
     vi.stubGlobal("fetch", send);
@@ -209,6 +245,15 @@ describe("Alerts", () => {
     expect(alerts.recent.at(0)?.message).toBe("no answer from https://rpc.example/…");
     expect(send.mock.calls.at(0)?.[1].body).toContain("no answer from https://rpc.example/…");
     expect(send.mock.calls.at(0)?.[1].body).not.toContain("my-api-key");
+  });
+
+  it("sends no longer text than Discord takes", () => {
+    const send = vi.fn((_url: string, _init: { body: string }) => Promise.resolve(new Response()));
+    vi.stubGlobal("fetch", send);
+    new Alerts({ log, webhook: "https://hooks.example/abc", origin: "test publisher" }).raise("EPOCH_HELD", "0".repeat(5_000));
+    const { content } = JSON.parse(send.mock.calls.at(0)?.[1].body ?? "") as { content: string };
+    expect(content).toMatch(/^\[test publisher\] high: EPOCH_HELD\. 0+$/);
+    expect(content).toHaveLength(2_000);
   });
 
   it("does not let many alarms of one kind push out another one, whichever that is", () => {

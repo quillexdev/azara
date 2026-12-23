@@ -86,6 +86,24 @@ describe.concurrent("a service", () => {
       expect(await ended).toBe(1);
     }));
 
+  it("goes on showing the alarms of the process before it", () =>
+    withService("indexer", "careful", async ({ database, child, ended }) => {
+      const { db } = database.app;
+      const last = await nextBeat(database);
+      child.kill("SIGTERM");
+      await ended;
+      const alarm = { code: "DRIFT", message: "a sum differs", at: last.toISOString() };
+      await db.update(heartbeats).set({ detail: { state: "working", alerts: [alarm] }, at: last });
+      const next = await start(database, "indexer", "careful");
+      try {
+        await nextBeat(database, last);
+        expect((await db.select().from(heartbeats))[0]?.detail.alerts).toEqual([alarm]);
+      } finally {
+        next.child.kill("SIGKILL");
+        await next.ended;
+      }
+    }));
+
   it("ends with an error when its work ends by itself", () =>
     withService("api", "short", async ({ ended }) => {
       expect(await ended).toBe(1);
