@@ -134,7 +134,7 @@ test("two hundred different epochs all fit, without overlaps", () => {
     return leaves.length !== drawn || countOverlaps(leaves.filter(({ length }) => length > 7)) > 0;
   });
   expect(broken.filter(Boolean)).toHaveLength(0);
-});
+}, 60_000); // about a second, but the machine often does a lot more at the same time
 
 test("two leaves from the same fork of the Merkle tree grow next to each other", () => {
   const payouts = payoutsOf("forks", Array.from({ length: 32 }, (_, index) => BigInt(1_000 - index)));

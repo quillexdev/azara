@@ -178,7 +178,8 @@ function makeEpoch(now, of, {
       },
       cancelledBy, cancelledAt: cancelledBy === null ? null : checkedAt + (cancelledBy === "anyone" ? of.staleAfter : 600),
       review: verdict === null ? null : { verdict, checks: checksOf(policy, wrongRoot), checkedAt },
-      engines: { publisher: "TypeScript", attester: "Rust", attesterLevel: "rust" },
+      // Somebody had installed an engine then that nobody has described.
+      engines: { publisher: "TypeScript", ...(id === 1 ? { attester: null, attesterLevel: "unknown" } : { attester: "Rust", attesterLevel: "rust" }) },
     },
     payouts: payouts.map((payout) => ({ ...payout, weight: String(payout.weight), amount: String(payout.amount) })),
     proof: (treeIndex) => proofAt(result.tree, treeIndex),
