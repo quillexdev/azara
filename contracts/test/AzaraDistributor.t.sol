@@ -676,7 +676,9 @@ contract StatusTest is AzaraTest {
                 uint256 before = vm.snapshotState();
                 vm.prank(callers[j]);
                 (bool worked, bytes memory answer) = address(distributor).call(calls[j]);
-                assertEq(worked, isAllowed(j, status), string.concat("call ", vm.toString(j), " in status ", vm.toString(i)));
+                assertEq(
+                    worked, isAllowed(j, status), string.concat("call ", vm.toString(j), " in status ", vm.toString(i))
+                );
                 if (!worked) assertEq(answer, wrongStatus(1, status));
                 vm.revertToState(before);
             }
