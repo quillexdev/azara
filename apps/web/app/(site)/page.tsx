@@ -103,7 +103,7 @@ async function LiveNumbers() {
       <h2 className="sr-only" id="numbers">
         Live numbers
       </h2>
-      <dl className="grid gap-8 sm:grid-cols-[auto_auto_1fr] sm:gap-0 sm:divide-x sm:divide-line">
+      <dl className="grid gap-8 md:grid-cols-[auto_auto_1fr] md:gap-0 md:divide-x md:divide-line">
         <Figure label="Distributors">{countText(stats.distributors)}</Figure>
         <Figure label="Epochs opened">{countText(stats.epochsOpened)}</Figure>
         <Figure label="Claimed">
@@ -120,7 +120,7 @@ async function LiveNumbers() {
 
 function Figure({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col-reverse justify-end gap-1 sm:px-12 sm:first:pl-0 sm:last:pr-0">
+    <div className="flex flex-col-reverse justify-end gap-1 md:px-12 md:first:pl-0 md:last:pr-0">
       <dt className="text-15 text-muted">{label}</dt>
       <dd className="text-28 font-bold sm:text-38">{children}</dd>
     </div>
