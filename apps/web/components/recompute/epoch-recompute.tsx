@@ -19,6 +19,7 @@ import { useWallet } from "@/lib/wallet.ts";
 import { drawnOf } from "./marks.ts";
 import { RecomputeResult, TooLarge } from "./recompute-result.tsx";
 import { RecomputeSteps } from "./recompute-steps.tsx";
+import { StopButton } from "./stop-button.tsx";
 import { useRecompute } from "./use-recompute.ts";
 
 type Props = {
@@ -86,11 +87,7 @@ export function EpochRecompute({ epoch, facts, recipients, branch, startsNow, ch
               <Button isLoading={isRunning} type="submit" variant={state.phase === "done" ? "secondary" : "primary"}>
                 {state.phase === "done" ? "Recompute again" : "Recompute"}
               </Button>
-              {isRunning && (
-                <Button onClick={stop} variant="quiet">
-                  Stop
-                </Button>
-              )}
+              {isRunning && <StopButton onStop={stop} />}
             </form>
             <NoScript />
             <RecomputeSteps expected={{ bytes: ledgerBytes, payouts: recipients }} state={state} />

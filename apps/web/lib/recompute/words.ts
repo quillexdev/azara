@@ -3,7 +3,7 @@ import { settings } from "../config.ts";
 import { bytesText, countOf } from "../format.ts";
 import { differences } from "./compare.ts";
 import type { Value } from "./compare.ts";
-import type { Computation, Missing, Report, Step } from "./run.ts";
+import type { Computation, Missing, Outcome, Report, Step } from "./run.ts";
 import type { EpochRef } from "./target.ts";
 
 const DOWNLOAD: readonly Step[] = ["chain", "ledger", "hash", "compute", "tree"];
@@ -47,6 +47,24 @@ export type Verdict = {
   /** Whether something is wrong with the epoch, and not just with a file that the visitor chose. */
   isReportable: boolean;
 };
+
+/** The result in a few words. */
+export function titleOf(outcome: Outcome, isFile: boolean): string {
+  switch (outcome.kind) {
+    case "computed":
+      return verdictOf(outcome, isFile).title;
+    case "missing":
+      return "Not found";
+    case "not-a-ledger":
+      return "This file isn't a ledger.";
+    case "too-large":
+      return tooLargeText(outcome.bytes);
+  }
+}
+
+export function tooLargeText(bytes: number): string {
+  return `This ledger is ${bytesText(bytes)}. Recompute it on a computer:`;
+}
 
 const REPORT_IT = "Don't rely on this epoch, and report it.";
 

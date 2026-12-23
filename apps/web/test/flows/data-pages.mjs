@@ -190,6 +190,7 @@ const flows = {
     await recompute(page).click();
     await page.getByRole("button", { name: "Stop" }).click();
     await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
+    await expect(recompute(page)).toBeFocused();
     await recompute(page).click();
     await page.getByRole("link", { name: "Explore" }).first().click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Explore");

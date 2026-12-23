@@ -10,11 +10,11 @@ import { HashCompare } from "@/components/ui/hash-compare.tsx";
 import { HashChip } from "@/components/ui/hash-chip.tsx";
 import { CheckIcon, CrossIcon } from "@/components/ui/icons.tsx";
 import { cx } from "@/lib/classes.ts";
-import { bytesText, countOf } from "@/lib/format.ts";
+import { countOf } from "@/lib/format.ts";
 import { to } from "@/lib/pages.ts";
 import type { Computation, Outcome } from "@/lib/recompute/run.ts";
 import type { EpochRef } from "@/lib/recompute/target.ts";
-import { missingText, reportUrl, timeText, verdictOf, verifyCommand } from "@/lib/recompute/words.ts";
+import { missingText, reportUrl, timeText, titleOf, tooLargeText, verdictOf, verifyCommand } from "@/lib/recompute/words.ts";
 import { ComparisonTable } from "./comparison-table.tsx";
 import { YourShare } from "./your-share.tsx";
 
@@ -26,13 +26,13 @@ export function RecomputeResult({ outcome, isFile }: { outcome: Outcome; isFile:
     case "computed":
       return <Computed isFile={isFile} outcome={outcome} />;
     case "missing":
-      return <Title kind="wrong" text={missingText(outcome.missing, outcome.epoch)} title="Not found" />;
+      return <Title kind="wrong" text={missingText(outcome.missing, outcome.epoch)} title={titleOf(outcome, isFile)} />;
     case "not-a-ledger":
       return (
         <Title
           kind="wrong"
           text="The first lines don't look like the ones of a ledger. The page of an epoch offers its ledger as a download after a recompute."
-          title="This file isn't a ledger."
+          title={titleOf(outcome, isFile)}
         />
       );
     case "too-large":
@@ -44,7 +44,7 @@ export function RecomputeResult({ outcome, isFile }: { outcome: Outcome; isFile:
 export function TooLarge({ bytes, epoch, isFile = false }: { bytes: number; epoch: EpochRef; isFile?: boolean }) {
   return (
     <div className="grid grid-cols-1 gap-4">
-      <p>This ledger is {bytesText(bytes)}. Recompute it on a computer:</p>
+      <p>{tooLargeText(bytes)}</p>
       <CodeBlock code={verifyCommand(epoch, isFile)} label="Command" />
       <p>
         <Link className="text-link" href={COMMAND_LINE}>

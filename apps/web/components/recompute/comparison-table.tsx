@@ -58,7 +58,7 @@ function Shown({ row, text, asset }: { row: Comparison; text: string; asset: Ass
     case "policy":
     case "distributor":
       return (
-        <span className="font-mono" title={text}>
+        <span className="font-mono whitespace-nowrap" title={text}>
           {shortHex(text)}
         </span>
       );

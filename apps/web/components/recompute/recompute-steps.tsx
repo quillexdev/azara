@@ -5,7 +5,7 @@ import type { GlyphKind } from "@/components/ui/leaf-glyph.tsx";
 import { Progress } from "@/components/ui/progress.tsx";
 import { cx } from "@/lib/classes.ts";
 import type { Report } from "@/lib/recompute/run.ts";
-import { stepsOf, stepText, verdictOf } from "@/lib/recompute/words.ts";
+import { stepsOf, stepText, titleOf } from "@/lib/recompute/words.ts";
 import { marksOf } from "./marks.ts";
 import type { Mark, RecomputeState } from "./marks.ts";
 
@@ -48,15 +48,11 @@ export function RecomputeSteps({ state, expected }: Props) {
           </li>
         ))}
       </ol>
+      {/* For those who can't see the steps move on and the result appear below. */}
       <p aria-live="polite" className="sr-only">
-        {active?.text ?? endingOf(state)}
+        {active?.text}
+        {state.phase === "done" && `Finished: ${titleOf(state.outcome, state.isFile)}`}
       </p>
     </>
   );
-}
-
-/** For those who can't see the result appear below. */
-function endingOf(state: RecomputeState): string | null {
-  if (state.phase !== "done") return null;
-  return state.outcome.kind === "computed" ? `Finished: ${verdictOf(state.outcome, state.isFile).title}` : "Finished";
 }

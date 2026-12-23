@@ -13,6 +13,7 @@ import { readTarget } from "@/lib/recompute/target.ts";
 import { Explanation, NoScript } from "./epoch-recompute.tsx";
 import { RecomputeResult } from "./recompute-result.tsx";
 import { RecomputeSteps } from "./recompute-steps.tsx";
+import { StopButton } from "./stop-button.tsx";
 import { useRecompute } from "./use-recompute.ts";
 
 const describeEpoch: Job["describe"] = async (epoch, signal) => {
@@ -87,15 +88,14 @@ export function Verifier({ asked }: { asked: string }) {
           <Button isLoading={isRunning} type="submit">
             Recompute
           </Button>
-          {isRunning && (
-            <Button onClick={stop} variant="quiet">
-              Stop
-            </Button>
-          )}
+          {isRunning && <StopButton onStop={stop} />}
           {file !== null && !isRunning && (
             <Button
               onClick={() => {
-                if (picker.current !== null) picker.current.value = "";
+                if (picker.current !== null) {
+                  picker.current.value = "";
+                  picker.current.focus();
+                }
                 setFile(null);
               }}
               variant="quiet"
@@ -127,7 +127,7 @@ function Subject({ outcome }: { outcome: Outcome }) {
   const { distributor, id } = outcome.epoch;
   const name = (
     <>
-      Epoch {id} of <span className="font-mono text-15">{shortHex(distributor)}</span>
+      Epoch {id} of <span className="font-mono text-15 whitespace-nowrap">{shortHex(distributor)}</span>
     </>
   );
   const isThere = outcome.kind === "computed" && outcome.comparisons !== null;
