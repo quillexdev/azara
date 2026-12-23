@@ -7,6 +7,9 @@
 // it reads from the output of create-wallets.mjs. Every other secret is made here once and kept.
 // Secrets travel through standard input and are never printed. Nothing is deployed: `railway up`
 // and `vercel deploy` do that.
+//
+// The owner may name RPC servers and a webhook for alarms in the file owner.env, see docs/00.
+// What somebody sets in Railway itself is replaced here, so that file is the place for it.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -107,6 +110,18 @@ function ask(query, variables) {
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const environment = ENVIRONMENTS[name] ?? fail("the first argument is rehearsal, staging or production");
+
+/** Lines like `RPC_URL_PRIMARY=https://…   # a remark`. An empty value counts as none. */
+function readOwner() {
+  const file = path.join(root, "owner.env");
+  const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n") : [];
+  return Object.fromEntries(lines.map((line) => /^([A-Z_]+)=([^\s#]\S*)/.exec(line)).filter((found) => found !== null).map(([, key, value]) => [key, value]));
+}
+const owner = readOwner();
+/** The owner's servers are for mainnet. They come first, and the public ones help out. */
+const withOwner = (key, others) => (name === "production" && owner[key] !== undefined ? `${owner[key]},${others}` : others);
+const rpcA = withOwner("RPC_URL_PRIMARY", environment.rpcA);
+const rpcB = withOwner("RPC_URL_SECONDARY", environment.rpcB);
 const commitAt = rest.indexOf("--commit");
 const commit = commitAt >= 0 ? rest[commitAt + 1] : run("git", ["rev-parse", "HEAD"]).trim();
 if (!/^[0-9a-f]{40}$/.test(commit ?? "")) fail("--commit needs the full hash of a commit");
@@ -190,7 +205,10 @@ const peerSecret = () =>
 const databaseUrl = (role, password) =>
   `postgres://${role}:\${{ops.${password}}}@\${{Postgres.RAILWAY_PRIVATE_DOMAIN}}:5432/\${{Postgres.PGDATABASE}}`;
 
-const common = { APP_ENV: name, APP_COMMIT: commit, PORT: "8080", RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "30" };
+const common = {
+  APP_ENV: name, APP_COMMIT: commit, PORT: "8080", RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "30",
+  ...(name === "rehearsal" || owner.ALERT_WEBHOOK_URL === undefined ? {} : { ALERT_WEBHOOK_URL: owner.ALERT_WEBHOOK_URL }),
+};
 const chain = {
   CHAIN_ID: String(environment.chainId),
   FACTORY_ADDRESS: wallets.AzaraFactory,
@@ -210,23 +228,23 @@ const signer = { MAX_TX_FEE_WEI: "5000000000000000" };
 const variables = {
   api: {
     ...app, ...site,
-    RPC_URLS_A: environment.rpcA,
+    RPC_URLS_A: rpcA,
     MIGRATOR_DATABASE_URL: databaseUrl("azara_migrator", "MIGRATOR_DB_PASSWORD"),
     ...kept("api", "INTERNAL_HMAC_SECRET", peerSecret),
     ...kept("api", "SITE_SERVER_KEY"),
   },
-  indexer: { ...app, RPC_URLS_A: environment.rpcA },
-  publisher: { ...app, ...site, ...signer, RPC_URLS_A: environment.rpcA },
+  indexer: { ...app, RPC_URLS_A: rpcA },
+  publisher: { ...app, ...site, ...signer, RPC_URLS_A: rpcA },
   attester: {
     ...common, ...chain, ...signer,
     DATABASE_URL: databaseUrl("azara_attester", "ATTESTER_DB_PASSWORD"),
-    RPC_URLS_B: environment.rpcB,
+    RPC_URLS_B: rpcB,
     ATTESTER_RPC_INDEPENDENT: String(name !== "rehearsal"),
   },
   ops: {
     ...app, ...site,
-    RPC_URLS_A: environment.rpcOps ?? environment.rpcA,
-    RPC_URLS_B: environment.rpcB,
+    RPC_URLS_A: environment.rpcOps ?? rpcA,
+    RPC_URLS_B: rpcB,
     DATABASE_ADMIN_URL: "postgres://${{Postgres.PGUSER}}:${{Postgres.PGPASSWORD}}@${{Postgres.RAILWAY_PRIVATE_DOMAIN}}:5432/${{Postgres.PGDATABASE}}",
     ...kept("ops", "APP_DB_PASSWORD"),
     ...kept("ops", "ATTESTER_DB_PASSWORD"),

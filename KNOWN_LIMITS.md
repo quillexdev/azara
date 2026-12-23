@@ -33,8 +33,10 @@ requests by address, and services on Railway share their outgoing addresses with
 
 - Effect: when one is down or refuses more requests, epochs are proposed or confirmed later,
   and the website shows older data. Funds are not affected.
-- Solution: get your own access from two different providers, and set `RPC_URLS_A` (`api`,
-  `indexer`, `publisher`, `ops`) and `RPC_URLS_B` (`attester`) in Railway.
+- Solution: get your own access from two different providers. Put the addresses into the file
+  `owner.env` as `RPC_URL_PRIMARY` and `RPC_URL_SECONDARY`, run
+  `node services/ops/scripts/set-environment.mjs production --commit <the commit that runs there>`,
+  and deploy the services again. The public servers stay as a reserve.
 
 ## Review of the contracts
 
@@ -95,7 +97,7 @@ the contract. A distributor whose issuer appoints other operators is not bound b
   so a new token takes minutes.
   - Effect: the first epoch of an old token is confirmed hours after its period. After a day
     without the attester, it may take several hours until it has caught up.
-  - Solution: an RPC server of your own with longer ranges in `RPC_URLS_B`.
+  - Solution: an RPC server of your own with longer ranges as `RPC_URL_SECONDARY`, see above.
 - **At midnight UTC many periods end at once.** Each epoch needs about 20 requests from the
   publisher and 25 from the attester, and the public RPC servers allow five per second. By that
   calculation, the last of 100 epochs is confirmed after about a quarter of an hour, and the
