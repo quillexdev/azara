@@ -198,8 +198,12 @@ that can't show anything in this environment is skipped, and says why.
   the website of a distributor, the name of a token, and where a foreign publisher keeps a ledger.
 - **Pictures.** `web` leaves the page of every failure in `/tmp/azara-web`, and all pages and their
   states in four widths and both themes in `/tmp/azara-web/pages`. W16 only finds pages that scroll
-  sideways, so somebody has to look at them. The next run removes them. A flow of `web` that fails is
-  played once more, and its evidence says `repeatedAfter` with the first reason.
+  sideways, so somebody has to look at them. They are gone with the next run, and with the container,
+  which ends together with the suite where `OPS_COMMAND` names it. So play it beside a command that goes
+  on, as `pre-contract` above, and fetch them from there:
+  `railway ssh --service ops --environment staging -- sh -c "tar -cz -C /tmp/azara-web . | base64" | base64 -d | tar -xz -C <folder>`.
+- **Repetitions.** A flow of `web` that fails is played once more, and its evidence says
+  `repeatedAfter` with the first reason.
 - **On the workbench** everything runs on one machine, with the same commands. Without `--web` the
   scenarios that need a page fail. The website is built inside of the checkout, so two builds for the
   same commit at the same time break each other:
