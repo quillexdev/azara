@@ -8,23 +8,27 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 
 - **Active step:** S8, the pages of the web app. S0 to S7 have passed their gates. S3 passed
   again on 2026-12-23, because the contracts changed after a review (D-91 to D-93)
-- **Rehearsal:** all services and the website run at `b8aedd6`, with the contracts from before
-  that change. Passed there: `acceptance chain`, `api`, `engine`, `contracts`, the faults F1 to
-  F9 and LARGE, and W1 to W15 and W17 of `web`. W16 is repaired. W18 (Lighthouse) fails on the
-  points for speed when the machine is busy
-- **Next action:** deploy the newest commit (`ops` first, then the rest, and `chain` once for
-  its new image), make the rehearsal's chain, factory and gas anew, and play `acceptance web`,
-  `content`, `pre-contract`, `canary` and `launch` (F10). Then S9
+- **Rehearsal:** made anew at `909ee72` with the changed contracts. Passed there on 2026-12-23:
+  `acceptance chain`, `web` (all 18 flows, Lighthouse included), `content` and `canary`. A complete
+  `acceptance all` runs there since 03:32 UTC, for practice. The three that count for S9 are
+  played on the release commit
+- **Next action:** take over the results of the two workflows below, finish the points about pages,
+  check everything at the newest commit, tag a release candidate and play S9 on it
 - **In parallel**, all on this branch, each in a folder of its own:
-  1. Workflow `wf_b85c0161-1ed`: the last helper finishes the acceptance suites in `services/ops`
-  2. Workflow `wf_ad7c660d-07d`: the pages of the web app, the browser suite, then two visual
+  1. Workflow `wf_ad7c660d-07d`: the pages of the web app, the browser suite, then two visual
      reviews and a look at the speed
+  2. Workflow `wf_c2b55510-eed`: second round of S11 without the pages, as a comparison of the
+     documents with the code. Its matrices lie in `.run/trace2/` and become `reports/run-1/TRACE.md`
 - **First round of S11 has ended** (`wf_205ef764-225`): 964 statements of docs 02 to 07 and 10 to
   14 compared with the code, the contracts attacked, everything found checked by two others.
-  The repairs are D-78 to D-102. The matrices lie in `.run/trace/` and become
-  `reports/run-1/TRACE.md`. Docs 01, 08 and 09 follow when the pages are finished
-- **Left from that round, all about pages:** splitters of strangers apart from the issuer's own,
-  the address next to the name on the home page, the sentences about new rules in the forms
+  The repairs are D-78 to D-102. Docs 01, 08 and 09 follow when the pages are finished
+- **A first try of the second round** (`wf_4d421683-c8e`) ended early: the safety filter of the
+  model stopped the two reviewers whose task was to attack. What they had proven until then is
+  repaired in `76f8dd8` (D-104). Don't start such a task again. Reviews compare and check instead
+- **Left about pages:** a place on `/manage` to hand in the file of rules that Azara doesn't know,
+  what a minimum payout means for a holder, and a word about liquidity pools at the exclusions
+- **No secret was found** in 20.6 MB of git objects, the working folder, the logs of all services
+  and the records of this run (`.run/secret-scan.mjs`, not in the repository)
 
 ## Steps
 
@@ -39,9 +43,9 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | S6 Publisher and attester | done | [S6](reports/run-1/S6.md) |
 | S7 API | done | [S7](reports/run-1/S7.md) |
 | S8 Web app | in progress | |
-| S9 Full rehearsal | not started | |
+| S9 Full rehearsal | practice runs, see above | |
 | S10 Faults and load | F1 to F9 and LARGE passed, F10 open | |
-| S11 Full review | first round done, repaired | |
+| S11 Full review | first round done and repaired, second one runs | |
 | S12 Staging and production | not started | |
 | S13 Close | not started | |
 
@@ -68,8 +72,9 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | Vercel project `azara-staging` | `prj_tCMFMZUyMkyRLGRjNhxEARDYXAcB` |
 | Vercel project `azara-rehearsal` | `prj_uHv9HqkQP1DcJHT9Cyu0MTpyoTkF` |
 
-Running cloud jobs: none besides those of the two workflows. Stop both workbenches when they are
-idle for more than an hour.
+Running cloud jobs: `acceptance all` on the service `ops` of the rehearsal, and the jobs of the two
+workflows on both workbenches. `workbench-web` moved to another host at 03:49 UTC. Stop both
+workbenches when they are idle for more than an hour.
 
 ## Facts a new session needs
 
