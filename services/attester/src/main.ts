@@ -14,11 +14,10 @@ import { Rounds } from "@azara/chain/turns";
 import { Outbox } from "@azara/chain/tx";
 import { createOutboxStore, createTransferStore } from "@azara/db";
 import type { Address, Hex, Policy } from "@azara/protocol";
-import { connect, createWatch, noteTransactions, pause, repeat, startService, waitForFactory } from "@azara/shared";
+import { connect, createWatch, noteTransactions, repeat, startService, waitForFactory } from "@azara/shared";
 import { privateKeyToAccount } from "viem/accounts";
 import { z } from "zod";
-import { loadEngine, readVerdict, releaseSchema, WrongEngine } from "./engine.ts";
-import type { Engine } from "./engine.ts";
+import { readVerdict, releaseSchema, waitForEngine } from "./engine.ts";
 import { noteStart, syncDistributors, syncTokens, tidyUp } from "./follow.ts";
 import type { FollowContext } from "./follow.ts";
 import { NotYet, readPolicy } from "./review.ts";
@@ -56,7 +55,12 @@ await startService({
     const account = privateKeyToAccount(env.ATTESTER_PRIVATE_KEY);
     // `ops` reads both before it deploys a factory, which names this wallet for good.
     report({ wallet: account.address.toLowerCase(), maxPools: listMaxPools(config) });
-    const engine = await prepareEngine();
+    const release = releaseSchema.parse(JSON.parse(await readFile(path.join(env.ENGINE_DIR, "release.json"), "utf8")));
+    const engine = await waitForEngine({
+      directory: env.ENGINE_DIR,
+      url: env.ENGINE_URL ?? `https://github.com/quillexdev/azara/releases/download/${release.tag}/azara_engine`,
+      sha256: env.ENGINE_SHA256 ?? release.engineSha256,
+    }, { alert, log, signal });
     const verdict = await readVerdict(env.ENGINE_DIR, engine.sha256);
     report({ engine: verdict ?? { engineSha256: engine.sha256 }, rpcIndependent: env.ATTESTER_RPC_INDEPENDENT });
     log.info({ engine: engine.sha256 }, "the second engine answers every vector right");
@@ -109,23 +113,5 @@ await startService({
         if (states !== null) await tidyUp(follow, states, await safeBlock(client, config.safeMode));
       }),
     ]);
-
-    /** Never works with another engine than the expected one. Stays alive, so that the alarm is seen. */
-    async function prepareEngine(): Promise<Engine> {
-      const watch = createWatch(alert, "TASK_FAILING");
-      const release = releaseSchema.parse(JSON.parse(await readFile(path.join(env.ENGINE_DIR, "release.json"), "utf8")));
-      const url = env.ENGINE_URL ?? `https://github.com/quillexdev/azara/releases/download/${release.tag}/azara_engine`;
-      for (;;) {
-        try {
-          return await loadEngine({ directory: env.ENGINE_DIR, url, sha256: env.ENGINE_SHA256 ?? release.engineSha256 });
-        } catch (error) {
-          if (error instanceof WrongEngine) alert("ENGINE_HASH", error.message);
-          else log.warn({ err: error }, "the second engine is not ready");
-          watch.failed("engine", "The second engine could not be loaded for 5 minutes, so no epoch is confirmed.");
-        }
-        await pause(MINUTE, signal);
-        signal.throwIfAborted();
-      }
-    }
   },
 });

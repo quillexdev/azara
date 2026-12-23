@@ -7,8 +7,9 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createLogger } from "@azara/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadEngine, readVerdict, WrongEngine } from "./engine.ts";
+import { loadEngine, readVerdict, waitForEngine, WrongEngine } from "./engine.ts";
 
 const ENGINE = fileURLToPath(new URL("../../../engine", import.meta.url));
 const NOWHERE = "http://127.0.0.1:1/";
@@ -79,6 +80,22 @@ describe("another program", () => {
     const fake = pretend("exit 0");
     const promise = serving(path.join(fake.directory, "azara_engine"), (url) => load({ ...fake, sha256: release.engineSha256 }, url));
     await expect(promise).rejects.toThrow(WrongEngine);
+  });
+
+  it("raises the alarm, and does no work", async () => {
+    const fake = pretend("exit 0");
+    const log = createLogger("test", "test", "0000000");
+    log.level = "silent";
+    const stop = new AbortController();
+    const raised: string[][] = [];
+    const alert = (code: string, message: string) => {
+      raised.push([code, message]);
+      stop.abort(new Error("somebody has seen the alarm"));
+    };
+    const waiting = serving(path.join(fake.directory, "azara_engine"), (url) =>
+      waitForEngine({ directory: fake.directory, url, sha256: release.engineSha256 }, { alert, log, signal: stop.signal }));
+    await expect(waiting).rejects.toThrow("somebody has seen the alarm");
+    expect(raised).toEqual([["ENGINE_HASH", `the engine has the hash ${fake.sha256}, not ${release.engineSha256}`]]);
   });
 
   it.each([

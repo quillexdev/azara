@@ -7,8 +7,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ENGINE_EXIT_CODES, hashLedger, isEngineErrorCode } from "@azara/protocol";
 import type { EngineErrorCode, Hex } from "@azara/protocol";
+import { createWatch, pause } from "@azara/shared";
+import type { Service } from "@azara/shared";
 import { z } from "zod";
 
+const TRY_AGAIN_AFTER_MS = 60_000;
 const LONGEST_RUN_MS = 5 * 60_000;
 const DOWNLOAD_LIMIT_MS = 2 * 60_000;
 /** The result for 100,000 recipients takes about 12 MB. */
@@ -22,6 +25,7 @@ export type EngineAnswer =
   | { ok: false; code: EngineErrorCode };
 
 export type Engine = { sha256: string; run: (ledger: Uint8Array) => Promise<EngineAnswer> };
+export type EngineSource = { directory: string; url: string; sha256: string };
 
 /** The program is not the one that was tested. Nothing may be confirmed with it. */
 export class WrongEngine extends Error {}
@@ -89,7 +93,7 @@ async function selfTest(file: string, vectors: string): Promise<void> {
  * Takes the engine from `directory`, or from `url` when that one has another hash, and
  * makes sure that it answers every vector right. Throws WrongEngine when it doesn't.
  */
-export async function loadEngine(options: { directory: string; url: string; sha256: string }): Promise<Engine> {
+export async function loadEngine(options: EngineSource): Promise<Engine> {
   let file = path.join(options.directory, "azara_engine");
   const stored = await readFile(file).catch(() => null);
   if (stored === null || sha256(stored) !== options.sha256) {
@@ -103,6 +107,22 @@ export async function loadEngine(options: { directory: string; url: string; sha2
   }
   await selfTest(file, path.join(options.directory, "vectors"));
   return { sha256: options.sha256, run: (ledger) => runEngine(file, ledger) };
+}
+
+/** Never settles for another engine than the expected one. Keeps trying, so that the service stays alive and its alarm is seen. */
+export async function waitForEngine(source: EngineSource, { alert, log, signal }: Pick<Service<unknown>, "alert" | "log" | "signal">): Promise<Engine> {
+  const watch = createWatch(alert, "TASK_FAILING");
+  for (;;) {
+    try {
+      return await loadEngine(source);
+    } catch (error) {
+      if (error instanceof WrongEngine) alert("ENGINE_HASH", error.message);
+      else log.warn({ err: error }, "the second engine is not ready");
+      watch.failed("engine", "The second engine could not be loaded for 5 minutes, so no epoch is confirmed.");
+    }
+    await pause(TRY_AGAIN_AFTER_MS, signal);
+    signal.throwIfAborted();
+  }
 }
 
 /**
