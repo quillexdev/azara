@@ -57,15 +57,18 @@ function parseJson(text: string): unknown {
 
 export type Head = { latestBlock: bigint; latestTime: bigint; safeBlock: bigint; safeTime: bigint };
 
-/** The newest blocks that the indexer knows. All zero before it has seen any. */
+/** Before the indexer has seen any block. */
+export const NO_HEAD: Head = { latestBlock: 0n, latestTime: 0n, safeBlock: 0n, safeTime: 0n };
+
+/** The newest blocks that the indexer knows. */
 export async function readHead(db: Db): Promise<Head> {
   const [head] = await db.select().from(chainHead);
-  return head ?? { latestBlock: 0n, latestTime: 0n, safeBlock: 0n, safeTime: 0n };
+  return head ?? NO_HEAD;
 }
 
 /**
- * The block that an answer describes. Read the head before the rows: the indexer stores the rows
- * of a block first, so they are never older than the head.
+ * The block that an answer describes. Read the head before the rows, or together with them: the
+ * indexer stores both in one step, so the rows are never older than the head.
  */
 export function asOf({ latestBlock, latestTime }: Head): { asOfBlock: string; asOfTime: number } {
   return { asOfBlock: String(latestBlock), asOfTime: Number(latestTime) };

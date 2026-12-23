@@ -47,21 +47,21 @@ export async function syncContracts(context: SyncContext): Promise<{ latest: Blo
   const safe = await safeBlock(client, config.safeMode);
   const [cursor] = await db.select().from(chainCursors).where(eq(chainCursors.stream, CONTRACTS));
   let next = cursor?.nextBlock ?? latest.number + 1n;
+  if (next > latest.number) await storeHead(db, latest, safe);
   // Once something could not be stored, the progress stays there, and the next round reads it again.
   let isComplete = true;
   while (next <= latest.number) {
     signal.throwIfAborted();
     const last = next + BLOCKS_PER_STEP - 1n;
     const range = { fromBlock: next, toBlock: last < latest.number ? last : latest.number };
-    const step = await syncRange(context, range, isComplete ? safe.number : null);
+    const step = await syncRange(context, range, isComplete ? safe.number : null, { latest, safe });
     isComplete &&= step.isComplete;
     next = step.upTo + 1n;
   }
-  await storeHead(db, latest, safe);
   return { latest, safe };
 }
 
-export async function storeHead(db: Db, latest: BlockTime, safe: BlockTime): Promise<void> {
+export async function storeHead(db: Db | Tx, latest: BlockTime, safe: BlockTime): Promise<void> {
   const values = {
     latestBlock: latest.number, latestTime: latest.timestamp, safeBlock: safe.number, safeTime: safe.timestamp,
     updatedAt: sql`now()`,
@@ -75,12 +75,14 @@ const idOf = ({ blockNumber, logIndex, blockHash }: Pick<ChainEvent, "blockNumbe
 /**
  * Compares a range of blocks with what is stored, and stores what is different. Returns the
  * last block that it got to. The progress is only noted up to the safe block, and not at all
- * when `safe` is null or when a distributor could not be brought up to date.
+ * when `safe` is null or when a distributor could not be brought up to date. The last range stores
+ * `head` in the same step, so that nobody sees what happened in a block without the block itself.
  */
 async function syncRange(
   context: SyncContext,
   { fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint },
   safe: bigint | null,
+  head: { latest: BlockTime; safe: BlockTime },
 ): Promise<{ upTo: bigint; isComplete: boolean }> {
   const { db, client, log, watch, eventBlocksPerStep = EVENT_BLOCKS_PER_STEP } = context;
   const { events: found, readUpTo } = await readRange(context, fromBlock, toBlock);
@@ -117,6 +119,7 @@ async function syncRange(
     if (safe !== null && isComplete && nextBlock > fromBlock) {
       await tx.update(chainCursors).set({ nextBlock, updatedAt: sql`now()` }).where(eq(chainCursors.stream, CONTRACTS));
     }
+    if (upTo === head.latest.number) await storeHead(tx, head.latest, head.safe);
   });
   return { upTo, isComplete };
 }

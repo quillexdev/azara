@@ -90,11 +90,12 @@ export const SCHEMA_TEXTS: Record<string, string> = {
   "Distributor.reviewPeriod": "How long the owner can stop an epoch after it was confirmed.",
   "Distributor.claimWindow": "How long an epoch can be claimed.",
   "Distributor.startAt": "The start of the first period.",
-  "Distributor.policy": "The current rules, or null while nobody has uploaded them.",
+  "Distributor.policy": "The rules that the contract names, or null while nobody has uploaded them.",
+  "Distributor.recipients": "Who gets paid by `policy`.",
   "Distributor.pendingPolicy":
-    "Rules that apply to the first period that starts at `effectiveAt` or later. That period starts after an epoch that covers everything before it, and the current rules decide about whatever arrives until then.",
+    "Rules that apply to the first period that starts at `effectiveAt` or later, which is `nextEpoch` once it starts then. That period starts after an epoch that covers everything before it. The contract takes them over with their first epoch, and until then they stay here.",
   "Distributor.pendingOperators": "Operators that take over at `effectiveAt` or later, once somebody applies the change.",
-  "Distributor.totals": "Read from the contract. `received` is the sum of the other three.",
+  "Distributor.totals": "Read from the contract at `asOfBlock`, or at the newest block if the chain no longer knows the state of that one. `received` is the sum of the other three.",
   "Distributor.totals.waiting": "Set aside for recipients who haven't claimed yet.",
   "Distributor.totals.available": "Not part of any epoch yet.",
   "Distributor.nextEpoch":

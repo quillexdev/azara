@@ -2,7 +2,7 @@
 import { maxPoolOf } from "@azara/chain/config";
 import { isLastBeforeNewRules } from "@azara/chain/distributor";
 import { tokenStream } from "@azara/db";
-import { chainCursors, distributors, epochJobs, epochs, factories, profiles, sourceChecks, splitters, tokens } from "@azara/db/schema";
+import { chainCursors, chainHead, distributors, epochJobs, epochs, factories, profiles, sourceChecks, splitters, tokens } from "@azara/db/schema";
 import { AzaraError, nextPeriod } from "@azara/protocol";
 import type { Address, Policy } from "@azara/protocol";
 import { distributorResponse } from "@azara/protocol/api";
@@ -10,13 +10,13 @@ import type { DistributorResponse } from "@azara/protocol/api";
 import { HOLD_CODES } from "@azara/protocol/errors";
 import type { HoldCode } from "@azara/protocol/errors";
 import { createRoute } from "@hono/zod-openapi";
-import { and, asc, desc, eq, sql, sum } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { readAssets, recipientsOf, tokensIn } from "../assets.ts";
 import { CACHE } from "../caching.ts";
 import type { ApiContext, App } from "../context.ts";
 import { fromChain } from "../flow.ts";
 import { answers, distributorParams } from "../openapi.ts";
-import { asOf, readHead } from "../page.ts";
+import { asOf, NO_HEAD } from "../page.ts";
 import type { Head } from "../page.ts";
 import { nextPolicyHash, readPolicies, rulesOf } from "../policies.ts";
 import type { DistributorRow } from "../policies.ts";
@@ -40,10 +40,15 @@ export function addDistributor(app: App, context: ApiContext): void {
 
   app.openapi(route, async (c) => {
     const { address } = c.req.valid("param");
-    const head = await readHead(db);
+    // What was claimed belongs to the block that the head names, so both come out of the same query.
+    const claimedSoFar = sql<string>`(select coalesce(sum(${epochs.claimed}), 0) from ${epochs} where ${epochs.distributor} = ${distributors.address})`;
     const [found] = await db
-      .select({ row: distributors, factory: factories, profile: profiles, held: epochJobs, source: sourceChecks.state })
+      .select({
+        row: distributors, factory: factories, profile: profiles, held: epochJobs, source: sourceChecks.state, seen: chainHead,
+        claimed: claimedSoFar.mapWith(BigInt),
+      })
       .from(distributors)
+      .leftJoin(chainHead, sql`true`)
       .innerJoin(factories, eq(factories.address, distributors.factory))
       .leftJoin(profiles, eq(profiles.distributor, distributors.address))
       .leftJoin(epochJobs, and(
@@ -52,7 +57,8 @@ export function addDistributor(app: App, context: ApiContext): void {
       .leftJoin(sourceChecks, eq(sourceChecks.address, distributors.address))
       .where(eq(distributors.address, address));
     if (found === undefined) throw new AzaraError("DISTRIBUTOR_NOT_FOUND");
-    const { row, factory, profile, held, source } = found;
+    const { row, factory, profile, held, source, claimed } = found;
+    const head = found.seen ?? NO_HEAD;
     const { policyHash, pendingPolicy, pendingRoles } = row;
     // A distributor stays with its operators when Azara deploys a factory with new ones.
     const all = await db.select({ address: factories.address, publisher: factories.publisher, attester: factories.attester }).from(factories);
@@ -61,9 +67,8 @@ export function addDistributor(app: App, context: ApiContext): void {
     // Both publish and hold jobs only for distributors that name Azara's publisher.
     const isServed = row.publisher === today.publisher;
 
-    const [totals, [paid], own, policyOf] = await Promise.all([
-      fromChain(totalsOf(address, row.asset)),
-      db.select({ claimed: sum(epochs.claimed) }).from(epochs).where(eq(epochs.distributor, address)),
+    const [totals, own, policyOf] = await Promise.all([
+      fromChain(totalsOf(address, row.asset, head.latestBlock)),
       db
         .select()
         .from(splitters)
@@ -79,7 +84,6 @@ export function addDistributor(app: App, context: ApiContext): void {
       readAssets(context, [row.asset, ...tokensIn([policy, pending])]),
       isServed && next?.mode === "holders-twab" ? readProgress(context, next.token, head) : null,
     ]);
-    const claimed = BigInt(paid?.claimed ?? 0);
     const maxPool = maxPoolOf(config, row.asset);
 
     const body: DistributorResponse = {

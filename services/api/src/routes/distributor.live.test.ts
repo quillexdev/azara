@@ -99,6 +99,27 @@ describe("a distributor", () => {
     expect(BigInt(totals.waiting) + BigInt(totals.available)).toBe(await chain.client.getBalance({ address }));
   });
 
+  it("adds up to the same while the indexer hasn't read a claim yet", async () => {
+    const { address, startAt } = await world.open(policy);
+    await chain.wait(PERIOD);
+    const result = await world.payOut(address, policy, { id: 1, start: startAt, pool: ETHER });
+    const { totals: before } = await read(address);
+    const amount = await world.claim(address, 1, result, FIFTH);
+    expect((await get(world.another({}), distributorResponse, `/v1/distributors/${address}`)).totals).toEqual(before);
+    expect((await read(address)).totals).toEqual({ ...before, claimed: String(amount), waiting: String(result.total - amount) });
+  });
+
+  it("is read at the newest block when the RPC no longer knows the one of the indexer", async () => {
+    const { address } = await world.open(policy);
+    await world.index();
+    const client = rpc((method, params) => {
+      const isOld = method === "eth_call" && (params as unknown[])[1] !== "latest";
+      return isOld ? Promise.reject(new Error("missing trie node")) : chain.client.request({ method, params } as never);
+    });
+    const { totals } = await get(world.another({ client }), distributorResponse, `/v1/distributors/${address}`);
+    expect(totals).toEqual({ received: String(ETHER), claimed: "0", waiting: "0", available: String(ETHER) });
+  });
+
   it("counts nothing twice when an epoch is proposed at that very moment", async () => {
     const { address, startAt } = await world.open(policy);
     await chain.wait(PERIOD);
