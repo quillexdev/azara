@@ -102,7 +102,7 @@ Tidak ada sesi. Setiap tulisan berupa data beralamat-isi atau pesan bertanda tan
 |---|---|---|
 | `POST /v1/policies` | Policy JSON | Skema `04` §1, bentuk kanonik, token lolos preflight. Mengembalikan `policyHash`. Idempoten |
 | `POST /v1/distributors/:address/profile` | Profil + tanda tangan EIP-712 | Penanda tangan = owner di chain, nonce naik, `deadline` ≤ 10 menit, dengan kelonggaran 1 menit untuk jam yang meleset |
-| `POST /v1/distributors/:address/retry` | `Retry { periodStart, nonce, deadline }` + tanda tangan | Owner, dan job berstatus `CANCELLED_BY_ISSUER` |
+| `POST /v1/distributors/:address/retry` | `Retry { periodStart, nonce, deadline }` + tanda tangan | Owner, dan job berstatus `CANCELLED_BY_ISSUER`. Setelah pembatalan kedua untuk periode yang sama, publisher menunggu 1 menit, lalu dua kali lebih lama setiap kali, paling lama 1 hari |
 
 Policy yang tidak pernah dipakai distributor dihapus setelah 7 hari. Bila ada lebih dari 2.000 yang tidak terpakai, yang tertua dihapus saat itu juga, supaya orang asing tidak bisa memenuhi database.
 

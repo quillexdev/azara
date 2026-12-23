@@ -55,8 +55,8 @@ Tidak ada tindakan. `close` otomatis dan sisanya ikut epoch berikutnya. Jangan m
 
 **Azara berhenti beroperasi**
 1. Umumkan minimal 60 hari sebelumnya.
-2. Terbitkan arsip semua ledger dan CLI di GitHub Release.
-3. Panduan *Claim without this website* dan *Schedule new operators* tetap daring selama mungkin.
+2. Terbitkan arsip semua ledger dan CLI di GitHub Release. Belum ada perintah yang mengumpulkannya. Daftarnya ada di `/v1/distributors` dan `/v1/distributors/{address}/epochs`, dan setiap ledger di `/v1/ledgers/{dataHash}`.
+3. Panduan *Claim without this website* dan bagian *New operators* di *Roles and limits* tetap daring selama mungkin.
 
 ## 3. Rutin
 
@@ -64,7 +64,7 @@ Tidak ada tindakan. `close` otomatis dan sisanya ikut epoch berikutnya. Jangan m
 |---|---|
 | Mingguan | Lihat epoch tertahan, saldo gas, tren biaya |
 | Bulanan | Uji pemulihan backup di `staging`, perbarui dependensi yang punya celah |
-| Tiap rilis mesin | Semua uji kesamaan, perbarui `ENGINE_SHA256`, catat verdict |
+| Tiap rilis mesin | Semua uji kesamaan, perbarui hash di `engine/release.json` dan verdict di `engine/verdict.json` |
 
 ## 4. Mengisi gas
 

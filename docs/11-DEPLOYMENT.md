@@ -119,7 +119,7 @@ Karena itu `FACTORY_ADDRESS` dan `NEXT_PUBLIC_FACTORY_ADDRESS` sudah benar sejak
 | `api` | `HIDDEN_DISTRIBUTORS`, `SITE_SERVER_KEY` |
 | `ops` | `RPC_URLS_B`, `DEPLOYER_PRIVATE_KEY`, `TEST_MNEMONIC` (bukan production), `CANARY_MNEMONIC` (production), `OPS_COMMAND`, `WEB_URL`, `PEER_API_URL` (staging ↔ production), `SITE_PREVIEW_SECRET`, `SITE_SERVER_KEY` (hanya untuk mencarinya di berkas publik), `BACKUP_DIR` (bawaan `/backups`), `SOAK_SECONDS` (rehearsal), `DATABASE_ADMIN_URL`, `APP_DB_PASSWORD`, `ATTESTER_DB_PASSWORD`, `MIGRATOR_DB_PASSWORD`, `PUBLISHER_ADDRESS`, `ATTESTER_ADDRESS`, `CHAIN_ADMIN_SECRET` (rehearsal), `MAX_TX_FEE_WEI` (bawaan 0,05 ETH) |
 
-**Vercel:** `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_RPC_URL`, `NEXT_PUBLIC_EXPLORER_URL`, `NEXT_PUBLIC_FACTORY_ADDRESS`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_REPO_URL`. Khusus server: `SITE_PREVIEW_SECRET`, untuk memeriksa cookie yang membuka situs tertutup bagi suite canary, dan `SITE_SERVER_KEY`, sama dengan milik `api`, supaya halaman yang dirender di server tidak dihitung sebagai permintaan satu pengunjung.
+**Vercel:** `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_RPC_URL`, `NEXT_PUBLIC_EXPLORER_URL`, `NEXT_PUBLIC_FACTORY_ADDRESS`, `NEXT_PUBLIC_OLDER_FACTORIES` (hanya bila ada, §8), `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_REPO_URL`. Khusus server: `SITE_PREVIEW_SECRET`, untuk memeriksa cookie yang membuka situs tertutup bagi suite canary, dan `SITE_SERVER_KEY`, sama dengan milik `api`, supaya halaman yang dirender di server tidak dihitung sebagai permintaan satu pengunjung.
 
 Web memakai alamat factory dari variabel build, lalu membandingkannya dengan `/v1/config`. Bila berbeda, semua transaksi dimatikan dan tampil: `This site's settings don't match its server. Don't send any funds.`
 
@@ -132,7 +132,7 @@ Setiap service memvalidasi variabelnya dengan Zod saat mulai dan berhenti dengan
 3. Verifikasi: `ops contracts-verify` mengirim standard JSON input ke Blockscout, lalu ke Sourcify (`16` D-58).
 4. **Cek pasca-deploy** lewat RPC: alamat sama dengan perhitungan, semua `immutable` benar, bytecode sama dengan artefak.
 
-Factory baru tidak memindahkan distributor lama. Semua service tetap melayani distributor factory lama selama operatornya masih milik Azara. Tulis alamat factory lama di `olderFactories` pada `services/ops/scripts/set-environment.mjs`, yang mengisi `OLDER_FACTORIES`. Tanpa itu, database yang dibangun ulang dari nol hanya menemukan factory terbaru.
+Factory baru tidak memindahkan distributor lama. Semua service tetap melayani distributor factory lama selama operatornya masih milik Azara. Tulis alamat factory lama di `olderFactories` pada `services/ops/scripts/set-environment.mjs`, yang mengisi `OLDER_FACTORIES` dan `NEXT_PUBLIC_OLDER_FACTORIES`. Tanpa itu, publisher tidak menandatangani apa pun untuk distributor lama, halaman Claim menolak payout-nya, dan database yang dibangun ulang dari nol hanya menemukan factory terbaru.
 
 ## 9. Rollback
 

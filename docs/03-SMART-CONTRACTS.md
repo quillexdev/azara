@@ -1,6 +1,6 @@
 # 03 · Smart contract
 
-> Sumber di bawah **belum pernah dikompilasi**. Perilaku dan ABI (`17` §4) bersifat mengikat. Tulisannya boleh diperbaiki agar lolos compiler. Kompilasi pertama: langkah S3.
+> Perilaku dan ABI (`17` §4) bersifat mengikat. Sumber di bawah ditulis sebelum pernah dikompilasi. Yang berlaku adalah `contracts/src`: tulisannya diperbaiki di S3 agar lolos compiler, dan beberapa hal dibuat lebih ketat (`16` D-26, D-91, D-92, D-93).
 
 ## 1. Ringkasan
 
@@ -27,6 +27,8 @@ Tidak ada proxy, upgrade, pause, atau fungsi tarik dana oleh admin.
 | Menjadwalkan policy atau peran baru | | | ✓ (ada jeda) | |
 | Menarik dana aset payout | | | | |
 
+Policy yang sudah diumumkan tidak bisa ditarik atau diganti lagi begitu periode pertamanya mulai (§3).
+
 **Batas yang harus dijelaskan jujur di UI:** issuer bisa menjadwalkan publisher dan attester baru. Setelah jeda peran lewat, issuer yang menguasai keduanya bisa mengarahkan dana yang *belum* dialokasikan. Karena itu jeda dan perubahan yang tertunda ditampilkan mencolok di halaman publik.
 
 ## 3. Status epoch
@@ -49,6 +51,8 @@ Aturan:
 - Periode bersambung: `periodStart` epoch baru harus sama dengan `periodEnd` epoch valid terakhir. Pembatalan mengembalikan titik itu, jadi periode yang batal bisa diusulkan ulang dengan ID baru.
 - `total` adalah jumlah semua payout, bukan pool. Sisa pembulatan tidak pernah dicadangkan dan ikut epoch berikutnya.
 - Policy baru aktif otomatis pada epoch pertama yang `periodStart`-nya ≥ waktu efektif.
+- Begitu periode itu mulai, issuer tidak bisa lagi menarik atau menggantinya: `cancelScheduledPolicy` gagal dengan `NothingScheduled`, dan `schedulePolicy` lebih dulu memberlakukan policy yang sudah diumumkan. Selama epoch sebelumnya masih bisa dibatalkan (`Proposed`, `Stale`, `Review`), keduanya gagal dengan `EpochPending`, karena pembatalan menggeser awal periode kembali ke masa policy lama. Tanpa aturan ini, issuer bisa melihat saldo semua orang dulu, lalu memilih policy mana yang berlaku.
+- Policy baru hanya bisa mulai setelah sebuah epoch menutup semua periode sebelumnya. Epoch terakhir itu tidak menunggu `minPool` lama (`04` §2).
 
 ## 4. Parameter
 
@@ -252,10 +256,7 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
     function propose(Proposal calldata p) external {
         if (msg.sender != publisher) revert NotPublisher();
         uint256 last = epochCount;
-        if (last != 0) {
-            Status s = statusOf(last);
-            if (s == Status.Proposed || s == Status.Stale || s == Status.Review) revert EpochPending(last);
-        }
+        _requireSettled(last);
         if (
             p.epochId != last + 1 || p.root == bytes32(0) || p.dataHash == bytes32(0) || p.total == 0
                 || p.total > p.pool || p.recipients == 0 || p.startBlock >= p.endBlock
@@ -263,12 +264,7 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
         ) revert InvalidProposal();
         if (p.pool > available()) revert InsufficientFunds();
 
-        PendingPolicy memory next = pendingPolicy;
-        if (next.effectiveAt != 0 && p.periodStart >= next.effectiveAt) {
-            policyHash = next.policyHash;
-            delete pendingPolicy;
-            emit PolicyApplied(next.policyHash);
-        }
+        _applyPolicy(p.periodStart);
 
         epochCount = p.epochId;
         reserved += p.total;
@@ -389,14 +385,19 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
         emit RolesApplied(next.publisher, next.attester);
     }
 
+    /// @notice Announces a new policy. It applies to the first period that starts after `roleDelay`, and
+    ///         replaces an announced one whose first period hasn't begun.
     function schedulePolicy(bytes32 newPolicyHash) external onlyOwner {
         if (newPolicyHash == bytes32(0)) revert InvalidPolicy();
+        _applyDuePolicy();
         uint64 effectiveAt = uint64(block.timestamp) + roleDelay;
         pendingPolicy = PendingPolicy(newPolicyHash, effectiveAt);
         emit PolicyScheduled(newPolicyHash, effectiveAt);
     }
 
+    /// @notice Takes an announced policy back, as long as its first period hasn't begun.
     function cancelScheduledPolicy() external onlyOwner {
+        _applyDuePolicy();
         if (pendingPolicy.effectiveAt == 0) revert NothingScheduled();
         delete pendingPolicy;
         emit PolicyScheduleCancelled();
@@ -420,6 +421,28 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
     }
 
     // ---------------------------------------------------------------- internal
+
+    function _requireSettled(uint256 id) private view {
+        Status s = statusOf(id); // None before the first epoch
+        if (s == Status.Proposed || s == Status.Stale || s == Status.Review) revert EpochPending(id);
+    }
+
+    /// @dev Puts the announced policy into force if its first period has begun.
+    function _applyDuePolicy() private {
+        uint64 start = nextPeriodStart;
+        uint64 effectiveAt = pendingPolicy.effectiveAt;
+        if (effectiveAt == 0 || start < effectiveAt || block.timestamp < start) return;
+        _requireSettled(epochCount); // a cancellation would move `start` back into the old policy's time
+        _applyPolicy(start);
+    }
+
+    function _applyPolicy(uint64 periodStart) private {
+        PendingPolicy memory next = pendingPolicy;
+        if (next.effectiveAt == 0 || periodStart < next.effectiveAt) return;
+        policyHash = next.policyHash;
+        delete pendingPolicy;
+        emit PolicyApplied(next.policyHash);
+    }
 
     function _checkRoles(address p, address a) private pure {
         if (p == address(0) || a == address(0) || p == a) revert InvalidRoles();
@@ -450,8 +473,8 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 
 /// @title RevenueSplitter
 /// @notice Sends a fixed share of everything it receives to a distributor. The share can never change.
-///         The rest is credited to the beneficiary and withdrawn separately, so a beneficiary that
-///         can't receive funds can't block the distributor.
+///         The rest is credited to the beneficiary and withdrawn separately. If one of the two can't
+///         receive funds, the other still gets its part.
 contract RevenueSplitter is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -465,7 +488,8 @@ contract RevenueSplitter is ReentrancyGuard {
     address public pendingBeneficiary;
     uint256 public owed;
     uint256 public totalReceived;
-    uint256 public totalShared;
+    uint256 public totalShared; // what the distributor has got
+    uint256 private _unsent; // its part of earlier releases that it couldn't receive, still pending
 
     event Released(uint256 received, uint256 shared);
     event Withdrawn(address indexed beneficiary, uint256 amount);
@@ -499,16 +523,26 @@ contract RevenueSplitter is ReentrancyGuard {
         return held > owed ? held - owed : 0;
     }
 
-    /// @notice Anyone may call this. The distributor's share is rounded up.
+    /// @notice Anyone may call this. The distributor's share is rounded up. If the distributor can't
+    ///         receive it, for example because the asset has frozen its address, the share waits here
+    ///         for the next release.
     function release() external nonReentrant {
-        uint256 amount = pending();
-        if (amount == 0) revert NothingToRelease();
-        uint256 shared = Math.mulDiv(amount, shareBps, BPS, Math.Rounding.Ceil);
-        owed += amount - shared;
-        totalReceived += amount;
-        totalShared += shared;
-        emit Released(amount, shared);
-        _send(distributor, shared);
+        uint256 waiting = pending();
+        if (waiting == 0) revert NothingToRelease();
+        uint256 received = waiting > _unsent ? waiting - _unsent : 0;
+        uint256 rest = received - Math.mulDiv(received, shareBps, BPS, Math.Rounding.Ceil);
+        uint256 shared = waiting - rest;
+        owed += rest;
+        totalReceived += received;
+        if (_sendToDistributor(shared)) {
+            _unsent = 0;
+            totalShared += shared;
+            emit Released(received, shared);
+        } else {
+            if (received == 0) revert TransferFailed(); // nothing has changed since the last attempt
+            _unsent = shared;
+            emit Released(received, 0);
+        }
     }
 
     /// @notice Anyone may trigger this. The funds always go to the beneficiary.
@@ -543,6 +577,12 @@ contract RevenueSplitter is ReentrancyGuard {
         } else {
             IERC20(token).safeTransfer(msg.sender, amount);
         }
+    }
+
+    /// @dev Says whether the shared asset has arrived, instead of failing.
+    function _sendToDistributor(uint256 amount) private returns (bool sent) {
+        if (asset != address(0)) return IERC20(asset).trySafeTransfer(distributor, amount);
+        (sent,) = distributor.call{value: amount}("");
     }
 
     function _send(address to, uint256 amount) private {
@@ -602,6 +642,7 @@ contract AzaraFactory {
 
     mapping(address => bool) public isDistributor;
     mapping(address => bool) public isSplitter;
+    mapping(address => uint256) private _splittersOf; // makes the address of an account's next splitter unique
 
     event DistributorCreated(address indexed distributor, address indexed owner, address indexed asset,
         address creator, bytes32 policyHash, uint64 reviewPeriod, uint64 claimWindow, uint64 startAt);
@@ -658,7 +699,9 @@ contract AzaraFactory {
     function createSplitter(address distributor, address beneficiary, uint16 shareBps) public returns (address splitter) {
         if (!isDistributor[distributor]) revert UnknownDistributor();
         splitter = address(
-            new RevenueSplitter(distributor, AzaraDistributor(payable(distributor)).asset(), beneficiary, shareBps)
+            new RevenueSplitter{salt: keccak256(abi.encode(msg.sender, _splittersOf[msg.sender]++))}(
+                distributor, AzaraDistributor(payable(distributor)).asset(), beneficiary, shareBps
+            )
         );
         isSplitter[splitter] = true;
         emit SplitterCreated(splitter, distributor, beneficiary, shareBps);
@@ -673,6 +716,8 @@ contract AzaraFactory {
     }
 }
 ```
+
+Alamat distributor bergantung pada pembuatnya, `salt`, dan semua parameternya. Alamat splitter bergantung pada pembuatnya, nomor urutnya, dan parameternya. Jadi setelah reorg pun alamat yang sudah dibagikan tidak bisa jatuh ke orang lain (`16` D-93).
 
 Factory membawa kode kedua kontrak. Targetkan tetap di bawah 24 KB supaya portabel, walau chain ini mengizinkan sampai 96 KB. Bila lewat, turunkan `optimizer_runs`.
 
@@ -713,7 +758,8 @@ fail_on_revert = false
 | I5 | Σ aset keluar = Σ `Claimed.amount` |
 | I6 | Tidak ada epoch `Open` tanpa `EpochAttested` dari attester aktif saat itu |
 | I7 | `cancel` dan `close` tidak memindahkan aset |
-| I8 | Splitter: saldo ≥ `owed`, dan `totalShared` ≥ `totalReceived · shareBps / 10000` |
+| I8 | Splitter: saldo ≥ `owed`, dan `totalShared + pending()` ≥ `totalReceived · shareBps / 10000`. Tidak ada dana yang hilang atau dihitung dua kali, juga saat distributor sementara tidak bisa menerima |
+| I9 | Policy sebuah periode yang sudah mulai tidak pernah berubah |
 
 Handler invariant melibatkan: publisher jahat (root acak, total acak), attester jahat, issuer, penerima, penyumbang, dan lompatan waktu.
 
@@ -723,10 +769,12 @@ Handler invariant melibatkan: publisher jahat (root acak, total acak), attester 
 - Publisher saja tidak bisa membuka klaim. Attester saja juga tidak.
 - Batal lalu usul ulang periode yang sama berhasil dengan ID baru.
 - Policy baru aktif tepat pada `periodStart ≥ effectiveAt`, tidak lebih awal.
+- Policy yang diumumkan bisa ditarik sampai periode pertamanya mulai, dan tidak setelahnya.
 - Peran baru tidak berlaku sebelum `roleDelay`.
 - Klaim dengan proof epoch lain, distributor lain, dan jumlah lain ditolak.
 - Penerima yang mencoba masuk kembali saat menerima ETH tidak bisa klaim dua kali.
 - Kontrak yang menolak ETH: `claim` gagal, `claimTo` berhasil.
+- Distributor yang dibekukan asetnya: beneficiary tetap menerima bagiannya, dan bagian distributor terkirim begitu bisa.
 - `address(d).transfer(1)` dari kontrak lain berhasil dalam 2.300 gas.
 - `rescue` atas aset payout ditolak, termasuk ETH saat aset ETH.
 - Satu daun: proof kosong valid.

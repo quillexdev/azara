@@ -91,9 +91,9 @@ stateDiagram-v2
 6. Simpan `ledgers` dan `payouts` dalam satu transaksi, baru kirim `propose`. API **menyembunyikan** `payouts` sampai indexer melihat `EpochProposed` dengan `data_hash` yang sama. Bila `propose` gagal final, hapus baris itu.
 7. `dataURI` = `${PUBLIC_API_URL}/v1/ledgers/{dataHash}`.
 
-**Setelah pembatalan:** bila `cancelled_by` adalah owner, jangan mengusulkan ulang isi yang sama secara otomatis. Tandai `held: CANCELLED_BY_ISSUER`. Issuer melanjutkan dari halaman Manage lewat tombol *Propose again* (pesan bertanda tangan, `07` §4). Bila dibatalkan attester: susun ledger baru dan usulkan **sekali** lagi. Bila catatan attester menyebut A6 atau A10, transfer token itu dibaca ulang dari RPC lebih dulu. Penolakan kedua → `held: ATTESTER_REJECTED` dan alarm. Penolakan yang hanya menyangkut A8 tidak dihitung: ada dana baru yang masuk, dan epoch diusulkan lagi dengan jeda yang tumbuh dari 1 menit sampai 1 jam (`16` D-66).
+**Setelah pembatalan:** bila `cancelled_by` adalah owner, jangan mengusulkan ulang isi yang sama secara otomatis. Tandai `held: CANCELLED_BY_ISSUER`. Issuer melanjutkan dari halaman Manage lewat tombol *Propose again* (pesan bertanda tangan, `07` §4). Untuk periode yang sama, permintaan kedua dan seterusnya menunggu lebih lama setiap kali, dari 1 menit sampai 1 hari (`16` D-97). Bila dibatalkan attester: susun ledger baru dan usulkan **sekali** lagi. Bila catatan attester menyebut A6 atau A10, transfer token itu dibaca ulang dari RPC lebih dulu. Penolakan kedua → `held: ATTESTER_REJECTED` dan alarm. Penolakan yang hanya menyangkut A8 tidak dihitung: ada dana baru yang masuk, dan epoch diusulkan lagi dengan jeda yang tumbuh dari 1 menit sampai 1 jam (`16` D-66).
 
-**Perawatan:** `cancel` untuk epoch basi, `close` untuk epoch yang berakhir, dan `release` pada splitter bila `pending` ≥ 10× perkiraan biaya gas.
+**Perawatan:** `cancel` untuk epoch basi, `close` untuk epoch yang berakhir, dan `release` pada splitter bila bagian distributornya ≥ 10× perkiraan biaya gas, paling banyak 20 splitter per jam (`16` D-96).
 
 ## 6. Attester
 
@@ -143,7 +143,7 @@ Gagal berarti token mengubah saldo tanpa event, atau ada log yang hilang: `held:
 |---|---|---|---|
 | `verify-source` | `indexer` | Saat ada kontrak baru, ulangi 5× dengan jeda naik | Verifikasi di Blockscout. Mati bila `EXPLORER_API_URL` kosong |
 | `gas-watch` | `ops` | 5 menit | Saldo publisher dan attester. Di bawah kebutuhan 7 hari → `distribute-gas` dari Treasury, lalu alarm bila Treasury juga kurang |
-| `drift-check` | `ops` | 1 jam, 30 detik di `rehearsal` | Bandingkan database dengan kontrak: `reserved`, `claimed`, `epochCount` |
+| `drift-check` | `ops` | 1 jam, 30 detik di `rehearsal` | Bandingkan database dengan kontrak: `reserved`, `claimed`, `epochCount`, `nextPeriodStart`, pemilik, calon pemilik, operator, dan policy |
 | `recompute-audit` | `ops` | Harian | Ambil 5 epoch lama secara acak, unduh ledger lewat API publik, hitung ulang, bandingkan root di chain |
 | `backup` | `ops` | Harian | `pg_dump` terkompresi ke volume `ops`, simpan 7. Versi klien sama dengan server |
 | `prune` | `indexer` | 1 jam | Hapus policy tak terpakai > 7 hari, transfer yang sudah dirangkum checkpoint, dan log `ops_runs` > 90 hari. Attester merangkum transfer di skemanya sendiri |

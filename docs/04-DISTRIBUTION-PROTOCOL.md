@@ -41,7 +41,7 @@ Policy adalah JSON yang hash-nya disimpan di kontrak.
 2. `periodEnd` = `periodStart + k · periodSeconds`, dengan `k` terbesar sehingga `periodEnd ≤ timestamp(blok aman terakhir)`. Normalnya `k = 1`. `k > 1` terjadi bila pool sebelumnya terlalu kecil, dan UI menyebutnya "covers {k} periods".
 3. `startBlock` = blok L2 pertama dengan `timestamp ≥ periodStart`. `endBlock` = blok L2 pertama dengan `timestamp ≥ periodEnd`. Jendelanya `[startBlock, endBlock)`. Keduanya dicari dengan pencarian biner atas `eth_getBlockByNumber`.
 4. **Blok aman:** blok dengan tag `safe`. Bila RPC tidak mendukung tag itu, pakai blok terakhir yang umurnya ≥ 20 menit.
-5. `pool = min(available(), batas per epoch)`, dengan `available()` dibaca di blok terbaru saat ledger dibuat. Bila `pool < minPool`, tidak ada epoch dan periodenya digabung ke berikutnya.
+5. `pool = min(available(), batas per epoch)`, dengan `available()` dibaca di blok terbaru saat ledger dibuat. Bila `pool < minPool`, tidak ada epoch dan periodenya digabung ke berikutnya. Kecuali bila policy baru berlaku tepat setelah periode ini (`periodStart < effectiveAt ≤ periodEnd`): epoch terakhir di bawah policy lama dibuat berapa pun isinya, asal ada yang menerima. Lihat `16` D-94.
 6. Bila transfer dari semua periode yang sudah selesai tidak muat dalam satu ledger (`02` §7), `k` adalah jumlah periode terbanyak yang muat, dan epoch membayar bagiannya: `pool = min(available(), batas per epoch) × k / K` dibulatkan ke bawah, dengan `K` jumlah periode yang sudah selesai. `minPool` tidak berlaku untuk bagian ini, karena menunggu tidak akan membuatnya lebih besar. Lihat `16` D-51 dan D-65.
 
 Dana yang masuk setelah `periodEnd` tetapi sebelum ledger dibuat ikut dibagikan. Ini disengaja dan dijelaskan di halaman bantuan.

@@ -143,7 +143,7 @@ Every field is required, and no other field is allowed:
   "contracts": {
     "slither": { "high": 0, "medium": 0 },
     "coverage": { "lines": 99.1, "statements": 98.7, "branches": 98.2, "functions": 99.5 },
-    "mutations": { "planted": 22, "caught": 22 },
+    "mutations": { "planted": 29, "caught": 29 },
     "evidence": "https://github.com/quillexdev/azara/blob/main/reports/run-1/contracts.md"
   },
   "review": { "round": 3, "newFindings": 0, "evidence": "https://github.com/quillexdev/azara/blob/main/reports/run-1/review-3.md" },

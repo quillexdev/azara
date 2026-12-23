@@ -119,6 +119,7 @@ Baca: `10` §5–§6, `11`.
 - Buat dompet kedua lingkungan. Alamat factory dihitung di muka (`11` §6) dan dipasang di semua variabel.
 - Staging: web terbuka penuh, menunggu kontrak. Production: halaman pembuka, service menunggu kontrak.
 - Autopilot menyala di kedua environment, dalam keadaan `waiting_for_funds` dan `waiting_for_gate`.
+- Commit `deployments/46630.json` dan `deployments/4663.json` dengan alamat yang sudah diketahui di muka, dan sebutkan domain serta alamat factory di README, supaya situs tiruan bisa dikenali.
 
 **Gerbang:** semua `/readyz` hijau; suite `pre-contract` (`12` §4) lulus di staging dan production; `/launch` staging menampilkan alamat, jumlah, dan status yang benar.
 

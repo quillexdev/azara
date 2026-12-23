@@ -12,8 +12,9 @@ is therefore the Rust program in `engine/rust`, which shares no code with the fi
 
 - Effect: the properties of the second engine are tested, not proved. The website says so,
   because it only shows what `engine/verdict.json` states.
-- Solution: run the build described in `docs/05-RATTLE-ENGINE.md` on a machine with 32 GiB,
-  publish the result as a new engine release and update `engine/release.json`.
+- Solution: the repository has the build of the compiler, but no Rattle source of the engine
+  yet. Somebody has to write it first (`docs/05-RATTLE-ENGINE.md` section 6), and build it on a
+  machine with 32 GiB. Then publish it as a new engine release and update `engine/release.json`.
 
 ## What the rehearsal cannot show
 
@@ -53,10 +54,34 @@ the engineer who wrote them. See `reports/run-1/S3.md`.
 The limit on what one epoch pays out is enforced by Azara's publisher and attester, not by
 the contract. A distributor whose issuer appoints other operators is not bound by it.
 
+## What the contracts can't prevent
+
+- **A stopped epoch is paid later, together with the periods after it.** The shares then
+  follow the balances over the whole time.
+  - Effect: the issuer, or a thief of one operator's key, can't choose who gets paid. But they
+    can stop epochs and so delay payouts. Holders who sold in the meantime then get less than
+    the stopped epoch would have paid them.
+  - Solution: none. No period can be skipped, and the contract doesn't know any balances.
+- **The chain only knows a hash of new rules.** The website publishes the text before the issuer
+  signs. An issuer who uses the contract directly can publish it later, even after the first
+  period of these rules has begun.
+  - Effect: until then nobody can read them, and Azara pays out nothing under them. The
+    distributor's page says that they haven't been published.
+- **New rules start after an epoch that covers everything before them.** This epoch doesn't wait
+  for the old minimum pool. But if no funds have arrived, or nobody reaches the old minimum
+  payout, there is no such epoch, and the old rules also decide what comes next.
+  - Solution: a deposit that is large enough, operators of your own, or a new distributor.
+- **The payout asset can have an issuer of its own.** The one of USDG can freeze single addresses
+  and pause all transfers.
+  - Effect: claims of a frozen account fail, and all claims of a frozen distributor. During a
+    pause nobody can claim. The claim windows keep running, and what nobody could claim goes
+    into a later epoch.
+  - Solution: a long claim window, or ETH or WETH as the payout asset.
+
 ## When operators disappear
 
-- Funds that no epoch has reserved can only be paid out through an epoch. If the keys of
-  the issuer, the publisher and the attester are all lost, they stay in the distributor.
+- Funds that no epoch has reserved can only be paid out through an epoch. If the issuer's key
+  and the key of the publisher or the attester are lost, they stay in the distributor.
 - An epoch whose policy file is lost, or whose policy names an asset, network, period or token
   that Azara doesn't support, cannot be computed by Azara. That can only happen to a distributor
   that was created without the website. The issuer can appoint operators who settle it in
@@ -116,7 +141,15 @@ the contract. A distributor whose issuer appoints other operators is not bound b
   not when a distributor is created. A token that changes balances without an event is found
   then, and its epochs wait.
 - **Azara pays the gas for every epoch**, whatever it pays out. Very many tiny distributors
-  would cost more than they are worth.
+  would cost more than they are worth. An issuer who keeps stopping the same period waits longer
+  each time, from a minute to a day.
+- **At most 20 splitters are emptied in an hour.** Anybody can create them for any distributor.
+  Half of the turns go to those that hold the most for their distributors, the other half go
+  around.
+  - Effect: when somebody fills very many splitters, revenue may wait in an honest one for hours
+    or days. A stranger can also make Azara pay up to about 0.001 ETH of gas a day that way.
+  - Solution: anybody can empty a splitter at any time, with the button on the distributor's
+    page or by calling `release()`.
 
 ## Railway's Hobby plan
 
@@ -138,6 +171,13 @@ are on another volume, but in the same Railway project.
 - The amount on `/launch` follows the price of gas until the first money arrives. If gas gets
   much more expensive afterwards, the page says how much is missing.
 - An alarm that is raised again for the same reason is sent every six hours at most.
+- **Without `ALERT_WEBHOOK_URL` in `owner.env`, no alarm reaches a person.** Alarms then only
+  stand in the logs, which Railway keeps for seven days, and in the answer of the command
+  `status` of `ops`.
+  - Effect: stopped epochs, missing gas or a stolen key can stay unnoticed for a long time.
+  - Solution: put the address of a webhook, for example of a Slack or Discord channel, into
+    `owner.env`, run `node services/ops/scripts/set-environment.mjs <environment>` for `staging`
+    and `production`, and deploy the services again.
 
 ## Smaller things
 

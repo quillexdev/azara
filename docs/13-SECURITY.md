@@ -13,15 +13,17 @@
 |---|---|---|
 | Kunci publisher bocor | Attester menolak hasil yang tidak bisa ia hitung ulang | Gangguan: epoch palsu berulang sampai issuer mengganti operator |
 | Kunci attester bocor | Tidak bisa mengusulkan | Gangguan: pembatalan berulang |
+| Siapa pun yang bisa membatalkan (issuer, atau pencuri satu kunci operator) menunda payout | Periode yang batal tidak bisa dilewati, hanya dibayar belakangan | Satu epoch lalu mencakup seluruh waktunya, jadi pemegang yang sudah menjual mendapat lebih sedikit daripada dari epoch yang dibatalkan |
 | **Kedua** kunci bocor | Masa tinjau, alarm, issuer bisa membatalkan | Dana hilang bila tidak ada yang bereaksi selama masa tinjau |
 | Issuer berniat buruk | Tidak ada tarik dana. Perubahan peran tertunda 7 hari dan terlihat publik | Setelah jeda, issuer bisa mengarahkan dana yang belum dialokasikan |
+| Issuer mengubah policy untuk periode yang sudah berjalan | Policy yang diumumkan berlaku mulai periode pertamanya dan sejak itu tidak bisa ditarik atau diganti | Di chain hanya ada hash. Selama teksnya belum diterbitkan, tidak ada yang tahu isinya, dan tidak ada epoch menurut policy itu |
 | Bug di satu mesin | Dua implementasi harus menghasilkan root sama | Bug yang sama di keduanya |
 | Bug di pembaca log bersama | Rekonsiliasi dengan `totalSupply` dan `balanceOf` | Token yang berbohong konsisten |
 | RPC berbohong | Dua penyedia berbeda | Keduanya salah dengan cara sama |
 | Reorg atau penundaan sequencer | Hanya memakai blok aman | |
 | Manipulasi saldo sesaat | Rata-rata waktu sepanjang periode | Pemegang besar sepanjang periode memang mendapat lebih banyak |
 | Reentrancy, transfer gagal | `nonReentrant`, efek sebelum interaksi, `claimTo` | |
-| Aset ERC-20 dibekukan penerbit | Klaim akun itu gagal, akun lain tidak terpengaruh | Bila alamat distributor dibekukan, semua klaim aset itu berhenti |
+| Aset ERC-20 dibekukan penerbit | Klaim akun itu gagal, akun lain tidak terpengaruh | Bila alamat distributor dibekukan, semua klaim aset itu berhenti. Splitter menyimpan bagiannya dan tetap membayar beneficiary. Bila penerbit menghentikan seluruh token, tidak ada yang bisa mengklaim, sementara jendela klaim terus berjalan |
 | Proof dipakai di tempat lain | Chain, distributor, dan epoch ada di daun | |
 | Situs dipalsukan | Alamat kontrak dan domain di repo, tautan explorer | Phishing tetap mungkin |
 | Nama distributor meniru proyek lain | Label "Name set by the issuer", alamat selalu tampil | |
@@ -39,7 +41,7 @@
 
 - Mnemonic uji hanya ada di `rehearsal` dan `staging`. Mnemonic canary hanya di `production`.
 - `workbench` dan `rattle-forge` tidak memegang rahasia apa pun. `chain` hanya memegang `CHAIN_ADMIN_SECRET`, yang membuka metode uji chain privat itu sendiri (`16` D-40).
-- `api`, satu-satunya service Azara yang bisa dicapai dari luar, tidak memegang kunci chain dan tidak punya peran database yang bisa mengubah tabel atau skema `attester`.
+- `api`, satu-satunya service yang bisa dicapai dari luar di `staging` dan `production` (di `rehearsal` juga `chain`), tidak memegang kunci chain dan tidak punya peran database yang bisa mengubah tabel atau skema `attester`.
 - Service `ops` production memegang kunci Treasury. Setelah canary selesai, kunci itu hanya dipakai untuk membagikan gas.
 
 ## 4. Kode kontrak
