@@ -140,9 +140,10 @@ describe("the live scenario", () => {
     await expect(api.distributor(VISITOR)).rejects.toMatchObject({ code: "DISTRIBUTOR_NOT_FOUND" });
     await expect(api.epoch(first?.address ?? VISITOR, 999)).rejects.toMatchObject({ code: "EPOCH_NOT_FOUND" });
     await expect(api.ledger(`0x${"00".repeat(32)}`)).rejects.toMatchObject({ code: "LEDGER_NOT_FOUND" });
-    // Other operators computed this one, so Azara knows only what is on chain.
-    const foreign = epochs.find(({ ledgerBytes }) => ledgerBytes === null);
-    await expect(api.ledger(foreign?.dataHash ?? "0x")).rejects.toMatchObject({ code: "LEDGER_NOT_FOUND" });
+    // Other operators computed some, and Azara deletes those that were cancelled and proposed again.
+    const withoutLedger = epochs.filter(({ ledgerBytes }) => ledgerBytes === null);
+    expect(new Set(withoutLedger.map(({ status }) => status === "cancelled"))).toEqual(new Set([true, false]));
+    for (const { dataHash } of withoutLedger) await expect(api.ledger(dataHash)).rejects.toMatchObject({ code: "LEDGER_NOT_FOUND" });
   });
 
   test("has an RPC that agrees with the API", async () => {
