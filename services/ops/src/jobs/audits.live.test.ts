@@ -7,14 +7,15 @@ import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
 import { ATTESTER, deployAzara, ISSUER, PUBLISHER } from "@azara/chain/testing/azara";
 import type { Azara } from "@azara/chain/testing/azara";
-import { chainHead, distributors, epochs, ledgers } from "@azara/db/schema";
+import { chainHead, distributors, epochs, ledgers, opsRuns } from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
 import type { TestDatabase } from "@azara/db/testing";
-import { proofFor, ZERO_ADDRESS } from "@azara/protocol";
+import { proofFor, toJson, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
-import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
+import { asc, eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
 import { buildContracts } from "../contracts/build.ts";
 import type { ContractBuilds } from "../contracts/build.ts";
 import { compareEngines } from "../engines.ts";
@@ -22,9 +23,11 @@ import { openTestOps } from "../testing/environment.ts";
 import type { TestOps } from "../testing/environment.ts";
 import { startServer } from "../testing/server.ts";
 import type { Answer, TestServer } from "../testing/server.ts";
-import { newAddress } from "../testing/setup.ts";
+import { COMMIT, newAddress } from "../testing/setup.ts";
 import { createDriftCheck } from "./drift-check.ts";
 import { createRecomputeAudit } from "./recompute-audit.ts";
+import { runOnce } from "./runs.ts";
+import type { Job } from "./runs.ts";
 
 const HASH: Hex = `0x${"11".repeat(32)}`;
 const POOL = 1_000n;
@@ -98,7 +101,7 @@ describe("the comparison of the database with the contracts", () => {
 
   it("finds nothing when both say the same", async () => {
     const { number: block } = await chain.client.getBlock();
-    expect(await check()).toEqual({ passed: true, summary: { block, distributors: 2, epochs: 1, differences: [] } });
+    expect(await check()).toEqual({ passed: true, summary: { block, distributors: 2, epochs: 1, epochsCompared: 1, goOnAfter: null, differences: [] } });
     expect(ops.alarms).toEqual([]);
   });
 
@@ -145,6 +148,64 @@ describe("the comparison of the database with the contracts", () => {
     await ops.db.update(distributors).set({ createdBlock: 1_000_000n, epochCount: 7 });
     await ops.db.delete(epochs);
     expect(await check()).toMatchObject({ passed: true, summary: { distributors: 0, epochs: 0 } });
+  });
+
+  describe("with more old epochs than one run compares", () => {
+    const [OLD, HOUR] = [2_100, 3_600n];
+    /** Those that can still change, or have ended a short time ago. */
+    let recent: string[];
+    let asking: MockInstance<TestOps["client"]["readContract"]>;
+
+    beforeEach(async () => {
+      const { db } = ops;
+      await db.delete(opsRuns);
+      const { timestamp: now } = await chain.client.getBlock();
+      const [known] = await db.select().from(epochs);
+      if (known === undefined) throw new Error("there is no epoch");
+      // The contract knows none of these, and then it says that nothing was claimed.
+      const other = { ...known, distributor: quiet, claimed: 0n, claimedCount: 0, status: "closed" as const, expiresAt: now - 49n * HOUR };
+      const more = [
+        { ...other, status: "proposed" as const, total: 0n, claimableAt: null, expiresAt: null },
+        { ...other, status: "review" as const, total: 0n, expiresAt: now + HOUR },
+        { ...other, expiresAt: now - 47n * HOUR },
+        { ...other, status: "cancelled" as const, claimableAt: null, expiresAt: null, cancelledAt: now - 47n * HOUR },
+      ];
+      const rows = [...Array.from({ length: OLD }, () => other), ...more].map((row, i) => ({ ...row, id: i + 1 }));
+      await db.insert(epochs).values(rows);
+      recent = more.map((_, i) => `${quiet}:${OLD + i + 1}`);
+      ops = { ...ops, client: { ...ops.client } };
+      asking = vi.spyOn(ops.client, "readContract");
+    });
+
+    /** Runs the job, stores the result as usual, and returns the epochs that the contracts were asked about. */
+    const play = async (job: Job["run"] = createDriftCheck(ops).run, hasPassed = true): Promise<string[]> => {
+      asking.mockClear();
+      const outcome = await job(signal);
+      expect(outcome).toMatchObject({ passed: true, summary: { epochs: OLD + 5, differences: [] } });
+      await ops.db.insert(opsRuns).values({ command: "drift-check", commit: COMMIT, passed: hasPassed, summary: JSON.parse(toJson(outcome?.summary)) as Record<string, unknown> });
+      return asking.mock.calls.flatMap(([{ address, functionName, args }]) => (functionName === "epoch" ? [`${address}:${String(args?.[0])}`] : [])).sort();
+    };
+
+    it("compares the open ones and those of the last two days each time, and the others in turns", async () => {
+      const rounds = [await play(), await play(), await play(), await play()];
+      expect(rounds.map(({ length }) => length)).toEqual([1_004, 1_004, 105, 1_004]);
+      for (const asked of rounds) expect(asked).toEqual(expect.arrayContaining(recent));
+      expect(new Set(rounds.slice(0, 3).flat()).size).toBe(OLD + 5);
+      expect(rounds[3]).toEqual(rounds[0]);
+      const stored = await ops.db.select().from(opsRuns).orderBy(asc(opsRuns.id));
+      expect(stored.map(({ summary }) => summary.epochsCompared)).toEqual(rounds.map(({ length }) => length));
+    });
+
+    it("compares the same ones once more after a run that has found a difference", async () => {
+      await play();
+      const asked = await play(undefined, false);
+      expect(await play()).toEqual(asked);
+      expect(await play()).not.toEqual(asked);
+    });
+
+    it("compares all of them for somebody who asks for it", async () => {
+      expect(await play((aborted) => runOnce(createDriftCheck(ops), aborted))).toHaveLength(OLD + 5);
+    });
   });
 
   it("can't be done without an indexer that moves", async () => {

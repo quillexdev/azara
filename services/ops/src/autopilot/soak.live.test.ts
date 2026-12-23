@@ -2,6 +2,7 @@
 // The rows are written by hand, as the other services would leave them.
 import { createReader } from "@azara/chain/clients";
 import { startChain } from "@azara/chain/testing/anvil";
+import type { CancelledAs } from "@azara/db";
 import { chainHead, distributors, epochJobs, epochs, opsRuns, reviews } from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
 import type { TestDatabase } from "@azara/db/testing";
@@ -24,6 +25,7 @@ import { NeedsAgent } from "./steps.ts";
 
 const HASH: Hex = `0x${"11".repeat(32)}`;
 const HOUR = 3_600;
+const STALE_AFTER = 1_800n;
 const pace = { ...paceOf("staging", null), balanceMs: 10 };
 
 let database: TestDatabase;
@@ -52,7 +54,7 @@ beforeEach(async () => {
   const [publisher, attester] = [ops.operators.publisher, ops.operators.attester];
   await db.insert(distributors).values(three.map((address) => ({
     address, factory: ops.config.factory, owner: ops.treasury, asset: ZERO_ADDRESS, publisher, attester, policyHash: HASH, reviewPeriod: 120n, claimWindow: 10_800n,
-    roleDelay: 600n, staleAfter: 1_800n, startAt: 0n, nextPeriodStart: 0n, createdBlock: 1n, createdTx: HASH, createdTime: 0n,
+    roleDelay: 600n, staleAfter: STALE_AFTER, startAt: 0n, nextPeriodStart: 0n, createdBlock: 1n, createdTx: HASH, createdTime: 0n,
   })));
 });
 afterEach(() => {
@@ -76,6 +78,12 @@ const pretend = async (hours: number) => {
 const epochOf = (distributor: Address, id: number, ago: number) => ({
   distributor, id, publisher: ops.operators.publisher, status: "review" as const, root: HASH, dataHash: HASH, policyHash: HASH, dataUri: "", pool: 7n, total: 7n,
   recipients: 5n, periodStart: 0n, periodEnd: 1n, startBlock: 0n, endBlock: 1n, proposedBlock: 2n, proposedAt: 0n, claimableAt: BigInt(secondsAgo(ago)), expiresAt: 10n ** 12n, proposeTx: HASH,
+});
+/** A proposal that is still being checked. */
+const proposalOf = (distributor: Address, id: number) => ({ ...epochOf(distributor, id, 1), status: "proposed" as const, claimableAt: null, expiresAt: null });
+/** One that was cancelled by then. When nothing else is said, nobody had answered it in time. */
+const cancelledBy = (cancelledAs: CancelledAs, distributor: Address, id: number) => ({
+  ...proposalOf(distributor, id), status: "cancelled" as const, cancelledAs, cancelledAt: STALE_AFTER + 1n,
 });
 const watch = (at = pace) => {
   const progress = { detail, note: (change: object) => {
@@ -117,8 +125,12 @@ it("says how long it will still take, and counts no hour in which nobody looked"
 it.each<[string, () => Promise<unknown>, RegExp]>([
   ["an epoch is held", () => ops.db.insert(epochJobs).values({ distributor: three[1], periodStart: 1n, state: "held", lastErrorCode: "RECONCILIATION_FAILED", lastError: "the balances don't add up" }),
     /^The next epoch of 0x[0-9a-f]{40} was held: the balances don't add up$/],
-  ["the attester has rejected an epoch", () => ops.db.insert(epochs).values({ ...epochOf(three[2], 99, 1), status: "cancelled", cancelledAs: "attester", claimableAt: null }),
+  ["the attester has rejected an epoch", () => ops.db.insert(epochs).values(cancelledBy("attester", three[2], 99)),
     /^Epoch 99 of 0x[0-9a-f]{40} was cancelled by its attester\.$/],
+  ["the publisher has cancelled a proposal that still had time", () => ops.db.insert(epochs).values({ ...cancelledBy("publisher", three[0], 99), cancelledAt: STALE_AFTER }),
+    /^Epoch 99 of 0x[0-9a-f]{40} was cancelled by its publisher\.$/],
+  ["the publisher has cancelled an epoch that was confirmed", () => ops.db.insert(epochs).values({ ...cancelledBy("publisher", three[0], 99), attestTx: HASH, claimableAt: 10n ** 12n }),
+    /^Epoch 99 of 0x[0-9a-f]{40} was cancelled by its publisher\.$/],
   ["the database differed from the chain", () => ops.db.insert(opsRuns).values({ command: "drift-check", commit: COMMIT, passed: false, summary: { differences: [{ field: "reserved" }] } }),
     /^The database differed from the contracts\.$/],
 ])("stops when %s, however much of the time is over", async (_, happen, message) => {
@@ -138,20 +150,36 @@ it("stops when one of them no longer pays", async () => {
   expectNewStart();
 });
 
+const replaced = (which: string) =>
+  `Three test distributors opened 108 epochs in 73 hours. ${which} replaced, because nobody answered in time or money arrived at the last moment. ` +
+  "None was stopped for another reason, and 73 comparisons with the chain found no difference.";
+
 it("goes on when the attester has stopped an epoch only because of money that came right before it", async () => {
   await pretend(73);
-  await ops.db.insert(epochs).values({ ...epochOf(three[1], 99, 1), status: "cancelled", cancelledAs: "attester", claimableAt: null });
+  await ops.db.insert(epochs).values([cancelledBy("attester", three[1], 99), proposalOf(three[1], 100)]);
   const checks = [{ id: "A8", passed: false, detail: "The pool is 7, and should be at least 8." }, { id: "A9", passed: true, detail: "" }];
   await database.attester.db.insert(reviews).values({
     distributor: three[1], epochId: 99, dataHash: HASH, proposal: "", attempt: 1, verdict: "cancelled", checks, engineSha256: "",
   });
-  await expect(watch()).resolves.toMatch(/^Three test distributors opened 108 epochs in 73 hours\./);
+  await expect(watch()).resolves.toBe(replaced("1 proposal was"));
 });
 
-it("goes on when a proposal came to nothing because nobody answered in time", async () => {
+it("goes on when a proposal came to nothing because nobody answered in time, whoever has cancelled it", async () => {
   await pretend(73);
-  await ops.db.insert(epochs).values({ ...epochOf(three[0], 99, 1), status: "cancelled", cancelledAs: "publisher", claimableAt: null });
-  await expect(watch()).resolves.toMatch(/^Three test distributors opened 108 epochs in 73 hours\./);
+  await ops.db.insert(epochs).values([cancelledBy("publisher", three[0], 99), cancelledBy("anyone", three[0], 100), proposalOf(three[0], 101)]);
+  await expect(watch()).resolves.toBe(replaced("2 proposals were"));
+});
+
+it("is not over while a proposal that came to nothing has no successor", async () => {
+  await pretend(73);
+  await ops.db.insert(epochs).values(cancelledBy("publisher", three[0], 99));
+  vi.spyOn(ops.client, "readContract").mockResolvedValue(1_000_003n); // nobody has claimed any test dollars
+  const watching = watch();
+  await vi.waitFor(() => {
+    expect(detail.message).toBe("Three test distributors pay out on their own. So far they have opened 108 epochs.");
+  }, 5_000);
+  await ops.db.insert(epochs).values(proposalOf(three[0], 100));
+  await expect(watching).resolves.toBe(replaced("1 proposal was"));
 });
 
 it("can't run dry, although anybody can claim for the recipients", async () => {

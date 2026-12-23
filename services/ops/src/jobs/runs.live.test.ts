@@ -84,6 +84,21 @@ it("keeps every other job going when one throws, and tries that one again", asyn
   expect((second ?? 0) - (first ?? 0)).toBeGreaterThanOrEqual(60);
 });
 
+it("says that a job broke off more than once in a row only when it did, and not after a run that found something", async () => {
+  const found = { passed: false, summary: { differences: ["one"] } };
+  const run = vi.fn<Job["run"]>(() => Promise.resolve(passed))
+    .mockResolvedValueOnce(found)
+    .mockRejectedValueOnce(new Error("broke off once"))
+    .mockRejectedValueOnce(new Error("broke off twice"))
+    .mockResolvedValueOnce(found)
+    .mockRejectedValueOnce(new Error("broke off once more"));
+  start({ run }, { everyMs: 20, retryMs: 20 });
+  await untilRuns(6);
+  await stopAll();
+  expect((await runs()).map((row) => row.passed).slice(0, 6)).toEqual([false, false, false, false, false, true]);
+  expect(alert.mock.calls).toEqual([["TASK_FAILING", 'the job "drift-check" broke off more than once in a row', { job: "drift-check", reason: "broke off twice" }]]);
+});
+
 it("ends a run that takes too long, and says so at once when that matters", async () => {
   start({ limitMs: 50, alarm: { code: "BACKUP_FAILED", message: "there is no copy" }, run: async (signal) => {
     await pause(HOUR, signal);

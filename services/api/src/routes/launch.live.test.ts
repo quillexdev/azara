@@ -118,6 +118,14 @@ describe("what staging and production tell each other", () => {
     expect(production.steps.map(({ id }) => id)).toEqual(MAINNET_STEPS.map(({ id }) => id));
   });
 
+  it("says nothing about the funds while nobody should send any", async () => {
+    await writeSetting(world.db, "funding", { ...funding, isHidden: true });
+    expect((await read(peerLaunchResponse, ask(staging, sign()))).funding).toBeNull();
+    expect(await readError(send(staging, "/v1/launch"))).toMatchObject({ status: 503, code: "UPSTREAM_UNAVAILABLE" });
+    await writeSetting(world.db, "funding", funding);
+    expect((await read(peerLaunchResponse, ask(staging, sign()))).funding).toMatchObject({ address: funding.address, requiredWei: "5000" });
+  });
+
   it("does not exist for anybody else", async () => {
     const old = Math.floor(Date.now() / 1_000) - 61;
     const nothing = { status: 404, code: "NOT_FOUND", message: "There is nothing at this path." };

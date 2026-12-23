@@ -8,9 +8,10 @@ import type { TestDatabase } from "@azara/db/testing";
 import { computeEpoch, hashPolicy, parsePolicy, proofFor, writeLedger, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, EpochResult, FixedPolicy, Hex, Policy } from "@azara/protocol";
 import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
-import { createWalletClient, encodeFunctionData, http } from "viem";
+import { asc } from "drizzle-orm";
+import { createWalletClient, encodeFunctionData, http, parseEther } from "viem";
 import type { ContractFunctionArgs } from "viem";
-import { afterAll, afterEach, beforeAll, beforeEach, expect, inject, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import { Wallet } from "../acceptance/wallets.ts";
 import { lowercase } from "../context.ts";
 import { buildContracts } from "../contracts/build.ts";
@@ -22,13 +23,15 @@ import type { TestOps } from "../testing/environment.ts";
 import { startServer } from "../testing/server.ts";
 import type { TestServer } from "../testing/server.ts";
 import { ETHER } from "../testing/setup.ts";
+import type { Treasury } from "../treasury.ts";
 import { createWallets, replaceTreasury } from "../wallets.ts";
 import type { Wallets } from "../wallets.ts";
 import { payFirstEpoch } from "./canary.ts";
 import type { Canary } from "./canary.ts";
+import type { Ops } from "./context.ts";
 import { createOwn, payIn } from "./distributors.ts";
 import { paceOf } from "./pace.ts";
-import { NeedsAgent } from "./steps.ts";
+import { explain, NeedsAgent } from "./steps.ts";
 import type { Tools } from "./tools.ts";
 
 const PATIENCE = { timeout: 30_000, interval: 50 };
@@ -155,9 +158,9 @@ async function reject(distributor: Address, { root, dataHash, total }: EpochResu
   await database.attester.db.insert(reviews).values({ distributor, epochId: 1, dataHash, proposal: "", attempt: 1, verdict: "cancelled", checks, engineSha256: "" });
 }
 
-/** Starts the first payout, and returns once its distributor has the money. */
-async function begin(claimOnSite: Tools["claimOnSite"]): Promise<{ distributor: Address; paying: Promise<Canary> }> {
-  const paying = payFirstEpoch(ops, {
+/** What a process does that works on the first payout. */
+function start(claimOnSite: Tools["claimOnSite"], place: Ops = ops): Promise<Canary> {
+  const paying = payFirstEpoch(place, {
     tools: { claimOnSite, recomputeOnSite: (_site, _distributor, epoch) => {
       recomputed.push(epoch);
       return Promise.resolve();
@@ -169,13 +172,76 @@ async function begin(claimOnSite: Tools["claimOnSite"]): Promise<{ distributor: 
     },
   });
   paying.catch(() => undefined); // it is awaited at the end
-  const distributor = await vi.waitFor(async () => {
-    const [created] = await chain.client.getContractEvents({ abi: factoryAbi, address: ops.config.factory, eventName: "DistributorCreated", args: { owner: ops.treasury }, fromBlock: 0n });
-    const address = lowercase(created?.args.distributor ?? "");
-    expect(await chain.client.getBalance({ address })).toBe(CANARY_VALUE);
-    return address;
-  }, PATIENCE);
-  return { distributor, paying };
+  return paying;
+}
+
+/** Every distributor of the Treasury, the oldest one first. */
+async function created(): Promise<Address[]> {
+  const events = await chain.client.getContractEvents({ abi: factoryAbi, address: ops.config.factory, eventName: "DistributorCreated", args: { owner: ops.treasury }, fromBlock: 0n });
+  return events.map(({ args }) => lowercase(args.distributor ?? ""));
+}
+
+/** Waits until there are this many distributors and the newest one has its money. */
+const untilPaid = (count: number) => vi.waitFor(async () => {
+  const all = await created();
+  expect(all).toHaveLength(count);
+  const address = all.at(-1) ?? ZERO_ADDRESS;
+  expect(await chain.client.getBalance({ address })).toBe(CANARY_VALUE);
+  return address;
+}, PATIENCE);
+
+/** Starts the first payout, and returns once its distributor has the money. */
+async function begin(claimOnSite: Tools["claimOnSite"], place?: Ops): Promise<{ distributor: Address; paying: Promise<Canary> }> {
+  const paying = start(claimOnSite, place);
+  return { distributor: await untilPaid(1), paying };
+}
+
+/** The publisher and the attester do their part, and the time for claims begins. */
+async function openEpoch(distributor: Address, id: bigint): Promise<void> {
+  await chain.wait(60);
+  const result = await propose(distributor, id);
+  await act(ops.operators.attester, distributor, "attest", [id, result.root, result.dataHash]);
+  open = { distributor, id, result };
+  await chain.wait(15);
+}
+
+/** What the page for claims does for one of the wallets. */
+const claim: Tools["claimOnSite"] = async (_site, { account }, distributor) => {
+  const wallet = new Wallet(account, { chainId: 46_630, client: chain.reader, signal: stop.signal, pollMs: 20, height: 0n });
+  return (await wallet.send({ to: distributor, data: claimFor(lowercase(account.address)) })).transactionHash;
+};
+
+/** A website that breaks down after the first claim. */
+function breaking(): Tools["claimOnSite"] {
+  let claims = 0;
+  return (...args) => (++claims > 1 ? Promise.reject(new Error("the website is away")) : claim(...args));
+}
+
+/** Lets the first payout stop in the middle, until the time for claims is over. */
+async function claimOnlyOne(count: number, place?: Ops): Promise<Address> {
+  const paying = start(breaking(), place);
+  const distributor = await untilPaid(count);
+  await openEpoch(distributor, 1n);
+  await expect(paying).rejects.toThrow("the website is away");
+  await chain.wait(paceOf("rehearsal", null).canary.claimWindow);
+  expect(await chain.client.getBalance({ address: distributor })).toBe((2n * CANARY_VALUE) / 3n);
+  return distributor;
+}
+
+/** For a process that dies between the creation of the second distributor and the payment into it. */
+const dyingBeforePayment = (): Ops => ({
+  ...ops,
+  withTreasury: (signal, use) => ops.withTreasury(signal, ({ treasury, ...context }) => {
+    const payment = `canary:0123456:2:${ops.treasury}:fund`;
+    const send: Treasury["send"] = (intent) => (intent.purpose === payment ? Promise.reject(new Error("the process dies")) : treasury.send(intent));
+    return use({ ...context, treasury: { ...treasury, send } });
+  }),
+});
+
+/** What the Treasury has sent for its distributors, in that order. */
+async function purposes(): Promise<string[]> {
+  const rows = await ops.db.select().from(outboxTxs).orderBy(asc(outboxTxs.id));
+  return rows.flatMap(({ purpose }) => (purpose.startsWith("canary") ? [purpose.replace(ops.treasury, "Treasury")] : []));
 }
 
 const untilNote = (note: string) => vi.waitFor(() => { expect(notes).toContain(note); }, PATIENCE);
@@ -241,3 +307,54 @@ it("stops when the attester has found anything else wrong", async () => {
   await expect(paying).rejects.toThrow(`Epoch 1 of ${distributor} was cancelled by its attester.`);
   await expect(paying).rejects.toBeInstanceOf(NeedsAgent);
 }, 120_000);
+
+describe("an epoch that ended before everything was claimed", () => {
+  it("is followed by one of another distributor, because too little is left for a second one", async () => {
+    await claimOnlyOne(1);
+    const again = start(claim);
+    const second = await untilPaid(2);
+    await openEpoch(second, 1n);
+    expect(await again).toMatchObject({ distributor: second, epoch: 1n, total: CANARY_VALUE, claimedOnSite: 3 });
+    // Nothing is left to do for the next process, and it finds that out by itself.
+    expect(await start(claim)).toMatchObject({ distributor: second, epoch: 1n });
+    expect(await purposes()).toEqual(["canary:0123456", "canary:0123456:2"].flatMap((name) => [`${name}:Treasury:create`, `${name}:Treasury:fund`]));
+  }, 120_000);
+
+  it("costs production the money for one more distributor, and never for a third one", async () => {
+    const production: Ops = { ...ops, config: { ...ops.config, appEnv: "production" } };
+    await claimOnlyOne(1, production);
+    const second = await claimOnlyOne(2, production);
+    const refused = start(claim, production);
+    await expect(refused).rejects.toBeInstanceOf(NeedsAgent);
+    await expect(refused).rejects.toThrow(`After a payment of 0.001 ETH into ${second}, another epoch opens there.`);
+    expect(await created()).toHaveLength(2);
+    expect(await purposes()).toEqual(["canary", "canary:2"].flatMap((name) => [`${name}:Treasury:create`, `${name}:Treasury:fund`]));
+
+    // Somebody does that, and then everything goes on where it was.
+    await chain.send(STRANGER, second, "0x", CANARY_VALUE / 3n);
+    const paying = start(claim, production);
+    await untilNote("Epoch 1 is over, and the next one has not opened yet.");
+    await chain.send(STRANGER, second, encodeFunctionData({ abi: distributorAbi, functionName: "close", args: [1n] }));
+    await openEpoch(second, 2n);
+    expect(await paying).toMatchObject({ distributor: second, epoch: 2n, total: CANARY_VALUE, claimedOnSite: 3 });
+    expect(await created()).toHaveLength(2);
+  }, 120_000);
+
+  it("needs an agent while the Treasury can't pay for all of another distributor, and creates none", async () => {
+    await claimOnlyOne(1);
+    const before = await purposes();
+    await chain.client.setBalance({ address: ops.treasury, value: CANARY_VALUE });
+    const refused = await start(claim).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(NeedsAgent);
+    const [, missing = ""] = / The Treasury needs (0\.\d+) ETH more for another distributor\.$/.exec(explain(refused)) ?? [];
+    expect(await created()).toHaveLength(1);
+    expect(await purposes()).toEqual(before);
+
+    // This much is enough. A process that dies after the creation leaves less than that, and then only the payment is missing.
+    await chain.client.setBalance({ address: ops.treasury, value: CANARY_VALUE + parseEther(missing) });
+    await expect(start(claim, dyingBeforePayment())).rejects.toThrow("the process dies");
+    expect(await created()).toHaveLength(2);
+    void start(claim);
+    await untilPaid(2);
+  }, 120_000);
+});

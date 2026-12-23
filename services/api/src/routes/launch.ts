@@ -1,6 +1,7 @@
 // The way from the first deployment to mainnet. Staging shows it. Production only tells staging,
 // in a signed request, how its own half is going.
 import { readSetting } from "@azara/db";
+import type { Settings } from "@azara/db";
 import { launchSteps } from "@azara/db/schema";
 import { AzaraError } from "@azara/protocol";
 import { launchResponse } from "@azara/protocol/api";
@@ -26,7 +27,7 @@ export function addLaunch(app: App, context: ApiContext): void {
   app.openapi(route, async (c) => {
     if (config.appEnv === "production") throw new AzaraError("NOT_FOUND");
     const [funding, gate, peer, { steps, soakEndsAt }] = await Promise.all([
-      readSetting(db, "funding"), readGate(), readSetting(db, "peer"), readSteps(TESTNET_STEPS),
+      readFunding(), readGate(), readSetting(db, "peer"), readSteps(TESTNET_STEPS),
     ]);
     // `ops` stores it soon after its first start. Until then there is no address to show.
     if (funding === null) throw new AzaraError("UPSTREAM_UNAVAILABLE", "The launch hasn't started yet. Try again in a minute.");
@@ -66,7 +67,7 @@ export function addLaunch(app: App, context: ApiContext): void {
     const isPeer = peerSecret !== null && isSignedRequest(peerSecret, { method, path }, c.req.header(SIGNATURE_HEADER));
     if (config.appEnv === "rehearsal" || !isPeer) throw new AzaraError("NOT_FOUND");
     const [gate, funding, siteOpen, { steps }] = await Promise.all([
-      readGate(), readSetting(db, "funding"), isSiteOpen(context), readSteps(config.appEnv === "production" ? MAINNET_STEPS : TESTNET_STEPS),
+      readGate(), readFunding(), isSiteOpen(context), readSteps(config.appEnv === "production" ? MAINNET_STEPS : TESTNET_STEPS),
     ]);
     const body: PeerLaunchResponse = {
       env: config.appEnv,
@@ -81,6 +82,12 @@ export function addLaunch(app: App, context: ApiContext): void {
     };
     return c.json(body, 200, { "Cache-Control": CACHE.never });
   });
+
+  /** What the owner is asked for. `ops` hides it while nobody should pay. */
+  async function readFunding(): Promise<Settings["funding"] | null> {
+    const funding = await readSetting(db, "funding");
+    return funding?.isHidden === true ? null : funding;
+  }
 
   /** An older version may have passed the gate. That says nothing about this one. */
   async function readGate(): Promise<Gate> {

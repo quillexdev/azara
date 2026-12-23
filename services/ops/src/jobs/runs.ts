@@ -20,6 +20,8 @@ export type Job = {
   limitMs: number;
   /** Returns null when there is nothing to do yet. Then it counts as not run at all. */
   run: (signal: AbortSignal) => Promise<Outcome | null>;
+  /** Does all of it at once, for somebody who asks. Only for a job whose regular runs do a part each. */
+  runAll?: (signal: AbortSignal) => Promise<Outcome | null>;
   /** Raised at once when a run breaks off. Any other job may try again before somebody is called. */
   alarm?: { code: AlertCode; message: string };
 };
@@ -36,9 +38,12 @@ export async function lastRun(db: Db, command: string, commit?: string): Promise
   return row ?? null;
 }
 
+/** A run that found something hasn't passed either. Only one that broke off has an error. */
+const hasBrokenOff = (run: typeof opsRuns.$inferSelect | null): boolean => typeof run?.summary.error === "string";
+
 /** Runs a job because somebody asked for it, and not because it was due. */
-export async function runOnce({ run }: Job, signal: AbortSignal): Promise<Outcome> {
-  const outcome = await run(signal);
+export async function runOnce({ run, runAll = run }: Job, signal: AbortSignal): Promise<Outcome> {
+  const outcome = await runAll(signal);
   if (outcome === null) throw new Error("there is nothing to look at yet");
   return outcome;
 }
@@ -52,7 +57,7 @@ export async function keepRunning(place: Place, job: Job, { everyMs, retryMs }: 
     const pause = last?.passed === true ? everyMs : retryMs;
     if (last !== null && Date.now() - last.startedAt.getTime() < pause) return;
     await runAndStore(place, job, roundSignal, (reason) => {
-      if (job.alarm !== undefined || last?.passed === false) alert(alarm.code, alarm.message, { job: name, reason });
+      if (job.alarm !== undefined || hasBrokenOff(last)) alert(alarm.code, alarm.message, { job: name, reason });
     });
   });
 }

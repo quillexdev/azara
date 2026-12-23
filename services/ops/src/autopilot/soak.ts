@@ -120,7 +120,7 @@ async function start(
   return { distributors, dollars };
 }
 
-/** Returns once the comparisons with the chain cover the whole time and all three have paid out. */
+/** Returns once the comparisons with the chain cover the whole time, all three have paid out, and no proposal waits for its successor. */
 async function keepWatching(
   ops: Ops, { note }: Progress, signal: AbortSignal, { soak, driftMs, balanceMs }: SoakPace, mint: Mint, watch: Watch,
 ): Promise<string> {
@@ -129,12 +129,12 @@ async function keepWatching(
     signal.throwIfAborted();
     try {
       // One comparison in a row may be missing.
-      const { opened, checks, watchedUntil, watched } = await look(ops, watch, 2 * driftMs + LATE_MS, soak.patience);
+      const { opened, replaced, unreplaced, checks, watchedUntil, watched } = await look(ops, watch, 2 * driftMs + LATE_MS, soak.patience);
       lookedAt = Date.now();
       const left = soak.seconds - watched;
       const count = [...opened.values()].reduce((sum, epochsOpened) => sum + epochsOpened, 0);
-      if (left <= 0 && watch.distributors.every((address) => (opened.get(address) ?? 0) > 0)) {
-        return `Three test distributors opened ${count} epochs in ${describe(watched)}. None was stopped, and ${checks} comparisons with the chain found no difference.`;
+      if (left <= 0 && unreplaced === 0 && watch.distributors.every((address) => (opened.get(address) ?? 0) > 0)) {
+        return `Three test distributors opened ${count} epochs in ${describe(watched)}. ${describeStops(replaced)}, and ${checks} comparisons with the chain found no difference.`;
       }
       const message = `Three test distributors pay out on their own. So far they have opened ${count} epochs.`;
       await note({ message, endsAt: Math.max(Math.ceil(Date.now() / 1_000), Math.ceil(watchedUntil / 1_000 + Math.max(0, left))) }, "waiting");
@@ -149,11 +149,21 @@ async function keepWatching(
   }
 }
 
+/** `replaced` counts the proposals that the publisher had to make once more, for a reason that needs no look. */
+function describeStops(replaced: number): string {
+  if (replaced === 0) return "None was stopped";
+  const which = replaced === 1 ? "1 proposal was" : `${replaced} proposals were`;
+  return `${which} replaced, because nobody answered in time or money arrived at the last moment. None was stopped for another reason`;
+}
+
 const describe = (seconds: number) => (seconds >= 7_200 ? `${Math.round(seconds / 3_600)} hours` : `${Math.round(seconds / 60)} minutes`);
 
 type Seen = {
   /** How many epochs each distributor has opened. */
   opened: Map<Address, number>;
+  /** How many proposals came to nothing for a reason that needs no look, with and without a newer one by now. */
+  replaced: number;
+  unreplaced: number;
   checks: number;
   /** When the last comparison with the chain was, and how many seconds all of them cover. */
   watchedUntil: number;
@@ -172,7 +182,7 @@ async function look({ db }: Ops, { since, distributors }: Watch, longestGapMs: n
   ]);
   const [stopped] = held;
   if (stopped !== undefined) throw new NeedsAgent(`The next epoch of ${stopped.distributor} was held: ${stopped.lastError ?? stopped.lastErrorCode ?? "no reason given"}`);
-  // The publisher and the attester don't agree.
+  // The publisher and the attester don't agree, or somebody else uses one of their keys.
   if (rejected !== undefined) throw new NeedsAgent(`Epoch ${rejected.id} of ${rejected.distributor} was cancelled by its ${rejected.by}.`);
   if (checks.some(({ summary }) => Array.isArray(summary.differences) && summary.differences.length > 0)) {
     throw new NeedsAgent("The database differed from the contracts.");
@@ -186,8 +196,13 @@ async function look({ db }: Ops, { since, distributors }: Watch, longestGapMs: n
     const quiet = Math.floor(Date.now() / 1_000) - Math.max(Math.floor(since / 1_000), ...times);
     if (quiet > patience) throw new NeedsAgent(`${distributor} has not opened an epoch for ${describe(quiet)}.`);
   }
+  const cancelled = known.filter(({ status }) => status === "cancelled");
+  const replaced = cancelled.filter(({ distributor, id }) => known.some((newer) => newer.distributor === distributor && newer.id > id)).length;
   const looks = checks.flatMap(({ passed, startedAt }) => (passed === true ? [startedAt.getTime()] : []));
-  return { opened, checks: looks.length, watchedUntil: looks.at(-1) ?? since, watched: coveredSeconds(since, looks, longestGapMs) };
+  return {
+    opened, replaced, unreplaced: cancelled.length - replaced,
+    checks: looks.length, watchedUntil: looks.at(-1) ?? since, watched: coveredSeconds(since, looks, longestGapMs),
+  };
 }
 
 /** The time between two comparisons counts only when they are close to each other. While the autopilot is away, nobody watches. */

@@ -11,6 +11,7 @@ import { deployFactory, deployTestAssets } from "../contracts/deploy.ts";
 import { planContracts } from "../contracts/plan.ts";
 import { verifySource } from "../contracts/verify.ts";
 import { distributeGas } from "../funding.ts";
+import { costOfCanary } from "./canary.ts";
 import type { Ops } from "./context.ts";
 import type { Pace } from "./pace.ts";
 import { awaitServices, requireOperators } from "./services.ts";
@@ -36,11 +37,17 @@ export async function createFactory(ops: Ops, pace: Pace, progress: Progress, si
   return `The factory is at ${address}.`;
 }
 
-/** Compares the factory with the build. What is wrong with it stays wrong, so nothing tries again. */
+/**
+ * Compares the factory with the build. What is wrong with it stays wrong, so nothing tries again.
+ * Only a factory that the RPC doesn't know yet may still appear.
+ */
 export async function checkDeployment(ops: Ops): Promise<string> {
   const checks = await checkFactory(ops);
   const wrong = checks.filter(({ passed }) => !passed);
-  if (wrong.length > 0) throw new NeedsAgent(`The factory is not what was built: ${wrong.map(({ name, detail }) => `${name}, ${detail}`).join(". ")}.`);
+  if (wrong.length > 0) {
+    if (wrong.every(({ isMissing }) => isMissing === true)) throw new Error(`The RPC does not show the factory at ${ops.config.factory} yet.`);
+    throw new NeedsAgent(`The factory is not what was built: ${wrong.map(({ name, detail }) => `${name}, ${detail}`).join(". ")}.`);
+  }
   await storeArtifacts(ops.db, ops.builds, ops.commit);
   return `The factory passed ${checks.length} checks: its address, its code and every value that is fixed for good.`;
 }
@@ -48,13 +55,19 @@ export async function checkDeployment(ops: Ops): Promise<string> {
 /** Creates the test tokens, if there are any, and waits until every service works with the contracts. */
 export async function supplyServices(ops: Ops, pace: Pace, progress: Progress, signal: AbortSignal): Promise<string> {
   const { client, operators } = ops;
-  const missing = await ops.withTreasury(signal, async (context) => {
+  const shares = await ops.withTreasury(signal, async (context) => {
     const deployments = await deployTestAssets(context);
     await progress.note({ message: "Sharing out gas.", transactions: isKnown(deployments.map(({ hash }) => hash)) });
-    const shares = await distributeGas({ client, operators, treasury: context.treasury });
-    await progress.note({ transactions: isKnown(shares.map(({ hash }) => hash)) });
-    return shares.reduce((sum, share) => sum + share.missing, 0n);
+    // The first payout comes after this step. If gas has become more expensive, it would find nothing left.
+    const given = await distributeGas({ client, operators, treasury: context.treasury, keep: await costOfCanary(ops) });
+    await progress.note({ transactions: isKnown(given.map(({ hash }) => hash)) });
+    return given;
   });
+  for (const { operator, address, isRefused } of shares) {
+    if (!isRefused) continue;
+    throw new NeedsAgent(`The ${operator} has got gas for weeks within the last days, and it is nearly gone, so it gets no more for now. Find out where the ETH of ${address} went.`);
+  }
+  const missing = shares.reduce((sum, share) => sum + share.missing, 0n);
   if (missing > 0n) throw new Error(`The Treasury needs ${formatAmount(missing, ETH_DECIMALS)} ETH more for the gas of the operators.`);
   await awaitServices(ops, waitingWith(progress, signal, pace));
   return "Every service works with the contracts, and both operators have gas for weeks.";

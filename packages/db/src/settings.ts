@@ -14,8 +14,12 @@ export type Settings = {
   hidden_distributors: { addresses: Address[] };
   /** The last check of everything that mainnet requires. It counts only for `commit`. Written by `ops`. */
   gate: Gate & { commit: string };
-  /** What the Treasury has and needs. Written by `ops` every minute until the contracts exist. */
-  funding: { address: Address; requiredWei: string; costs: Costs; balanceWei: string; checkedAt: number };
+  /**
+   * What the Treasury has and needs. Written by `ops` every minute until the contracts exist. While it
+   * is hidden, nobody should pay, so nobody may see it. `ops` still needs it, because the amount may
+   * not change once somebody has paid a part of it.
+   */
+  funding: { address: Address; requiredWei: string; costs: Costs; balanceWei: string; checkedAt: number; isHidden?: true };
   /** What the other environment said last. Written by `ops`. */
   peer: PeerLaunchResponse & { receivedAt: number };
 };

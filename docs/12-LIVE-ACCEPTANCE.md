@@ -136,7 +136,7 @@ Satu butir gagal berarti alamat mainnet tidak ditampilkan dan tidak ada deploy.
 
 1. Buat satu distributor `fixed-split` milik Treasury dengan 3 dompet canary, periode 1 hari, `startAt` = kemarin, masa tinjau 12 jam, nilai kecil dari `estimate-funding`.
 2. Tunggu alur penuh berjalan sendiri.
-3. Klaim ketiganya lewat UI production dengan Playwright. Situs yang masih tertutup bisa dibuka suite lewat cookie bertanda tangan `ops`. Orang lain juga boleh mengisi distributor ini atau mengklaim untuk salah satu dompet. Itu tidak menghentikan peluncuran, dan `/launch` menyebut berapa yang diklaim lewat UI (`16` D-104).
+3. Klaim ketiganya lewat UI production dengan Playwright. Situs yang masih tertutup bisa dibuka suite lewat cookie bertanda tangan `ops`. Orang lain juga boleh mengisi distributor ini atau mengklaim untuk salah satu dompet. Itu tidak menghentikan peluncuran, dan `/launch` menyebut berapa yang diklaim lewat UI (`16` D-104). Bila masa klaim habis sebelum ketiganya diklaim dan sisanya di bawah `minPool`, tidak akan ada epoch lagi di sana, jadi canary dimulai lagi dengan distributor lain bernilai sama. Di production hanya sekali, dan hanya bila Treasury mampu membayar semuanya. Bila tidak, M5 menjadi `needs_agent`, dan pesannya menyebut jumlah ETH yang kurang.
 4. Recompute harus `Match`.
 5. Alamatnya masuk daftar tersembunyi supaya tidak tampil di direktori dan statistik.
 6. `site_open = true`, lalu jalankan suite production dari tabel §1.

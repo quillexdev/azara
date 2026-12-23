@@ -182,7 +182,9 @@ are on another volume, but in the same Railway project.
   or claim for their recipients.
   - Effect: a test that expects an exact amount fails. After three attempts the launch waits
     until somebody has looked at it. No funds are at risk.
-  - Solution: `retry-step T6` of `ops` starts the tests again, with new distributors.
+  - Solution: `retry-step T6` of `ops` starts the tests again, with new distributors. Only the
+    canary goes on with the one it has, until its time for claims ran out and too little is left
+    for another epoch. Then it takes another one as well.
 - **Without `ALERT_WEBHOOK_URL` in `owner.env`, no alarm reaches a person.** Alarms then only
   stand in the logs, which Railway keeps for seven days, and in the answer of the command
   `status` of `ops`.

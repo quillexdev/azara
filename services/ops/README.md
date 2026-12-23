@@ -24,7 +24,7 @@ and with what it found. The same goes into a row of the table `ops_runs`. `autop
 | `status` | Shows contracts, wallets, services, how many distributors have opened two epochs, the steps of the launch and the last runs |
 | `retry-step <id>` | Lets the autopilot try a step again that needs attention |
 | `gate-mainnet` | Checks everything that mainnet requires, once and now |
-| `drift-check`, `recompute-audit` | Run one of the regular jobs, once and now |
+| `drift-check`, `recompute-audit` | Run one of the regular jobs, once and now. `drift-check` then compares every epoch, however old it is |
 | `backup` | Writes a copy of the database |
 | `restore <file\|latest>` | Replaces the database with a copy |
 | `canary` | Practises the first payout of mainnet. Not in production, where only the autopilot does it |
@@ -63,21 +63,29 @@ A step that fails is tried again after 1, 2, 4, 8 and then every 10 minutes:
 | Step | Tries | Stops at once when |
 |---|---|---|
 | T1, M1, M2 | no limit | never |
-| T2, M3 | 3 | an operator signs with another wallet than the factory would name. M3 also when nobody has taken the source code for 16 hours |
+| T2, M3 | 3. The wait for the gate and for the money, with which M3 begins, uses up none of them | an operator signs with another wallet than the factory would name. M3 also when nobody has taken the source code for 16 hours |
 | T3 (part of M3) | 3 | the factory is not what was built |
-| T4, M4 | 6 | never |
+| T4, M4 | 6 | an operator got gas for weeks within the last seven days, and has almost none left |
 | T5 | no limit | never, and nothing waits for it |
 | T6 | 3 | never |
-| T7 | 5 | an epoch is held or rejected, a comparison with the chain finds a difference, or a distributor has not paid for 12 hours. The next try watches three new distributors for the whole time |
+| T7 | 5 | an epoch is held or rejected, or cancelled with the publisher's key although it was not late, a comparison with the chain finds a difference, or a distributor has not paid for 12 hours. The next try watches three new distributors for the whole time |
 | T8 | no limit | never. It is `done` whether the gate has passed or not, and the gate is checked again every 10 minutes |
-| M5 | 5 | the first epoch is rejected or pays out too little, the website asks for a transaction that is no claim, or it computes another root |
+| M5 | 5 | the first epoch is rejected or pays out too little, or is cancelled with the publisher's key although it was not late, the website asks for a transaction that is no claim, or it computes another root. Also when the time for claims has run out in two distributors, or in one while the Treasury can't pay for another |
 | M6 | 3 | never. The site stays open when one of its tests fails |
 
 T7 and M5 happen in public, so they put up with what anybody can do. A proposal that was only late, or
 that the attester stopped only because of money that arrived right before it (check A8), is replaced
-and stops nothing. Somebody may pay in as well or claim for the recipients: the message of M5 then
-says how many payouts were claimed through the website, and T7 pays contracts that refuse ETH, and
-makes test dollars again when some were claimed.
+and stops nothing. T7 waits for its successor, and its message says how many were replaced. Somebody
+may pay in as well or claim for the recipients: the message of M5 then says how many payouts were
+claimed through the website, and T7 pays contracts that refuse ETH, and makes test dollars again when
+some were claimed.
+
+The wallets of M5 have 30 days for their claims, and those of `canary` in staging three hours. When
+that time runs out before everything is claimed, and too little is left for another epoch, another
+distributor is created and gets the same amount once more. Production does that only once, with ETH
+from the reserve for gas. When that is not enough, or when the time runs out a second time, M5 needs
+an agent. Its message says how much ETH is missing, and whether the Treasury or the second
+distributor needs it. Send it there, then run `retry-step M5`.
 
 Production sends nothing before staging has passed the gate with the very same commit **and** the
 Treasury holds the amount that `/launch` asks for. The page shows the address of that Treasury only once
@@ -272,7 +280,7 @@ they are due again after a restart.
 |---|---|---|---|
 | `gas-watch` | 5 minutes | Fills up an operator that has gas for less than 7 days, up to 25 days, at the lowest price of the last three hours. Within a week, an operator gets gas for 30 days at most. Begins after T4 or M4. While a factory is being replaced, it only raises the alarm until then | `LOW_GAS` with the cause and the address, and with the amount when the Treasury needs it. docs/14, section 4, says what to do |
 | Services | 5 minutes | Looks whether `api`, `indexer`, `publisher` and `attester` still give a sign of life | `TASK_FAILING` after 15 minutes of silence |
-| `drift-check` | 1 hour | Compares every distributor and epoch in the database with the contracts | `DRIFT` |
+| `drift-check` | 1 hour | Compares the database with the contracts: every distributor, every epoch that is not over or ended in the last two days, and up to 1,000 older ones, which take turns. `summary.epochsCompared` says how many epochs that were | `DRIFT` |
 | `recompute-audit` | 1 day | Downloads up to five random ledgers, computes them again, and compares them with the contracts. `/status` adds up `summary.checks` and `summary.matches` | `RECOMPUTE_MISMATCH` |
 | `backup` | 1 day | Writes a copy of the database | `BACKUP_FAILED` |
 | Funding | 1 hour | Computes the amount for the Treasury again, until the first money arrives | |
@@ -298,6 +306,10 @@ fewer when the volume is full.
    doesn't know.
 3. When its last line says `finished` with `"passed":true`, set `OPS_COMMAND` back to `autopilot` and
    deploy again. Then run `drift-check`: it has to find no difference once the indexer has caught up.
+
+The copy doesn't know what Azara has sent since it was made. For a day, `UNEXPECTED_CANCELLATION` can
+therefore name epochs that Azara cancelled itself in that time. The logs of `publisher` and
+`attester` show which ones.
 
 A failure in the middle leaves an empty database, and the services wait until it has tables. Run
 `restore` again. A new database server needs nothing before that, because it also creates the roles.

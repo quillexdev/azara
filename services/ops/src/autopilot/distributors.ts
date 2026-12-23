@@ -1,6 +1,7 @@
 // The distributors that belong to the Treasury: three that are watched before mainnet opens, and
 // the one that gets the first payout of production. See docs/12 section 7.
 import { safeBlock } from "@azara/chain/blocks";
+import type { OutboxTx } from "@azara/chain/tx";
 import { hashPolicy } from "@azara/protocol";
 import type { Address, Hex, Policy } from "@azara/protocol";
 import { factoryAbi } from "@azara/protocol/abi";
@@ -18,11 +19,17 @@ import type { Timing } from "./pace.ts";
 /** A new Treasury has a new factory, and what the one before has created there must not count for it. */
 const namesOf = ({ address }: Treasury, name: string) => purposesOf(`${name}:${address}`);
 
+/** What was signed can still arrive, so it counts. */
+const isSigned = (tx: OutboxTx | null): tx is OutboxTx => tx?.status === "sent" || tx?.status === "confirmed";
+
+/** Whether there is a distributor with this name, or one on its way. */
+export const isCreated = async (treasury: Treasury, name: string): Promise<boolean> => isSigned(await treasury.find(namesOf(treasury, name).create));
+
 /** Hands in the rules, as an issuer does before the distributor exists. */
 async function publishPolicy({ env }: Ops, policy: Policy, signal: AbortSignal): Promise<void> {
   const api = createApi({ url: env.PUBLIC_API_URL, pollMs: 0, signal });
   const { policyHash } = await api.post("/v1/policies", policy, policyCreatedResponse);
-  if (policyHash !== hashPolicy(policy)) throw new Error("the API stored other rules than those it was given");
+  if (policyHash !== hashPolicy(policy)) throw new Error("the API stored different rules from those it was given");
 }
 
 export type NewDistributor = {
@@ -45,8 +52,8 @@ export async function createOwn(ops: Ops, treasury: Treasury, options: NewDistri
   const { name, policy, timing, signal } = options;
   const { create: purpose } = namesOf(treasury, name);
   const known = await treasury.find(purpose);
-  // What was signed can still arrive, so it counts. Anything else would start in the past by now.
-  let data = known?.status === "sent" || known?.status === "confirmed" ? known.data : null;
+  // Anything that was not signed would start in the past by now.
+  let data = isSigned(known) ? known.data : null;
   if (data === null) {
     await publishPolicy(ops, policy, signal);
     const { timestamp } = await safeBlock(client, config.safeMode);

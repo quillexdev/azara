@@ -144,7 +144,7 @@ Gagal berarti token mengubah saldo tanpa event, atau ada log yang hilang: `held:
 |---|---|---|---|
 | `verify-source` | `indexer` | Saat ada kontrak baru, ulangi 5× dengan jeda naik | Verifikasi di Blockscout. Mati bila `EXPLORER_API_URL` kosong |
 | `gas-watch` | `ops` | 5 menit | Saldo publisher dan attester. Di bawah kebutuhan 7 hari → `distribute-gas` dari Treasury, lalu alarm bila Treasury juga kurang atau batas `10` §6 tercapai |
-| `drift-check` | `ops` | 1 jam, 30 detik di `rehearsal` | Bandingkan database dengan kontrak: `reserved`, `claimed`, `epochCount`, `nextPeriodStart`, pemilik, calon pemilik, operator, dan policy |
+| `drift-check` | `ops` | 1 jam, 30 detik di `rehearsal` | Bandingkan database dengan kontrak: `reserved`, `claimed`, `epochCount`, `nextPeriodStart`, pemilik, calon pemilik, operator, dan policy. Yang dibandingkan setiap kali: semua distributor, semua epoch yang belum berakhir atau berakhir dalam 2 hari terakhir, dan paling banyak 1.000 epoch yang lebih lama secara bergiliran. Perintah `drift-check` membandingkan semua epoch |
 | `recompute-audit` | `ops` | Harian | Ambil 5 epoch lama secara acak, unduh ledger lewat API publik, hitung ulang, bandingkan root di chain |
 | `backup` | `ops` | Harian | `pg_dump` terkompresi ke volume `ops`, simpan 7. Versi klien sama dengan server |
 | `prune` | `indexer` | 1 jam | Hapus policy tak terpakai > 7 hari, transfer yang sudah dirangkum checkpoint, dan log `ops_runs` > 90 hari. Attester merangkum transfer di skemanya sendiri |
