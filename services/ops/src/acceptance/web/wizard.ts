@@ -13,7 +13,8 @@ import { fixedRules, gained, holderRules, HOUR, mintAbi, MIN_POOL, NOBODY, POOL,
 import type { Notes } from "../runner.ts";
 import { readNow } from "../wallets.ts";
 import {
-  CONFIRMED_WITHIN_MS, connect, dateText, ETH, exactText, expect, inUnits, lengthText, mustExplain, readAmounts, readRows, rowsOf, sectionOf, sendBy, untilShown,
+  CONFIRMED_WITHIN_MS, connect, dateText, ETH, exactText, expect, inUnits, lengthText, mustExplain, readAmounts, readRows, rowsOf, sectionOf, sendBy, sentence,
+  untilShown,
 } from "./pages.ts";
 import { labOf, newAddress, walletOf } from "./shared.ts";
 import type { Lab, Web } from "./shared.ts";
@@ -26,6 +27,8 @@ export const PROMISES = [
   "I understand that the payout asset can't be withdrawn once it's in the distributor.",
   "I'm responsible for making sure this payout program is lawful where I operate.",
 ];
+/** The page asks for the new distributor, and says so, until the API has read it from the chain. */
+export const NOT_READ_YET = /^404 \/v1\/distributors\/0x[0-9a-f]{40}$/;
 const MULTISIG = "Consider a multisig. Whoever holds this key can stop epochs and schedule changes.";
 /** The first look at a token goes through all of its transfers. */
 const CHECKED_WITHIN_MS = 60_000;
@@ -136,7 +139,7 @@ export async function createWithList(web: Web, notes: Notes): Promise<void> {
     await untilAlive(page, web.signal);
     await expect(stepHeading(page, 3)).toBeVisible();
     await goOn(page, 4);
-    await expect(page.getByText(/^Every .+, 3 addresses split the pool by fixed shares\.$/)).toBeVisible();
+    await expect(sentence(page, /^Every .+, 3 addresses split the pool by fixed shares\.$/)).toBeVisible();
     await connect(page);
     await expect(fieldOf(page, "Owner")).toHaveValue(wallet.address);
     await expect(page.getByText(MULTISIG)).toBeVisible();
@@ -162,7 +165,7 @@ export async function createWithList(web: Web, notes: Notes): Promise<void> {
     await page.getByRole("button", { name: "Create another distributor" }).click();
     await expect(answerTo(page, QUESTIONS.asset, "ETH")).not.toBeChecked();
     return made;
-  }, { wallet });
+  }, { wallet, expected: NOT_READ_YET });
   mustEqual("what the wallet was asked for", wallet.asked, ["eth_requestAccounts", "eth_sendTransaction", "eth_sendTransaction", "eth_signTypedData_v4"]);
 
   // The rules are of use only if Azara can compute with them.
@@ -190,7 +193,7 @@ export async function createForHolders(web: Web, notes: Notes): Promise<void> {
     await goOn(page, 1);
     await answerTo(page, QUESTIONS.recipients, "Token holders").check();
     await fieldOf(page, "Token address").fill(getAddress(token));
-    await expect(page.getByText(/^Staging Token \(StagingToken\), \d+ transfers in the last 24 hours$/)).toBeVisible({ timeout: CHECKED_WITHIN_MS });
+    await expect(sentence(page, /^Staging Token \(StagingToken\), \d+ transfers in the last 24 hours$/)).toBeVisible({ timeout: CHECKED_WITHIN_MS });
     const contracts = page.getByRole("group", { name: `These contracts hold ${symbol}. Exclude the ones that shouldn't get paid, such as liquidity pools.` });
     const boxOf = (account: Address) => contracts.getByRole("listitem").filter({ has: page.locator(`[title="${account}"]`) }).getByRole("checkbox");
     await expect(contracts.getByRole("checkbox")).toHaveCount(2);
@@ -209,7 +212,7 @@ export async function createForHolders(web: Web, notes: Notes): Promise<void> {
     await expect(page.getByText(`This percentage can never change. Only ${dollar.symbol} is shared. Other tokens belong to the beneficiary.`)).toBeVisible();
     await goOn(page, 4);
     const least = exactText(lowestMinAmount(most), dollar);
-    await expect(page.getByText(new RegExp(
+    await expect(sentence(page, new RegExp(
       `^Every .+, holders of ${symbol} share the pool in proportion to their average balance\\. 3 addresses are excluded\\. Payouts under ${least.replaceAll(".", "\\.")} are skipped\\.$`,
     ))).toBeVisible();
     for (const promise of PROMISES) await page.getByRole("checkbox", { name: promise }).check();
@@ -229,7 +232,7 @@ export async function createForHolders(web: Web, notes: Notes): Promise<void> {
     mustEqual("what the splitter has passed on", await gained(lab, address, released, dollar.address), shared);
     await untilShown(page, "the sums of the splitter", () => readAmounts(rowsOf(page, "Splitters")), [exactText(revenue, dollar), exactText(shared, dollar)]);
     await untilShown(page, "what the distributor has received", async () => (await readAmounts(sectionOf(page, "Funds")))[0], exactText(shared, dollar));
-  }, { wallet });
+  }, { wallet, expected: NOT_READ_YET });
 }
 
 function readSplitter({ client, link }: Lab, address: Address) {

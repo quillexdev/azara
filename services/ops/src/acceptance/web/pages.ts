@@ -51,6 +51,9 @@ export function dateText(at: bigint): string {
   return `${Number(day)} ${String(month)} ${String(year)}, ${String(time).slice(0, 5)} UTC`;
 }
 
+/** A whole text that fits a pattern. Some of its spaces keep a number and its unit on one line, and those are other characters. */
+export const sentence = (page: Page, pattern: RegExp): Locator => page.getByText(new RegExp(pattern.source.replaceAll(" ", "\\s")));
+
 /** The part of the page that a heading stands for. */
 export const sectionOf = (page: Page, heading: string): Locator =>
   page.locator("section").filter({ has: page.getByRole("heading", { name: heading, exact: true }) }).last();

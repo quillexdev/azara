@@ -10,7 +10,7 @@ import { CONFIRMED_WITHIN_MS, ETH, expect, rowsOf, tabTo } from "./pages.ts";
 import { labOf, newAddress, walletOf } from "./shared.ts";
 import type { Lab, Web } from "./shared.ts";
 import { WALLET_NAME } from "./wallet.ts";
-import { answerTo, fieldOf, PROMISES, QUESTIONS, readTerms, stepHeading, untilCreated } from "./wizard.ts";
+import { answerTo, fieldOf, NOT_READ_YET, PROMISES, QUESTIONS, readTerms, stepHeading, untilCreated } from "./wizard.ts";
 
 /** W17 */
 export async function useKeyboardAlone(web: Web, notes: Notes): Promise<void> {
@@ -113,5 +113,5 @@ async function createByKeyboard(web: Web, lab: Lab, notes: Notes): Promise<void>
     mustEqual("what the contract stores", { owner, asset, policyHash }, { owner: wallet.address, asset: ZERO_ADDRESS, policyHash: hashPolicy(policy) });
     // Whoever reads with their ears hears that it worked.
     await expect(page.getByRole("heading", { level: 1, name: "Your distributor is ready" })).toBeFocused();
-  }, { wallet });
+  }, { wallet, expected: NOT_READ_YET });
 }

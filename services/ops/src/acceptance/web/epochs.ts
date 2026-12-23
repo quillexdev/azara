@@ -15,7 +15,7 @@ import { NOWHERE } from "../runner.ts";
 import type { Notes } from "../runner.ts";
 import { patiently, readNow } from "../wallets.ts";
 import type { Wallet } from "../wallets.ts";
-import { chooseFile, ETH, exactText, expect, readAmounts, readRows, rowsOf, sectionOf, untilShown } from "./pages.ts";
+import { chooseFile, ETH, exactText, expect, readAmounts, readRows, rowsOf, sectionOf, sentence, untilShown } from "./pages.ts";
 import { recompute } from "./recompute.ts";
 import { labOf, nameDistributor, newAddress } from "./shared.ts";
 import type { Lab, Web } from "./shared.ts";
@@ -215,7 +215,7 @@ async function showReview(web: Web, { address, publisher, attester }: Examples["
     const control = sectionOf(page, "Who controls this");
     await expect(control.getByText(/Not run by Azara\.$/)).toHaveCount(2);
     for (const { address: operator } of [publisher, attester]) await expect(control.locator(`[title="${operator}"]`)).toBeVisible();
-    await expect(page.getByText(/^Every .+, 2 addresses split the pool by fixed shares\.$/)).toBeVisible();
+    await expect(sentence(page, /^Every .+, 2 addresses split the pool by fixed shares\.$/)).toBeVisible();
     await mustShowEpoch(page, { id: 1, look: "review", claimed: "Not open yet" });
   });
 }

@@ -2,7 +2,7 @@
 // the chain and nobody else. So answers of the API, answers of the chain and a ledger change on their
 // way, and the page has to notice exactly what is wrong.
 import { readFile } from "node:fs/promises";
-import type { Page, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { readEpoch } from "@azara/chain/distributor";
 import type { EpochOnChain } from "@azara/chain/distributor";
 import { computeEpoch, hashLedger } from "@azara/protocol";
@@ -39,10 +39,13 @@ async function computeHere({ api, client }: Web, distributor: Address, id: numbe
 const amountFor = ({ result: { payouts } }: Known, account: Address): bigint =>
   present(payouts.find((payout) => payout.account === account), `the ledger pays nothing to ${account}`).amount;
 
+/** What the page concludes. The picture of the branch says it as well, in smaller letters. */
+const verdictOn = (page: Page): Locator => page.getByRole("main").locator("p").filter({ hasText: VERDICT });
+
 /** Presses the button, also for another time, and returns what the page concludes. */
 export async function recompute(page: Page): Promise<string> {
   await page.getByRole("button", { name: /^Recompute( again)?$/ }).click();
-  const verdict = page.getByRole("main").getByText(VERDICT);
+  const verdict = verdictOn(page);
   await expect(verdict).toBeVisible({ timeout: COMPUTED_WITHIN_MS });
   return await verdict.innerText();
 }
@@ -154,7 +157,7 @@ async function followChain({ url, api, visit }: Web, { page: link, epoch }: Know
     await expect(page.getByText("Your browser can't reach the chain right now, so there is nothing to compare with.")).toBeVisible();
     chain = "other";
     await page.getByRole("main").getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByRole("main").getByText(VERDICT)).toHaveText("No match", { timeout: COMPUTED_WITHIN_MS });
+    await expect(verdictOn(page)).toHaveText("No match", { timeout: COMPUTED_WITHIN_MS });
     await mustCompare(page, "Root", other, epoch.root);
     chain = "right";
     mustEqual("the verdict with the right root", await recompute(page), "Match");
