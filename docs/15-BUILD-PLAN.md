@@ -158,7 +158,7 @@ Mesin keadaan di `ops`, perintah `autopilot`. Setiap langkah idempoten, disimpan
 | T3 | Cek pasca-deploy: alamat sesuai perhitungan, nilai immutable, bytecode | `needs_agent` |
 | T4 | Deploy aset uji, bagikan gas | Ulangi 5× |
 | T5 | Verifikasi sumber di explorer | Ulangi 10× dalam 24 jam, tidak menahan T6 |
-| T6 | `acceptance chain`, `acceptance web` terhadap testnet | Ulangi 2×, lalu `needs_agent` |
+| T6 | Suite `chain`, `api`, `web`, dan `content` terhadap testnet, lalu latihan canary | Ulangi 2×, lalu `needs_agent` |
 | T7 | Jalan 72 jam dengan 3 distributor uji yang penerimanya menolak ETH (`16` D-104), `drift-check` tiap jam | `needs_agent` |
 | T8 | Jalankan gerbang mainnet (`12` §7), tampilkan hasilnya | Tampilkan butir yang gagal |
 
@@ -171,7 +171,7 @@ Mesin keadaan di `ops`, perintah `autopilot`. Setiap langkah idempoten, disimpan
 | M3 | Deploy factory, cek, verifikasi | `needs_agent` |
 | M4 | Bagikan gas, tunggu semua service siap | Ulangi 5× |
 | M5 | Canary (`12` §7) | `needs_agent`, situs tetap tertutup |
-| M6 | Setel `site_open = true` | |
+| M6 | Setel `site_open = true`, lalu suite yang boleh berjalan di production (`12` §1) | Ulangi 2×, lalu `needs_agent`. Situs tetap terbuka |
 
 `needs_agent` berarti autopilot berhenti dengan aman, tidak mencoba hal lain, dan `/launch` menampilkan: `This step needs attention. Open the project with your coding agent and send: "Read PROGRESS.md and fix the launch."`
 

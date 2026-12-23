@@ -70,8 +70,10 @@ the contract. A distributor whose issuer appoints other operators is not bound b
 - **New rules start after an epoch that covers everything before them.** This epoch doesn't wait
   for the old minimum pool. But if no funds have arrived, or nobody reaches the old minimum
   payout, there is no such epoch, and the old rules stay.
-  - Effect: funds that arrive after the announced date still go to the old recipients. New rules
-    that are due can't be taken back either, also when they turn out to be unusable.
+  - Effect: funds that arrive after the announced date, but before that epoch, still go to the old
+    recipients. It pays out no more than the limit of one epoch, though. What is above the limit
+    goes to the new recipients, no matter when it arrived. New rules that are due can't be taken
+    back either, also when they turn out to be unusable.
   - Solution: send a small amount first, wait until its epoch is open, and then send the rest.
     When nobody reaches the old minimum payout even from the largest pool, only operators of your
     own or a new distributor help. The website and the API refuse such a minimum for a list of

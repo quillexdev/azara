@@ -20,15 +20,15 @@ Semua rute dirender dinamis karena CSP memakai nonce. Yang di-cache adalah data 
 | `/explore` | Explore | Server, cache 10 detik, filter di URL |
 | `/d/[address]` | Distributor | Server, lalu diperbarui di client |
 | `/d/[address]/epochs/[id]` | Epoch | Server, verifikasi di client |
-| `/claim` | Claim | Client |
+| `/claim` | Claim | Client. Dengan alamat di tautan, jawaban pertamanya dari server |
 | `/create` | Create | Client |
 | `/manage`, `/manage/[address]` | Manage | Client |
 | `/verify` | Verify | Client |
 | `/docs/[[...slug]]` | Docs | MDX |
 | `/security` | Security | MDX + `/v1/config` + `/v1/status` |
-| `/status` | Status | Client, tiap 15 detik |
+| `/status` | Status | Client, tiap 15 detik. Jawaban pertamanya dari server |
 | `/terms`, `/privacy` | Legal | MDX |
-| `/launch` | Launch | Client, tiap 15 detik. Hanya `rehearsal` dan `staging`. Production 404 |
+| `/launch` | Launch | Client, tiap 15 detik. Jawaban pertamanya dari server. Hanya `rehearsal` dan `staging`. Production 404 |
 
 Navigasi atas: **Explore · Claim · Create · Docs** dan tombol dompet. Kaki halaman: Security, Status, Verify, API, GitHub, Terms, Privacy, dan alamat factory dengan tautan explorer.
 
@@ -69,7 +69,7 @@ Saat `siteOpen = false` (production), hanya halaman pembuka, Docs, Security, dan
 | Can | Can't |
 |---|---|
 | `Stop an epoch during its review period` | `Withdraw the payout asset` |
-| `Schedule new rules, visible to everyone for {roleDelay} first` | `Change rules without that delay` |
+| `Schedule new rules, announced to everyone {roleDelay} ahead` | `Change rules without that delay` |
 | `Schedule new operators, with the same delay` | `Pause or block claims that are open` |
 
 Di bawahnya: `If an issuer replaces both operators, they control future payouts after the delay. Pending changes appear at the top of the distributor's page.`
@@ -104,8 +104,8 @@ Epoch tertahan: `Epoch on hold` dengan alasan dari §13.
 - **Garis waktu** dengan tautan transaksi: period closed → proposed → attested → claims open → claims end. Pembatalan: `Cancelled by the issuer`, `Cancelled by the attester: results didn't match`, dan seterusnya.
 - **Branch** (`09` §6).
 - **Recompute** (§7).
-- **Payouts:** tabel dengan pencarian alamat, bobot, jumlah, status klaim, paginasi server. Tombol `Download CSV`.
-- **Details:** root, hash ledger, jendela blok, policy, dust: `{dust} left over from rounding stays in the distributor.`
+- **Payouts:** tabel dengan saldo rata-rata (atau persentase, pada daftar tetap), jumlah, status klaim, dan paginasi server. Pencarian alamat muncul bila penerimanya lebih dari satu halaman (25). Tombol `Download CSV`, yang juga memuat bobotnya.
+- **Details:** root, hash ledger, jendela blok, policy, dust: `{dust} left over from rounding stays in the distributor.` Bila ada pembayaran minimum: `{dust} left over from rounding and from payouts below the minimum stays in the distributor.` Bila nol: `Nothing is left over.`
 
 ## 7. Recompute
 
@@ -161,7 +161,7 @@ Validasi: masa tinjau < periode; pemilik bukan alamat nol; peringatan bila pemil
 Daftar distributor milik dompet. Halaman detail:
 - `Stop this epoch` dengan konfirmasi: `This cancels epoch {id}. Its {total} returns to the pool. You can propose it again later.`
 - `Propose again` setelah pembatalan sendiri.
-- `Schedule new rules`: editor policy yang sama dengan wizard, dengan perbandingan lama dan baru: `Takes effect for the first period that starts after {date}.` Di bawahnya: aturan baru mulai setelah sebuah epoch menutup semua periode sebelumnya, dan dana yang masuk sebelum epoch itu masih dibagi menurut aturan lama.
+- `Schedule new rules`: editor policy yang sama dengan wizard, dengan perbandingan lama dan baru: `Takes effect for the first period that starts after {date}.` Di bawahnya: aturan baru mulai setelah sebuah epoch menutup semua periode sebelumnya, dan dana yang masuk sebelum epoch itu masih dibagi menurut aturan lama, paling banyak sebesar batas satu epoch. Yang melebihinya dibagi menurut aturan baru.
 - `Schedule new operators`, di bagian `Advanced`: `Azara's engines stop serving this distributor after the change.`
 - `Transfer ownership` dua langkah.
 - `Upload policy file`, hanya selama aturan di balik hash di kontrak belum diterbitkan: `The JSON file with exactly the rules that the contract has the hash of. Everyone can read them afterwards.` Browser mencocokkan hash sebelum file dikirim.

@@ -25,6 +25,10 @@ Yang **tidak** bisa dibuktikan di `rehearsal` dan baru teruji di testnet: perila
 
 `rehearsal-reset` mengosongkan chain dan database, lalu memulai dari Treasury tanpa saldo. Suite `all` menjalankan autopilot dari keadaan itu, mengirim saldo setelah 60 detik seperti yang akan dilakukan pemilik, lalu semua suite. Harus lulus **3× berturut-turut**.
 
+Alur `web` yang gagal dimainkan sekali lagi, dan W15 serta W16 mengulang halaman yang gagal. Yang lulus pada kali kedua tetap dihitung lulus, tetapi hasilnya menyebut `repeatedAfter` dengan alasan pertama, juga di hasil `all` dan di laporan gladi. Alasan yang sama di dua putaran adalah cacat, bukan kebetulan.
+
+Dua keadaan hanya bisa dibuat dengan API tiruan (W14, W15). Keduanya diperiksa di `workbench` pada commit rilis: `apps/web/test/flows/wallet-pages.mjs` skenario `down`, dan `texts-and-reports.mjs` skenario `closed`.
+
 ## 2. Skenario chain
 
 Periode 60 detik di `rehearsal`, 600 detik di `staging`.
@@ -76,6 +80,8 @@ Distributor yang dibuat suite di `staging` hanya terlihat selama suite berjalan.
 - `/launch` menampilkan alamat Treasury, jumlah, dan status. Alamatnya diturunkan ulang dari kunci di `ops` dan harus sama.
 - Production: halaman pembuka tampil. Dengan cookie pratinjau, yang membuka situs sebelum waktunya (`08` §2), `/launch` menjawab 404, karena halaman itu tidak ada di production.
 - Backup dibuat dan bisa dibaca.
+
+Bila kontrak ini menggantikan yang lama (`OLDER_FACTORIES`), service sudah bekerja untuk yang lama: statusnya `working`, `/v1/distributors` boleh berisi, dan situs production yang sudah terbuka tetap terbuka (`16` D-107, D-108). Yang lain sama.
 
 ## 5. Web (Playwright terhadap URL Vercel)
 
