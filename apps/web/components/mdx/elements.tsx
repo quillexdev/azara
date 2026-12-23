@@ -60,7 +60,7 @@ const SHORT_WORD = /^\S{1,24}$/;
 function Code({ children, ...props }: ComponentPropsWithoutRef<"code">) {
   const words = typeof children === "string" ? children.split(" ") : null;
   return (
-    <code {...props} className="rounded-control bg-line/60 px-1 py-0.5 font-mono text-[0.88em] break-words">
+    <code {...props} className="rounded-control bg-line/60 box-decoration-clone px-1 py-0.5 font-mono text-[0.88em] break-words">
       {words?.map((word, index) => (
         <Fragment key={index}>
           {index > 0 && " "}
