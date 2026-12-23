@@ -94,7 +94,7 @@ function EpochFigures({ epoch: { asset, pool, recipients, status, claimed, claim
         <Amount asset={asset} value={pool} />
       </Figure>
       <Figure label="Recipients">{countText(recipients)}</Figure>
-      <Figure label={hasOpened ? `Claimed by ${countOf(claimedCount, "recipient")}` : "Claimed"}>
+      <Figure label={hasOpened ? `Claimed by ${countOf(claimedCount, "recipient")}` : "Claims"}>
         {hasOpened ? percentText(BigInt(claimed), BigInt(total)) : status === "cancelled" ? "Never opened" : "Not open yet"}
       </Figure>
     </dl>

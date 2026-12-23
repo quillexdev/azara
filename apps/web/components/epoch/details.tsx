@@ -29,7 +29,9 @@ export function EpochDetails({ epoch, token }: Props) {
           {ledgerBytes !== null && <Note>The ledger has {bytesText(ledgerBytes)}.</Note>}
         </Row>
         <Row label="Blocks">
-          {countText(Number(startBlock))} to {countText(Number(endBlock) - 1)}
+          <Text>
+            {countText(Number(startBlock))} to {countText(Number(endBlock) - 1)}
+          </Text>
         </Row>
         <Row label="Rules">
           {policy !== null && (
@@ -42,14 +44,14 @@ export function EpochDetails({ epoch, token }: Props) {
         </Row>
         {epoch.status !== "cancelled" && (
           <Row label="Dust">
-            <Dust epoch={epoch} />
+            <Text>
+              <Dust epoch={epoch} />
+            </Text>
           </Row>
         )}
         {review !== null && (
           <Row label="Checks">
-            {review.verdict === "attested" && "The attester has confirmed this epoch."}
-            {review.verdict === "cancelled" && "The attester has refused this epoch."}
-            {review.verdict === "rechecking" && "Something didn't match. The attester reads everything again before it decides."}
+            <Text>{VERDICTS[review.verdict]}</Text>
             <Note>
               Checked on {dateText(review.checkedAt)}. The publisher&apos;s engine is written in {engines.publisher}, the attester&apos;s in {engines.attester}.
             </Note>
@@ -73,6 +75,12 @@ export function EpochDetails({ epoch, token }: Props) {
   );
 }
 
+const VERDICTS: Record<NonNullable<EpochResponse["review"]>["verdict"], string> = {
+  attested: "The attester has confirmed this epoch.",
+  cancelled: "The attester has refused this epoch.",
+  rechecking: "Something didn't match. The attester reads everything again before it decides.",
+};
+
 /** Whose rules these are can only be said in full while the token is still the one of the distributor. */
 function recipientsOf({ policy, recipients }: EpochResponse, token: Asset | null): Recipients {
   if (policy?.mode === "fixed-split") return { kind: "fixed", count: recipients };
@@ -90,13 +98,15 @@ function Dust({ epoch: { dust, asset, policy } }: { epoch: EpochResponse }) {
   );
 }
 
+/** On the line of its label, like the buttons in the other rows. */
+const Text = ({ children }: { children: ReactNode }) => <p className="sm:pt-2">{children}</p>;
 const Note = ({ children }: { children: ReactNode }) => <p className="text-15 text-muted">{children}</p>;
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-1 gap-x-6 border-b border-line py-2 sm:grid-cols-[10rem_minmax(0,1fr)]">
-      <dt className="text-muted sm:flex sm:min-h-11 sm:items-center">{label}</dt>
-      <dd className="grid min-h-11 min-w-0 grid-cols-1 content-center wrap-anywhere">{children}</dd>
+      <dt className="text-muted sm:flex sm:h-11 sm:items-center">{label}</dt>
+      <dd className="grid min-w-0 grid-cols-1 content-start wrap-anywhere sm:min-h-11">{children}</dd>
     </div>
   );
 }

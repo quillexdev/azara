@@ -6,7 +6,7 @@ import type { Column } from "@/components/ui/data-table.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { LeafGlyph } from "@/components/ui/leaf-glyph.tsx";
 import { explorer } from "@/lib/config.ts";
-import { amountText, dayText, shortHex } from "@/lib/format.ts";
+import { amountText, dayText, partText, shortHex } from "@/lib/format.ts";
 
 type Item = PayoutsResponse["items"][number];
 
@@ -35,7 +35,8 @@ export function PayoutTable({ epoch, token, payouts }: Props) {
 
 /**
  * The weight of a holder is the sum of its balances at the end of every block, a number that tells
- * nobody anything. Divided by the blocks it is the average balance.
+ * nobody anything. Divided by the blocks it is the average balance. On a fixed list it only means
+ * something next to all the others.
  */
 function weightColumn({ policy, startBlock, endBlock }: EpochResponse, token: Asset | null): Column<Item> {
   const blocks = BigInt(endBlock) - BigInt(startBlock);
@@ -45,11 +46,11 @@ function weightColumn({ policy, startBlock, endBlock }: EpochResponse, token: As
       cell: ({ weight }) => <Amount asset={token} isCompact value={BigInt(weight) / blocks} />,
     };
   }
-  return {
-    header: policy?.mode === "fixed-split" ? "Share" : "Weight",
-    isNumber: true,
-    cell: ({ weight }) => <span title={weight}>{amountText(weight, 0).short}</span>,
-  };
+  if (policy?.mode === "fixed-split") {
+    const all = policy.shares.reduce((sum, { share }) => sum + BigInt(share), 0n);
+    return { header: "Share", isNumber: true, cell: ({ weight }) => <span title={weight}>{partText(BigInt(weight), all)}</span> };
+  }
+  return { header: "Weight", isNumber: true, cell: ({ weight }) => <span title={weight}>{amountText(weight, 0).short}</span> };
 }
 
 function Claim({ payout: { account, claim }, status }: { payout: Item; status: EpochResponse["status"] }) {

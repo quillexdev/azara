@@ -91,6 +91,8 @@ export default async function DistributorPage({ params, searchParams }: Props) {
   const { asset, policy, recipients, splitters } = distributor;
   const served = servedBy(distributor, config);
   const now = chainTime(distributor.asOfTime);
+  // Otherwise the section about the next epoch says what stands in the way.
+  const isOnItsWay = served.publisher && distributor.maxPool !== "0" && distributor.hold === null && distributor.nextEpoch !== null;
 
   /** The link to another page of one list, while the other list stays where it is. */
   const pageOf = (list: keyof typeof cursors, cursor?: string): Route => {
@@ -131,7 +133,7 @@ export default async function DistributorPage({ params, searchParams }: Props) {
       <List explanation={epochs.explanation} id="epochs" title="Epochs">
         {epochs.data !== null &&
           (epochs.data.items.length === 0 ? (
-            <EmptyState text="The first one comes after the first period with funds in it is over." title="No epochs yet." />
+            <EmptyState text={isOnItsWay ? "The first one comes after the first period with funds in it is over." : undefined} title="No epochs yet." />
           ) : (
             <>
               <EpochTable asset={asset} distributor={address} epochs={epochs.data.items} />
