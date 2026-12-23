@@ -201,9 +201,10 @@ function settle(now, of, epochs, available) {
   if (of.policy !== null) {
     const period = Number(of.policy.periodSeconds);
     const periodStart = of.startAt + Math.floor((now - of.startAt) / period) * period;
+    const pool = available < BigInt(of.maxPool) ? available : BigInt(of.maxPool);
     of.nextEpoch = {
-      periodStart, periodEnd: periodStart + period, periodsCovered: 1, pool: String(available), minPool: of.policy.minPool,
-      belowMinimum: available < BigInt(of.policy.minPool),
+      periodStart, periodEnd: periodStart + period, periodsCovered: 1, pool: String(pool), minPool: of.policy.minPool,
+      belowMinimum: pool < BigInt(of.policy.minPool),
     };
   }
   return { of, epochs };
@@ -249,7 +250,8 @@ export function createWorld(now) {
   const ferns = holders(FERN, 31);
   add(fern, [epoch(fern, { id: 1, index: 0, pool: units("48.123456789012345678", WETH), opening: ferns, claimed: 0.3 })], units("0.000000000000000001", WETH));
 
-  // A fixed list that pays every day, long enough for a second page of epochs. The last one was proposed four minutes ago.
+  // A fixed list that pays every day, long enough for a second page of epochs. The last one was proposed four
+  // minutes ago, and more has come in than the next one can pay out.
   const sage = makeDistributor(now, {
     name: "Sage Collective", asset: USDG, periodSeconds: DAY, periods: 40, changes: { reviewPeriod: 2 * DAY },
     ...fixed([[VISITOR, "5000"], [address("sage a"), "3500"], [address("sage b"), "1500"]]),
@@ -258,7 +260,7 @@ export function createWorld(now) {
     const pool = units(String(180 + Math.floor(chance(`sage ${index}`) * 900)), USDG);
     const isNew = index === 39 ? { verdict: null, delay: now - 240 - (sage.startAt + 40 * DAY) } : {};
     return epoch(sage, { id: index + 1, index, pool, claimed: 0.8, isVisitorClaimed: index < 36 && index > 4, ...isNew });
-  }), units("412.5", USDG));
+  }), units("5412.5", USDG));
 
   // More claims for each recipient than fit into one transaction.
   const bramble = makeDistributor(now, {
@@ -271,9 +273,11 @@ export function createWorld(now) {
   add(solo, [epoch(solo, { id: 1, index: 6, pool: units("0.25", ETH) })]);
   const moss = makeDistributor(now, { name: "Moss", ...fixed([[VISITOR, "1"], [address("moss a"), "1"], [address("moss b"), "2"]]) });
   add(moss, [epoch(moss, { id: 1, index: 6, pool: 5n })], 3n);
-  // Azara hasn't checked this asset, so the directory leaves the distributor out. Only its owner and its recipients find it.
+  // Azara hasn't checked this asset, so it proposes no epochs, and the directory leaves the distributor out. Only its
+  // owner and its recipients find it.
   const giant = makeDistributor(now, {
-    name: "Giantsequoiaredwoodcypresshemlockjuniper", asset: GIANT, ...fixed([[VISITOR, "3"], [address("giant a"), "4"]]), changes: { owner: VISITOR },
+    name: "Giantsequoiaredwoodcypresshemlockjuniper", asset: GIANT, ...fixed([[VISITOR, "3"], [address("giant a"), "4"]]),
+    changes: { owner: VISITOR, maxPool: "0" },
   });
   add(giant, [epoch(giant, { id: 1, index: 6, pool: 7n * 10n ** 30n, claimed: 1 })], 123_456_789_012n);
 
