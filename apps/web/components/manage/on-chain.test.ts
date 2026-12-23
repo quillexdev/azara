@@ -115,5 +115,5 @@ test.each([
   [onChain.returnToken(DISTRIBUTOR, TOKEN, OWNER, 5n), "rescue", [TOKEN, OWNER, 5n]],
 ])("transaction %# goes to the distributor and says what it should", (call, functionName, args) => {
   expect(call.to).toBe(DISTRIBUTOR);
-  expect(encodeFunctionData(call)).toBe(encodeFunctionData({ abi: distributorAbi, functionName, args } as never));
+  expect(encodeFunctionData(call)).toBe(encodeFunctionData({ abi: distributorAbi, functionName, args }));
 });
