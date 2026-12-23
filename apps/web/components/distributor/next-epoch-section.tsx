@@ -4,10 +4,11 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Amount } from "@/components/ui/amount.tsx";
 import { Countdown } from "@/components/ui/countdown.tsx";
+import { Moment } from "@/components/ui/moment.tsx";
 import { Progress } from "@/components/ui/progress.tsx";
 import { StatusTag } from "@/components/ui/status-tag.tsx";
 import { HOLD_TEXT } from "@/lib/errors.ts";
-import { countOf, dateText } from "@/lib/format.ts";
+import { countOf } from "@/lib/format.ts";
 import { epochPage, PAGES, to } from "@/lib/pages.ts";
 import { nextPeriod } from "./next-epoch.ts";
 import type { NextPeriod, Served } from "./next-epoch.ts";
@@ -89,7 +90,7 @@ function Hold({ distributor: { address }, hold: { code, periodStart, epochId } }
       </p>
       <Text>{HOLD_TEXT[code]}</Text>
       <p className="max-w-measure text-muted">
-        This is about the period that began on {dateText(periodStart)}. The funds stay in the distributor in the meantime.
+        This is about the period that began on <Moment at={periodStart} />. The funds stay in the distributor in the meantime.
       </p>
       <p className="flex flex-wrap gap-x-6 gap-y-2">
         {epochId !== null && <TextLink href={epochPage(address, epochId)}>{`Epoch ${epochId}`}</TextLink>}
@@ -144,7 +145,7 @@ function Preparing({ last, period }: { last: Props["last"]; period: Extract<Next
   if (isWaiting) return <Text>A distributor prepares one epoch at a time, so epoch {last.id} has to open first.</Text>;
   return (
     <Text>
-      The period ended on {dateText(period.since)}.{" "}
+      The period ended on <Moment at={period.since} />.{" "}
       {period.isLate ? (
         <>
           This takes longer than usual. The <TextLink href={PAGES.status}>status page</TextLink> shows how Azara&apos;s services are doing.

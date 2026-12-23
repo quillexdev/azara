@@ -1,6 +1,6 @@
 import { dateText, isoText } from "@/lib/format.ts";
 
-/** A day with its time, for tables. On two lines when one is too short, and never broken anywhere else. */
+/** A day with its time. On two lines when one is too short, and never broken anywhere else. */
 export function Moment({ at }: { at: number }) {
   const [day = "", time = ""] = dateText(at).split(", ");
   return (

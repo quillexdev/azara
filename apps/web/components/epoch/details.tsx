@@ -5,7 +5,8 @@ import { Amount } from "@/components/ui/amount.tsx";
 import { Disclosure } from "@/components/ui/disclosure.tsx";
 import { HashChip } from "@/components/ui/hash-chip.tsx";
 import { CheckIcon, CrossIcon } from "@/components/ui/icons.tsx";
-import { bytesText, countText, dateText } from "@/lib/format.ts";
+import { Moment } from "@/components/ui/moment.tsx";
+import { bytesText, countText } from "@/lib/format.ts";
 
 type Props = {
   epoch: EpochResponse;
@@ -14,7 +15,7 @@ type Props = {
 };
 
 export function EpochDetails({ epoch, token }: Props) {
-  const { root, dataHash, policyHash, policy, startBlock, endBlock, ledgerBytes, review, engines, asset } = epoch;
+  const { root, dataHash, policyHash, policy, startBlock, endBlock, ledgerBytes, review, claimableAt, asset } = epoch;
   return (
     <section aria-labelledby="details" className="grid grid-cols-1 gap-6">
       <h2 className="text-28" id="details">
@@ -49,30 +50,40 @@ export function EpochDetails({ epoch, token }: Props) {
             </Text>
           </Row>
         )}
-        {review !== null && (
+        {(review !== null || claimableAt !== null) && (
           <Row label="Checks">
-            <Text>{VERDICTS[review.verdict]}</Text>
-            <Note>
-              Checked on {dateText(review.checkedAt)}. The publisher&apos;s engine is written in {engines.publisher}
-              {engines.attester === null ? "" : `, the attester's in ${engines.attester}`}.
-            </Note>
-            <Disclosure summary="What the attester checked">
-              <ul className="grid grid-cols-1 gap-2">
-                {review.checks.map(({ id, passed, detail }) => (
-                  <li className="flex gap-2 text-15 wrap-anywhere" key={id}>
-                    {passed ? <CheckIcon className="mt-0.5 size-4 text-leaf" /> : <CrossIcon className="mt-0.5 size-4 text-danger" />}
-                    <span>
-                      <span className="sr-only">{passed ? "Passed: " : "Failed: "}</span>
-                      {detail}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </Disclosure>
+            <Checks epoch={epoch} />
           </Row>
         )}
       </dl>
     </section>
+  );
+}
+
+/** Azara only knows what its own attester has compared. */
+function Checks({ epoch: { review, engines } }: { epoch: EpochResponse }) {
+  if (review === null) return <Text>The attester has confirmed this epoch. Azara has no record of what it checked.</Text>;
+  return (
+    <>
+      <Text>{VERDICTS[review.verdict]}</Text>
+      <Note>
+        Checked on <Moment at={review.checkedAt} />. The publisher&apos;s engine is written in {engines.publisher}
+        {engines.attester === null ? "" : `, the attester's in ${engines.attester}`}.
+      </Note>
+      <Disclosure summary="What the attester checked">
+        <ul className="grid grid-cols-1 gap-2">
+          {review.checks.map(({ id, passed, detail }) => (
+            <li className="flex gap-2 text-15 wrap-anywhere" key={id}>
+              {passed ? <CheckIcon className="mt-0.5 size-4 text-leaf" /> : <CrossIcon className="mt-0.5 size-4 text-danger" />}
+              <span>
+                <span className="sr-only">{passed ? "Passed: " : "Failed: "}</span>
+                {detail}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Disclosure>
+    </>
   );
 }
 

@@ -4,7 +4,8 @@ import type { ReactNode } from "react";
 import { EpochStatus } from "@/components/domain/statuses.tsx";
 import { Amount } from "@/components/ui/amount.tsx";
 import { Countdown } from "@/components/ui/countdown.tsx";
-import { countOf, countText, dateText, durationText, percentText, periodText, shortHex } from "@/lib/format.ts";
+import { Moment } from "@/components/ui/moment.tsx";
+import { countOf, countText, durationText, percentText, periodText, shortHex } from "@/lib/format.ts";
 import { distributorPage, PAGES } from "@/lib/pages.ts";
 import type { Times } from "./timeline.ts";
 
@@ -44,7 +45,7 @@ export function EpochHead({ epoch, times, isServed }: Props) {
   );
 }
 
-function StatusText({ epoch: { status, claimableAt, expiresAt }, times, isServed }: Props) {
+function StatusText({ epoch: { status, claimableAt, expiresAt, review }, times, isServed }: Props) {
   switch (status) {
     case "proposed":
       return "The publisher has proposed this epoch. The attester hasn't confirmed it yet.";
@@ -58,7 +59,8 @@ function StatusText({ epoch: { status, claimableAt, expiresAt }, times, isServed
     case "review":
       return (
         <>
-          The attester reached the same result. The issuer can still stop the epoch.
+          {/* Nobody can tell what the attester of a stranger has compared. */}
+          {review === null ? "The attester has confirmed it." : "The attester reached the same result."} The issuer can still stop the epoch.
           {claimableAt !== null && (
             <>
               {" "}
@@ -74,7 +76,13 @@ function StatusText({ epoch: { status, claimableAt, expiresAt }, times, isServed
           <Link className="text-link" href={PAGES.claim}>
             claim
           </Link>
-          {expiresAt !== null && ` until ${dateText(expiresAt)}`}. Nobody can stop the epoch anymore.
+          {expiresAt !== null && (
+            <>
+              {" "}
+              until <Moment at={expiresAt} />
+            </>
+          )}
+          . Nobody can stop the epoch anymore.
         </>
       );
     case "ended":
