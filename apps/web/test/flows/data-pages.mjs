@@ -273,6 +273,13 @@ const flows = {
     await choose(Buffer.from(own));
     await page.getByRole("button", { name: "Recompute" }).click();
     await says(page, "Computed");
+    // One that claims a time beyond every calendar.
+    const never = String(2n ** 255n);
+    await choose(Buffer.from(bytes.toString().replace(/^(period,\d+),\d+$/m, `$1,${never}`)));
+    await page.getByRole("button", { name: "Recompute" }).click();
+    await says(page, "No match");
+    await page.getByText("Everything that was compared").click();
+    await expect(rows(page, "Values on chain and in this browser").filter({ hasText: "Period end" })).toContainText(never);
     return page;
   },
   async "loads little JavaScript, and nothing jumps"() {

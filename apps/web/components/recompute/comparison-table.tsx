@@ -1,10 +1,12 @@
 "use client";
 
 import type { Asset } from "@azara/protocol/api";
-import { CheckIcon, CrossIcon } from "@/components/ui/icons.tsx";
+import { Amount } from "@/components/ui/amount.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
-import { amountText, countText, dateText, shortHex } from "@/lib/format.ts";
-import type { Comparison, Value } from "@/lib/recompute/compare.ts";
+import { CheckIcon, CrossIcon } from "@/components/ui/icons.tsx";
+import { Moment } from "@/components/ui/moment.tsx";
+import { amountText, countText, shortHex } from "@/lib/format.ts";
+import type { Comparison } from "@/lib/recompute/compare.ts";
 import { VALUE_NAMES } from "@/lib/recompute/words.ts";
 
 type Props = {
@@ -18,20 +20,20 @@ export function ComparisonTable({ comparisons, asset }: Props) {
     <DataTable
       caption="Values on chain and in this browser"
       columns={[
-        { header: "Value", isTitle: true, cell: ({ value }) => <span className="font-medium">{VALUE_NAMES[value]}</span> },
-        { header: "On chain", cell: ({ value, onChain }) => <Shown asset={asset} text={onChain} value={value} /> },
-        { header: "In your browser", cell: ({ value, computed }) => <Shown asset={asset} text={computed} value={value} /> },
+        { header: "Value", isTitle: true, cell: ({ value }) => <span className="font-medium whitespace-nowrap">{VALUE_NAMES[value]}</span> },
+        { header: "On chain", cell: (row) => <Shown asset={asset} row={row} text={row.onChain} /> },
+        { header: "In your browser", cell: (row) => <Shown asset={asset} row={row} text={row.computed} /> },
         {
           header: "Result",
-          cell: ({ onChain, computed }) =>
-            onChain === computed ? (
-              <span className="inline-flex items-center gap-1 text-leaf">
-                <CheckIcon className="size-4" />
+          cell: (row) =>
+            isSame(row) ? (
+              <span className="inline-flex items-baseline gap-1 whitespace-nowrap text-leaf">
+                <CheckIcon className="size-4 self-center" />
                 Same
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 font-medium text-danger">
-                <CrossIcon className="size-4" />
+              <span className="inline-flex items-baseline gap-1 font-medium whitespace-nowrap text-danger">
+                <CrossIcon className="size-4 self-center" />
                 Different
               </span>
             ),
@@ -43,8 +45,14 @@ export function ComparisonTable({ comparisons, asset }: Props) {
   );
 }
 
-function Shown({ value, text, asset }: { value: Value; text: string; asset: Asset | null }) {
-  switch (value) {
+const isSame = ({ onChain, computed }: Comparison) => onChain === computed;
+
+/** A changed ledger can name a time that no calendar has. */
+const YEAR_10000 = 253_402_300_800;
+
+/** One side of a row. */
+function Shown({ row, text, asset }: { row: Comparison; text: string; asset: Asset | null }) {
+  switch (row.value) {
     case "hash":
     case "root":
     case "policy":
@@ -55,12 +63,14 @@ function Shown({ value, text, asset }: { value: Value; text: string; asset: Asse
         </span>
       );
     case "total":
-      return asset === null ? text : `${amountText(text, asset.decimals).exact} ${asset.symbol}`;
+      if (asset === null) return text;
+      // Two amounts that differ may only do so in their last digits.
+      return isSame(row) ? <Amount asset={asset} isCompact value={text} /> : `${amountText(text, asset.decimals).exact} ${asset.symbol}`;
     case "recipients":
       return countText(Number(text));
     case "start":
     case "end":
-      return dateText(Number(text));
+      return Number(text) < YEAR_10000 ? <Moment at={Number(text)} /> : text;
     case "chain":
     case "epoch":
       return text;
