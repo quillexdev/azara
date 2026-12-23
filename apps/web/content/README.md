@@ -45,7 +45,7 @@ the buttons would tear a sentence apart.
 
 | Component | Shows |
 |---|---|
-| `<FactoryAddress/>` | The factory. While there is none on this network, "not deployed yet" |
+| `<FactoryAddress/>` | The factory, and below it the ones that it has replaced, if there are any. While there is none on this network, "not deployed yet" |
 | `<MulticallAddress/>` | The Multicall3 contract that the claim page uses |
 
 ## Blocks

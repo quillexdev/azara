@@ -4,14 +4,14 @@ import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { chain } from "@/lib/chain.ts";
-import { explorer } from "@/lib/config.ts";
+import { explorer, settings } from "@/lib/config.ts";
 import { CONTRACTS_NOT_LIVE, SETTINGS_MISMATCH } from "@/lib/errors.ts";
 import { getSite } from "@/lib/site.ts";
 import { RepoLink } from "./network.tsx";
 import { factoryOf } from "./values.ts";
 
 function Line({ children }: { children: ReactNode }) {
-  return <p className="my-4">{children}</p>;
+  return <p className="my-4 max-w-measure">{children}</p>;
 }
 
 /** While the API doesn't answer. See `factoryOf`. */
@@ -32,6 +32,12 @@ export async function FactoryAddress() {
         <AddressChip address={factory.address} isFull label="Factory address" />
       </Line>
       {!factory.isConfirmed && <Unconfirmed />}
+      {settings.olderFactories.length > 0 && <Line>Azara has replaced its factory before. Older distributors come from:</Line>}
+      {settings.olderFactories.map((address) => (
+        <Line key={address}>
+          <AddressChip address={address} isFull label="Older factory address" />
+        </Line>
+      ))}
     </>
   );
 }
