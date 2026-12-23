@@ -126,7 +126,7 @@ async function deployOnce(context: DeployContext, contract: PlannedContract): Pr
 }
 
 /** The nodes behind one RPC address don't all know the newest block at the same moment. */
-async function eventually<T>(read: () => Promise<T>, isEnough: (value: T) => boolean): Promise<T> {
+export async function eventually<T>(read: () => Promise<T>, isEnough: (value: T) => boolean): Promise<T> {
   const deadline = Date.now() + NODES_AGREE_WITHIN_MS;
   for (;;) {
     const value = await read();
