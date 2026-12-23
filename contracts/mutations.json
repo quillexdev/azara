@@ -138,5 +138,19 @@
     "file": "src/AzaraFactory.sol",
     "find": "        if (!isDistributor[distributor]) revert UnknownDistributor();\n",
     "replace": ""
+  },
+  {
+    "id": "M21",
+    "breaks": "An epoch can pay one unit more than its total",
+    "file": "src/AzaraDistributor.sol",
+    "find": "        if (claimed > e.total) revert ExceedsTotal();\n",
+    "replace": "        if (claimed > uint256(e.total) + 1) revert ExceedsTotal();\n"
+  },
+  {
+    "id": "M22",
+    "breaks": "An epoch can be confirmed again while claims are open",
+    "file": "src/AzaraDistributor.sol",
+    "find": "        _requireStatus(id, Status.Proposed);\n",
+    "replace": "        if (statusOf(id) != Status.Open) _requireStatus(id, Status.Proposed);\n"
   }
 ]

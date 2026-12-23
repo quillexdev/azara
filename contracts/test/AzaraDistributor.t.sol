@@ -651,6 +651,66 @@ contract CancelAndCloseTest is AzaraTest {
     }
 }
 
+/// @dev Everything that can be done with an epoch, tried in every status that it can have.
+contract StatusTest is AzaraTest {
+    function test_everyFunctionWorksInItsOwnStatusOnly() public {
+        vm.deal(address(distributor), 100 ether);
+        Payout[] memory payouts = pair(alice, 1 ether, bob, 2 ether);
+        bytes32[] memory nodes = Tree.build(leaves(distributor, 1, payouts));
+        bytes32[] memory proof = proofOf(distributor, nodes, 1, payouts[0]);
+        bytes[5] memory calls = [
+            abi.encodeCall(distributor.attest, (1, nodes[0], DATA)),
+            abi.encodeCall(distributor.cancel, (1)),
+            abi.encodeCall(distributor.claim, (1, alice, 1 ether, proof)),
+            abi.encodeCall(distributor.claimTo, (1, 1 ether, proof, bob)),
+            abi.encodeCall(distributor.close, (1))
+        ];
+        address[5] memory callers = [attester, owner, stranger, alice, stranger];
+
+        for (uint8 i = 0; i <= uint8(type(AzaraDistributor.Status).max); i++) {
+            AzaraDistributor.Status status = AzaraDistributor.Status(i);
+            uint256 untouched = vm.snapshotState();
+            reach(status, nodes[0]);
+            assertStatus(distributor, 1, status);
+            for (uint256 j = 0; j < calls.length; j++) {
+                uint256 before = vm.snapshotState();
+                vm.prank(callers[j]);
+                (bool worked, bytes memory answer) = address(distributor).call(calls[j]);
+                assertEq(worked, isAllowed(j, status), string.concat("call ", vm.toString(j), " in status ", vm.toString(i)));
+                if (!worked) assertEq(answer, wrongStatus(1, status));
+                vm.revertToState(before);
+            }
+            vm.revertToState(untouched);
+        }
+    }
+
+    function isAllowed(uint256 call, AzaraDistributor.Status status) private pure returns (bool) {
+        if (call == 0) return status == AzaraDistributor.Status.Proposed;
+        if (call == 1) {
+            return status == AzaraDistributor.Status.Proposed || status == AzaraDistributor.Status.Stale
+                || status == AzaraDistributor.Status.Review;
+        }
+        return status == (call == 4 ? AzaraDistributor.Status.Ended : AzaraDistributor.Status.Open);
+    }
+
+    /// @dev Brings the first epoch into a status.
+    function reach(AzaraDistributor.Status status, bytes32 root) private {
+        if (status == AzaraDistributor.Status.None) return;
+        propose(distributor, root, 3 ether);
+        if (status == AzaraDistributor.Status.Proposed) return;
+        if (status == AzaraDistributor.Status.Stale) return vm.warp(block.timestamp + STALE_AFTER + 1);
+        if (status == AzaraDistributor.Status.Cancelled) {
+            vm.prank(owner);
+            return distributor.cancel(1);
+        }
+        attest(distributor, 1);
+        if (status == AzaraDistributor.Status.Review) return;
+        AzaraDistributor.Epoch memory e = distributor.epoch(1);
+        vm.warp(status == AzaraDistributor.Status.Open ? e.claimableAt : e.expiresAt);
+        if (status == AzaraDistributor.Status.Closed) distributor.close(1);
+    }
+}
+
 contract ClaimTest is AzaraTest {
     function setUp() public override {
         super.setUp();
@@ -801,7 +861,7 @@ contract ClaimTest is AzaraTest {
 
     /// Even a root that both services got wrong can't pay out more than its epoch reserved.
     function test_neverPaysMoreThanTheTotal() public {
-        Payout[] memory payouts = pair(alice, 6 ether, bob, 6 ether);
+        Payout[] memory payouts = pair(alice, 6 ether, bob, 4 ether + 1); // one unit too much
         bytes32[] memory nodes = Tree.build(leaves(distributor, 1, payouts));
         propose(distributor, nodes[0], 10 ether);
         attest(distributor, 1);
@@ -809,7 +869,7 @@ contract ClaimTest is AzaraTest {
         distributor.claim(1, alice, 6 ether, proofOf(distributor, nodes, 1, payouts[0]));
         bytes32[] memory proof = proofOf(distributor, nodes, 1, payouts[1]);
         vm.expectRevert(AzaraDistributor.ExceedsTotal.selector);
-        distributor.claim(1, bob, 6 ether, proof);
+        distributor.claim(1, bob, 4 ether + 1, proof);
         assertEq(distributor.reserved(), 4 ether);
     }
 

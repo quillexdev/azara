@@ -98,9 +98,9 @@ contract DistributorHandler is Test {
 
     // ------------------------------------------------------------- services
 
-    /// @param kind 0 and 1 are honest, 2 claims a smaller total than the tree holds, 3 invents a root.
+    /// @param kind 0 and 1 are honest, 2 names a random total, 3 invents a root, 4 leaves out a single unit.
     function propose(uint256 seed, uint256 kind) public {
-        kind = kind % 4;
+        kind = kind % 5;
         uint256 id = d.epochCount() + 1;
         uint64 start = d.nextPeriodStart();
         if (block.timestamp < start + PERIOD) vm.warp(start + PERIOD);
@@ -117,7 +117,8 @@ contract DistributorHandler is Test {
             total += p.amount;
             _payouts[id].push(p);
         }
-        if (kind == 2) total = total / 2;
+        if (kind == 2) total = 1 + _random(seed, count) % pool;
+        if (kind == 4 && total > 1) total -= 1;
         if (total == 0) total = 1;
         _nodes[id] = Tree.build(leaves);
 
