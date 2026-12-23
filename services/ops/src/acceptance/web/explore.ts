@@ -93,11 +93,10 @@ async function findOwn(web: Web): Promise<void> {
     await expect(searchForm(page).getByLabel("Asset").locator("option:checked")).toHaveText("All assets");
     await untilShown(page, "the rows after going back", async () => (await namesOf(page)).sort(), both);
 
+    // Earlier runs have left others whose holders have a token with the same symbol.
     await search(page, { q: symbol });
-    const ownRow = rowsOf(page, TABLE).filter({ hasText: nameOf(heldName, "").trim() });
-    await expect(ownRow).toHaveCount(1);
-    const kinds = new Set((await readRows(page, TABLE)).map((cells) => cells[2]));
-    mustEqual("whom the distributors of a token pay", [...kinds], [`Holders of ${symbol}`]);
+    const ownRow = rowsOf(page, TABLE).filter({ hasText: heldName });
+    await expect(ownRow.getByRole("cell").nth(2)).toContainText(`Holders of ${symbol}`);
     await ownRow.getByRole("link").first().click();
     await expect(page).toHaveURL(`/d/${held}`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(heldName);

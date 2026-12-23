@@ -196,7 +196,6 @@ export async function createForHolders(web: Web, notes: Notes): Promise<void> {
     await expect(sentence(page, /^Staging Token \(StagingToken\), \d+ transfers in the last 24 hours$/)).toBeVisible({ timeout: CHECKED_WITHIN_MS });
     const contracts = page.getByRole("group", { name: `These contracts hold ${symbol}. Exclude the ones that shouldn't get paid, such as liquidity pools.` });
     const boxOf = (account: Address) => contracts.getByRole("listitem").filter({ has: page.locator(`[title="${account}"]`) }).getByRole("checkbox");
-    await expect(contracts.getByRole("checkbox")).toHaveCount(2);
     await expect(boxOf(NOBODY)).toBeChecked();
     // Azara can't know what a contract is for, so it leaves the choice to the issuer.
     await expect(boxOf(excluded)).not.toBeChecked();

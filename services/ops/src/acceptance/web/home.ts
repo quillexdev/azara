@@ -18,8 +18,8 @@ const LINKS = {
 } as const;
 /** Only code that looks for wallets contains this. */
 const WALLET_CODE = "eip6963:requestProvider";
-/** The page keeps its numbers for a minute, and the API and the indexer need some seconds as well. */
-const NUMBERS_WITHIN_MS = 150_000;
+/** The page keeps its numbers for a minute, and the API and the indexer need some seconds as well. This is enough for three sets of them. */
+const NUMBERS_WITHIN_MS = 240_000;
 const LOOK_AGAIN_MS = 5_000;
 
 /** W1 */
@@ -60,26 +60,24 @@ export async function meetHome({ visit, url }: Web, { evidence }: Notes): Promis
   });
 }
 
-/** W2 */
+/**
+ * W2. The chain never stands still where many distributors work, and the page is a little behind it. So
+ * its numbers have to be those that the chain had at one moment of the last minutes, all of them together.
+ */
 export async function compareNumbers(world: Web, { evidence }: Notes): Promise<void> {
   const { config: { assets }, visit, signal } = world;
   const addUp = createSum(world);
   const deadline = Date.now() + NUMBERS_WITHIN_MS;
+  const seen: (Numbers | null)[] = [];
   for (;;) {
-    const before = await addUp();
+    const onChain = wordsOf(await addUp());
+    seen.push(onChain);
     const shown = await visit("W2", "/", readNumbers);
-    const after = await addUp();
-    const wanted = wordsOf(before);
-    // An epoch can open and somebody can claim while the page loads.
-    const isQuiet = isDeepStrictEqual(before, after);
-    if (isQuiet && isDeepStrictEqual(shown, wanted)) {
-      evidence({ onChain: wanted });
+    if (seen.some((numbers) => isDeepStrictEqual(shown, numbers))) {
+      evidence({ onChain: shown });
       return;
     }
-    if (Date.now() > deadline) {
-      must(isQuiet, "the numbers on the chain never stood still long enough to compare them");
-      mustEqual("the numbers on the home page", shown, wanted);
-    }
+    if (Date.now() > deadline) mustEqual("the numbers on the home page", shown, onChain);
     await pause(LOOK_AGAIN_MS, signal);
   }
 
