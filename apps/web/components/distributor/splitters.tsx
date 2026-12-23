@@ -71,9 +71,10 @@ export function Splitters({ distributor, asset, splitters }: Props) {
               </>
             ),
           },
-          { header: "The rest goes to", cell: ({ beneficiary }) => <AddressChip address={beneficiary} label="Beneficiary" /> },
+          { header: "Rest goes to", cell: ({ beneficiary }) => <AddressChip address={beneficiary} label="Beneficiary" /> },
           ...(transactionsOff === null ? [action] : []),
         ]}
+        isWide
         rowKey={({ address }) => address}
         rows={newest}
       />
