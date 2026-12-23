@@ -110,12 +110,17 @@ export async function loadEngine(options: EngineSource): Promise<Engine> {
 }
 
 /** Never settles for another engine than the expected one. Keeps trying, so that the service stays alive and its alarm is seen. */
-export async function waitForEngine(source: EngineSource, { alert, log, signal }: Pick<Service<unknown>, "alert" | "log" | "signal">): Promise<Engine> {
+export async function waitForEngine(
+  source: EngineSource, { alert, log, signal, report }: Pick<Service<unknown>, "alert" | "log" | "signal" | "report">,
+): Promise<Engine> {
   const watch = createWatch(alert, "TASK_FAILING");
   for (;;) {
     try {
-      return await loadEngine(source);
+      const engine = await loadEngine(source);
+      report({ state: "working" });
+      return engine;
     } catch (error) {
+      report({ state: "awaiting_engine" });
       if (error instanceof WrongEngine) alert("ENGINE_HASH", error.message);
       else log.warn({ err: error }, "the second engine is not ready");
       watch.failed("engine", "The second engine could not be loaded for 5 minutes, so no epoch is confirmed.");

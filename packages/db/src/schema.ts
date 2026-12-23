@@ -32,7 +32,7 @@ export type FactoryParams = {
 };
 /** What a service says about itself every 30 seconds. */
 export type HeartbeatDetail = {
-  state: "awaiting_contracts" | "working";
+  state: "awaiting_contracts" | "awaiting_engine" | "working";
   /** When it began to work. Tells a service that was started anew from one that kept running. */
   startedAt?: string;
   /** The last alarms, newest first. */

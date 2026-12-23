@@ -79,6 +79,14 @@ describe("the state of the services", () => {
     expect(status.services.map(({ state }) => state)).toEqual(["ok", "waiting", "waiting", "waiting"]);
   });
 
+  it("is delayed while the attester has no engine, because nothing is confirmed then", async () => {
+    for (const service of ["indexer", "publisher"] as const) await beat(service);
+    await beat("attester", 0, { state: "awaiting_engine" });
+    const status = await read();
+    expect(status.overall).toBe("delayed");
+    expect(status.services.map(({ state }) => state)).toEqual(["ok", "ok", "ok", "delayed"]);
+  });
+
   it("counts a service that was never seen as down", async () => {
     const status = await read();
     expect(status.overall).toBe("down");

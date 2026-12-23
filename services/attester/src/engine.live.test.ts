@@ -82,20 +82,23 @@ describe("another program", () => {
     await expect(promise).rejects.toThrow(WrongEngine);
   });
 
-  it("raises the alarm, and does no work", async () => {
+  it("raises the alarm, says so in the heartbeat, and does no work", async () => {
     const fake = pretend("exit 0");
     const log = createLogger("test", "test", "0000000");
     log.level = "silent";
     const stop = new AbortController();
     const raised: string[][] = [];
+    const states: unknown[] = [];
+    const report = ({ state }: { state?: unknown }) => void states.push(state);
     const alert = (code: string, message: string) => {
       raised.push([code, message]);
       stop.abort(new Error("somebody has seen the alarm"));
     };
     const waiting = serving(path.join(fake.directory, "azara_engine"), (url) =>
-      waitForEngine({ directory: fake.directory, url, sha256: release.engineSha256 }, { alert, log, signal: stop.signal }));
+      waitForEngine({ directory: fake.directory, url, sha256: release.engineSha256 }, { alert, log, report, signal: stop.signal }));
     await expect(waiting).rejects.toThrow("somebody has seen the alarm");
     expect(raised).toEqual([["ENGINE_HASH", `the engine has the hash ${fake.sha256}, not ${release.engineSha256}`]]);
+    expect(states).toEqual(["awaiting_engine"]);
   });
 
   it.each([

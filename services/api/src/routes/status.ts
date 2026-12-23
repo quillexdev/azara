@@ -13,6 +13,8 @@ import { answers } from "../openapi.ts";
 import { readHead } from "../page.ts";
 
 type ServiceState = StatusResponse["services"][number]["state"];
+/** What the state in a heartbeat means for those who wait for a payout. Without its engine, the attester confirms nothing. */
+const SHOWN_AS: Record<HeartbeatDetail["state"], ServiceState> = { awaiting_contracts: "waiting", awaiting_engine: "delayed", working: "ok" };
 
 /** Limits from docs/07 section 3, in seconds. */
 const QUIET_DELAYED = 180;
@@ -121,8 +123,7 @@ function describeService(name: "indexer" | "publisher" | "attester", beats: read
   const beat = beats.find(({ service }) => service === name);
   if (beat === undefined) return { name, state: "down", lastSeen: 0, version: "" };
   const { quietFor, detail, lastSeen, version } = beat;
-  const own: ServiceState =
-    quietFor > DOWN ? "down" : quietFor > QUIET_DELAYED ? "delayed" : detail.state === "awaiting_contracts" ? "waiting" : "ok";
+  const own = quietFor > DOWN ? "down" : quietFor > QUIET_DELAYED ? "delayed" : SHOWN_AS[detail.state];
   return { name, state: worstOf([own, atBest]), lastSeen, version };
 }
 

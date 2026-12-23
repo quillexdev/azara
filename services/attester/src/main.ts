@@ -60,7 +60,7 @@ await startService({
       directory: env.ENGINE_DIR,
       url: env.ENGINE_URL ?? `https://github.com/quillexdev/azara/releases/download/${release.tag}/azara_engine`,
       sha256: env.ENGINE_SHA256 ?? release.engineSha256,
-    }, { alert, log, signal });
+    }, { alert, log, signal, report });
     const verdict = await readVerdict(env.ENGINE_DIR, engine.sha256);
     report({ engine: verdict ?? { engineSha256: engine.sha256 }, rpcIndependent: env.ATTESTER_RPC_INDEPENDENT });
     log.info({ engine: engine.sha256 }, "the second engine answers every vector right");
