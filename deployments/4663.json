@@ -1,0 +1,14 @@
+{
+  "environment": "production",
+  "chainId": 4663,
+  "website": "https://azara-psi.vercel.app",
+  "api": "https://api-production-51ccb0df.up.railway.app",
+  "wallets": {
+    "treasury": "0x7dd417f592d84c71e39e1dd06cadf634ff5afc7d",
+    "publisher": "0x2649b7c0082702b87abb39e725325902f61ef4be",
+    "attester": "0xa2b45541fc1966f333216b6febd5d611626f188b"
+  },
+  "contracts": {
+    "AzaraFactory": "0xb36382fb1f3b671521271666e858f3cbb9747aed"
+  }
+}

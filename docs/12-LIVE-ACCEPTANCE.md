@@ -70,6 +70,7 @@ Distributor yang dibuat suite di `staging` hanya terlihat selama suite berjalan.
 
 - Semua service `ready`, tabel `heartbeats` segar, status `awaiting_contracts`.
 - `/v1/config` menampilkan alamat factory yang dihitung, dan alamat itu belum punya kode.
+- `deployments/<chainId>.json` di repo memuat situs, API, dompet, dan kontrak yang sama dengan yang dipakai service.
 - RPC A dan B memberi chain ID yang benar dan blok yang maju.
 - Staging: semua halaman terbuka, `/create` bisa diisi sampai langkah *Review*, dan tombol terakhir nonaktif dengan alasan yang benar (`08` §2).
 - `/launch` menampilkan alamat Treasury, jumlah, dan status. Alamatnya diturunkan ulang dari kunci di `ops` dan harus sama.

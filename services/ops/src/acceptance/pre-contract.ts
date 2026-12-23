@@ -14,6 +14,7 @@ import type { Outcome, Run } from "../command.ts";
 import backup from "../commands/backup.ts";
 import { lowercase, operatorsOf } from "../context.ts";
 import { planContracts } from "../contracts/plan.ts";
+import { PUBLISHED } from "../contracts/published.ts";
 import { lastRun } from "../jobs/runs.ts";
 import { createApi } from "./api.ts";
 import type { Api } from "./api.ts";
@@ -56,7 +57,16 @@ async function findServices({ run: { env, database: { db }, signal }, api }: Ear
 
 /** The address follows from the first transaction of the Treasury, so the Treasury must not have sent any. */
 async function announceFactory({ run: { env }, api, treasury, rpcs }: Early, { evidence }: Notes): Promise<void> {
-  const [factory] = planContracts(env.APP_ENV, treasury);
+  const planned = planContracts(env.APP_ENV, treasury);
+  const [factory] = planned;
+  if (env.APP_ENV !== "rehearsal") {
+    // Whoever compares a website with the repository has to find this one there.
+    const { website, api: publicApi, wallets, contracts } = PUBLISHED[env.APP_ENV];
+    mustEqual(`the file deployments/${env.CHAIN_ID}.json`, { website, api: publicApi, wallets, contracts }, {
+      website: env.WEB_URL, api: env.PUBLIC_API_URL, wallets: { treasury, ...operatorsOf(env) },
+      contracts: Object.fromEntries(planned.map(({ name, address }) => [name, address])),
+    });
+  }
   const [config, { items }] = await Promise.all([api.get("/v1/config", configResponse), api.get("/v1/distributors", distributorsResponse)]);
   mustEqual("the factory that everybody is told about", config.factory, factory.address);
   mustEqual("whether the contracts are ready, and how many distributors there are", [config.contractsReady, items.length], [false, 0]);

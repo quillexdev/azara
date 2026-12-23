@@ -14,6 +14,19 @@ This repository is still being finished. [`PROGRESS.md`](PROGRESS.md) lists what
 works, with evidence, and what comes next. [`KNOWN_LIMITS.md`](KNOWN_LIMITS.md)
 says what Azara doesn't do or could not prove yet.
 
+## Where it runs
+
+| Network | Website | Factory |
+|---|---|---|
+| Robinhood Chain (4663) | [azara-psi.vercel.app](https://azara-psi.vercel.app) | `0xb36382fb1f3b671521271666e858f3cbb9747aed` |
+| Robinhood Chain Testnet (46630) | [azara-staging.vercel.app](https://azara-staging.vercel.app) | `0xf5ab45e0d90b0366a60a19a02296e32640736b30` |
+
+The factory is the first transaction of a new wallet, so its address is known before
+the contract exists. [`deployments/`](deployments) lists every other public address. If a
+website looks like Azara but names another factory, it is an imitation.
+`azara-rehearsal.vercel.app` belongs to Azara too. It shows a private test chain and
+works only while a rehearsal is running.
+
 ## How it works
 
 1. **Revenue arrives.** An issuer creates a distributor contract with public
@@ -83,6 +96,7 @@ The guides explain the details:
 | `engine/` | The second engine, in Rust, and the test cases that both engines have to solve |
 | `services/` | API, indexer, publisher, attester and operations |
 | `apps/web/` | The website, with its guides in `content/` |
+| `deployments/` | The public addresses on each network |
 | `docs/` | The specification, in Indonesian. Start with [`docs/00-OVERVIEW.md`](docs/00-OVERVIEW.md) |
 | `reports/` | What was measured at each step of the build |
 

@@ -62,8 +62,8 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | Railway service `indexer` | `2c1785d9-5291-476b-8b9a-ca86f797620f` |
 | Railway service `publisher` | `f6b43d8c-e207-479a-85d1-2289b65fe226`, two replicas in rehearsal (D-48) |
 | Railway service `attester` | `bd46350a-76ac-4281-af42-8c9b55379bb9` |
-| Railway service `ops` | `1995299d-ad77-463c-87f5-c4b7e6276dd7`, in staging volume `1949e1e1-6116-40e9-b870-8940fbaafe89` at `/backups` |
-| Railway API of staging | `api-staging-806b6c11.up.railway.app`, nothing deployed yet |
+| Railway service `ops` | `1995299d-ad77-463c-87f5-c4b7e6276dd7`, in staging volume `1949e1e1-6116-40e9-b870-8940fbaafe89` at `/backups`, in production another one |
+| Railway API of staging and production | `api-staging-806b6c11.up.railway.app` and `api-production-51ccb0df.up.railway.app`. All variables are set, nothing is deployed yet |
 | Vercel project `azara` | `prj_8uwWru8jebHnyE4UpU1CyQsea47e`, `azara-psi.vercel.app` |
 | Vercel project `azara-staging` | `prj_tCMFMZUyMkyRLGRjNhxEARDYXAcB` |
 | Vercel project `azara-rehearsal` | `prj_uHv9HqkQP1DcJHT9Cyu0MTpyoTkF` |
@@ -99,8 +99,9 @@ idle for more than an hour.
 - `ops` runs the command in its variable `OPS_COMMAND` once and stops. In rehearsal: set
   that variable, then `railway up` or `railway redeploy`, and read the log. The script
   `.run/ops.sh rehearsal <command>` does all of it, but is not in the repository.
-- The wallets of rehearsal exist. Backups are in `.secrets/`, addresses in
-  `.run/rehearsal.wallets.txt`.
+- The wallets of all three environments exist since 2026-12-23. Backups are in `.secrets/`,
+  addresses in `.run/<environment>.wallets.txt` and, for staging and production, in
+  `deployments/`. Never create them again: the factory addresses follow from them.
 - Only `ops` migrates the database, so it is deployed first, with `OPS_COMMAND=database-setup`
   (D-79). The variable `MIGRATOR_DATABASE_URL` and the pre-deploy command that `api` had before
   that are removed by hand in rehearsal and staging. Production never had them.

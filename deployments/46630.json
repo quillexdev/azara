@@ -1,0 +1,16 @@
+{
+  "environment": "staging",
+  "chainId": 46630,
+  "website": "https://azara-staging.vercel.app",
+  "api": "https://api-staging-806b6c11.up.railway.app",
+  "wallets": {
+    "treasury": "0x34d368925b18928bfe9678dd1f1e91ddcecc8164",
+    "publisher": "0x2c5a171c8ae8267a82cda90b947d430bd66129ea",
+    "attester": "0xad4f77a22597a5387ea7b22df476254c20e5ca2a"
+  },
+  "contracts": {
+    "AzaraFactory": "0xf5ab45e0d90b0366a60a19a02296e32640736b30",
+    "StagingUSD": "0xc425a5037e16926ff4decf07b39e96a6d4e8eeb3",
+    "StagingToken": "0xdc1b1a032ec86910e412e82b0cfaed3eb886924e"
+  }
+}
