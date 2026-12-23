@@ -60,7 +60,7 @@ type Status = { status: StatusResponse | undefined };
 
 /** A value of the answer, or its place while there is none. */
 function valueOf(status: StatusResponse | undefined, read: (status: StatusResponse) => ReactNode): ReactNode {
-  return status === undefined ? <Skeleton className="h-5 w-24" /> : read(status);
+  return status === undefined ? <Skeleton className="h-5 w-14 sm:w-24" /> : read(status);
 }
 
 function Services({ status, contact }: Status & { contact: Contact }) {
@@ -105,7 +105,7 @@ function Commit({ hash }: { hash: string }) {
   if (!/^[0-9a-f]{40}$/.test(hash)) return "Unknown";
   const short = hash.slice(0, 7);
   return (
-    <ExternalLink className="font-mono" href={`${settings.repoUrl}/commit/${short}`}>
+    <ExternalLink className="font-mono whitespace-nowrap" href={`${settings.repoUrl}/commit/${short}`}>
       {short}
     </ExternalLink>
   );
