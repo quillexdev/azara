@@ -112,8 +112,30 @@ export const chainVariables = {
   MAX_EPOCH_RECIPIENTS: z.coerce.number().int().positive().default(100_000),
 };
 
+/** The limits by symbol, still as text. An entry that isn't understood must not count as another limit. */
+function splitLimits(list: string): Map<string, string> {
+  const limits = new Map<string, string>();
+  for (const [index, entry] of list.split(",").entries()) {
+    const [symbol = "", amount = "", ...rest] = entry.split("=").map((part) => part.trim());
+    // Without this, `USDG=5,000` would be a limit of 5.
+    if (symbol === "" || amount === "" || rest.length > 0 || limits.has(symbol)) {
+      throw new Error(`MAX_POOL: entry ${index + 1} has to look like ETH=2, once for each asset`);
+    }
+    limits.set(symbol, amount);
+  }
+  return limits;
+}
+
+function parseLimit(amount: string, decimals: number, index: number): bigint {
+  try {
+    return parseAmount(amount, decimals);
+  } catch (error) {
+    throw new Error(`MAX_POOL: the amount for entry ${index + 1} of SUPPORTED_ASSETS is wrong, ${error instanceof Error ? error.message : "unknown"}`, { cause: error });
+  }
+}
+
 function parseAssets(chainId: number, list: string, limits: string): Asset[] {
-  const maxPools = new Map(limits.split(",").map((entry) => entry.split("=").map((part) => part.trim()) as [string, string]));
+  const maxPools = splitLimits(limits);
   return list.split(",").map((entry, index) => {
     const [symbol = "", address, decimals, name] = entry.trim().split(":");
     const known = KNOWN_ASSETS[chainId]?.[symbol];
@@ -127,7 +149,7 @@ function parseAssets(chainId: number, list: string, limits: string): Asset[] {
     if (asset === undefined) throw new Error(`SUPPORTED_ASSETS: entry ${index + 1} is not known on this chain`);
     const maxPool = maxPools.get(symbol);
     if (maxPool === undefined) throw new Error(`MAX_POOL has no limit for entry ${index + 1} of SUPPORTED_ASSETS`);
-    return { ...asset, maxPool: parseAmount(maxPool, asset.decimals) };
+    return { ...asset, maxPool: parseLimit(maxPool, asset.decimals, index) };
   });
 }
 

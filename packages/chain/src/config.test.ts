@@ -66,6 +66,17 @@ describe("readChainConfig", () => {
     expect(() => read({ ...production, ...change })).toThrow();
   });
 
+  it.each([
+    ["ETH=two,WETH=2,USDG=5000", "MAX_POOL: the amount for entry 1 of SUPPORTED_ASSETS is wrong, enter a number such as 1.5"],
+    ["ETH=2,WETH=2,USDG=1.0000001", "MAX_POOL: the amount for entry 3 of SUPPORTED_ASSETS is wrong, use at most 6 decimal places"],
+    ["ETH=,WETH=2,USDG=5000", "MAX_POOL: entry 1 has to look like ETH=2, once for each asset"],
+    ["ETH=2,WETH=2,USDG=5,000", "MAX_POOL: entry 4 has to look like ETH=2, once for each asset"],
+    ["ETH=2,WETH=2,USDG=5000,ETH=3", "MAX_POOL: entry 4 has to look like ETH=2, once for each asset"],
+    ["ETH=2=3,WETH=2,USDG=5000", "MAX_POOL: entry 1 has to look like ETH=2, once for each asset"],
+  ])("names the variable, but not its value, when a limit is wrong: %s", (MAX_POOL, message) => {
+    expect(() => read({ ...production, MAX_POOL })).toThrow(message);
+  });
+
   it("pays nothing out in an asset it doesn't know", () => {
     expect(maxPoolOf(read(production), USD)).toBe(0n);
   });
