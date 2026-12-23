@@ -37,7 +37,7 @@ export async function checkOwner(
   const signer = await recoverAddress({ hash, signature }).catch(() => null);
   if (signer?.toLowerCase() === owner) return owner;
 
-  if ((await fromChain(client.getCode({ address: owner }))) === undefined) {
+  if ((await fromChain(strangers.getCode({ address: owner }))) === undefined) {
     throw new AzaraError(signer === null ? "SIGNATURE_INVALID" : "NOT_OWNER");
   }
   const data = encodeFunctionData({ abi: walletAbi, functionName: "isValidSignature", args: [hash, signature] });

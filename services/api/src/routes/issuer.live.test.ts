@@ -1,4 +1,5 @@
 import { DEPLOYER, ISSUER } from "@azara/chain/testing/azara";
+import { createReader } from "@azara/chain/clients";
 import { artifact, startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
 import { epochJobs, profiles } from "@azara/db/schema";
@@ -183,6 +184,22 @@ describe("a profile", () => {
     expect(await readError(describeAs(ISSUER, ofWallet, {}, {}, halfDown))).toMatchObject({ status: 503, code: "UPSTREAM_UNAVAILABLE" });
     expect(await profileOf(address)).toBeUndefined();
     expect(await profileOf(ofWallet)).toBeUndefined();
+  });
+
+  it("slows down no page while many of them are signed by the wrong person", async () => {
+    const [address, other] = [await open(), await open()];
+    // At the pace of staging and production.
+    const [client, strangers] = [2, 3].map((requestsPerSecond) => createReader({ chainId: 46_630, urls: [chain.url], requestsPerSecond }));
+    if (client === undefined || strangers === undefined) throw new Error("there are two of them");
+    const app = world.another({ client, strangers });
+    const wrong = Array.from({ length: 30 }, () => describeAs(STRANGER, address, {}, {}, app));
+    const startedAt = performance.now();
+    await get(app, distributorResponse, `/v1/distributors/${other}`);
+    expect(performance.now() - startedAt).toBeLessThan(3_000);
+    const codes = (await Promise.all(wrong.map((answer) => readError(answer)))).map(({ code }) => code);
+    // One is being checked and ten wait. The others hear at once that they have to come again.
+    expect(codes.filter((code) => code === "NOT_OWNER")).toHaveLength(11);
+    expect(codes.filter((code) => code === "UPSTREAM_UNAVAILABLE")).toHaveLength(19);
   });
 });
 

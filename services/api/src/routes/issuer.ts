@@ -9,9 +9,12 @@ import { hashTypedData } from "viem";
 import { CACHE } from "../caching.ts";
 import type { ApiContext, App } from "../context.ts";
 import { readDistributor } from "../directory.ts";
+import { createQueue } from "../flow.ts";
 import { bodyAnswers, distributorParams } from "../openapi.ts";
 import { checkDeadline, checkOwner } from "../signatures.ts";
 
+/** Anybody can send wrong signatures, and each one takes requests to the chain that the pages need as well. */
+const LINE = { parallel: 1, longest: 10, each: 2 };
 const LONGEST_NAME = 40;
 const LONGEST_DESCRIPTION = 280;
 const LONGEST_WEBSITE = 200;
@@ -44,6 +47,7 @@ const retryRoute = createRoute({
 
 export function addIssuer(app: App, context: ApiContext): void {
   const { config, db } = context;
+  const inTurn = createQueue(LINE);
 
   app.openapi(profileRoute, async (c) => {
     const { address } = c.req.valid("param");
@@ -54,10 +58,11 @@ export function addIssuer(app: App, context: ApiContext): void {
     const next = (known?.nonce ?? 0n) + 1n;
     if (BigInt(nonce) !== next) throw new AzaraError("SIGNATURE_EXPIRED");
     const texts = cleanProfile(name, description, website);
-    const signer = await checkOwner(context, address, hashTypedData({
+    const hash = hashTypedData({
       domain: signatureDomain(config.chainId, address), types: SIGNATURE_TYPES, primaryType: "Profile",
       message: { name, description, website, nonce: next, deadline: BigInt(deadline) },
-    }), signature);
+    });
+    const signer = await inTurn(c.get("visitor"), () => checkOwner(context, address, hash, signature));
 
     const stored = await db
       .insert(profiles)
@@ -86,10 +91,11 @@ export function addIssuer(app: App, context: ApiContext): void {
     if (epochId === null || BigInt(periodStart) !== nextPeriodStart || BigInt(nonce) !== BigInt(epochId)) {
       throw new AzaraError("RETRY_NOT_ALLOWED");
     }
-    await checkOwner(context, address, hashTypedData({
+    const hash = hashTypedData({
       domain: signatureDomain(config.chainId, address), types: SIGNATURE_TYPES, primaryType: "Retry",
       message: { periodStart: nextPeriodStart, nonce: BigInt(epochId), deadline: BigInt(deadline) },
-    }), signature);
+    });
+    await inTurn(c.get("visitor"), () => checkOwner(context, address, hash, signature));
 
     const stops = await db.$count(epochs, and(
       eq(epochs.distributor, address), eq(epochs.periodStart, nextPeriodStart), eq(epochs.cancelledAs, "issuer"),
