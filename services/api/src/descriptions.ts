@@ -62,7 +62,7 @@ export const SCHEMA_TEXTS: Record<string, string> = {
   "Policy.chainId": "The chain that the distributor is on.",
   "Policy.asset": "What gets paid out.",
   "Policy.periodSeconds": "The length of a period in seconds.",
-  "Policy.minPool": "When there is less than this at the end of a period, it is joined with the next one, unless both are too large for one epoch.",
+  "Policy.minPool": "When there is less than this at the end of a period, it is joined with the next one, unless both are too large for one epoch or new rules follow.",
   "Policy.minAmount": "Smaller payouts than this are not made. They stay in the pool.",
   "Policy.mode": "`holders-twab` pays the holders of a token by their balance over time, `fixed-split` a fixed list of accounts.",
   "Policy.token": "The token whose holders get paid.",
@@ -100,7 +100,8 @@ export const SCHEMA_TEXTS: Record<string, string> = {
     "The period that is running, or those that are over and wait for their epoch. Null while the rules are unknown. If the token had more transfers in them than one epoch can hold, the epoch covers only the first of them and pays out their part of `pool`. The next epochs cover the rest.",
   "Distributor.nextEpoch.periodsCovered": "More than one after periods with too little to pay out.",
   "Distributor.nextEpoch.pool": "What the epoch would pay out if the period ended now.",
-  "Distributor.nextEpoch.belowMinimum": "Whether `pool` is below the minimum of the rules. Then the period is joined with the next one.",
+  "Distributor.nextEpoch.belowMinimum":
+    "Whether `pool` is below the minimum of the rules, so that the period is joined with the next one. The last epoch before new rules doesn't wait for the minimum.",
   "Distributor.hold": "Why Azara doesn't propose the next epoch.",
   "Distributor.hold.code":
     "`POLICY_UNKNOWN`: nobody has uploaded the rules. `POLICY_MISMATCH`: the rules name another asset or chain. `CAPACITY_EXCEEDED`: more transfers or recipients than one epoch can hold. `RECONCILIATION_FAILED`: the balances of the token don't match its transfers. `CANCELLED_BY_ISSUER`: the owner cancelled the epoch and can ask for another one. `ATTESTER_REJECTED`: the two engines got different results.",

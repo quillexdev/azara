@@ -8,6 +8,7 @@ import type { TransferStore } from "@azara/chain/balances";
 import type { BlockFinder, BlockTime } from "@azara/chain/blocks";
 import { isFullPool, maxPoolOf } from "@azara/chain/config";
 import type { ChainConfig } from "@azara/chain/config";
+import { isLastBeforeNewRules } from "@azara/chain/distributor";
 import type { DistributorState, EpochOnChain } from "@azara/chain/distributor";
 import { readLogs, transferTopics } from "@azara/chain/logs";
 import type { Log, LogQuery } from "@azara/chain/logs";
@@ -190,8 +191,9 @@ export async function review(
   // How many periods were over when it was proposed, and how many at least when it was computed.
   const over = (epoch.proposedAt - epoch.periodStart) / step;
   const overBefore = (epoch.proposedAt - LONGEST_DELAY - epoch.periodStart) / step;
-  // Less than the minimum is only right when the epoch could not cover every period. A5 finds out whether that is so.
-  const isBelowMinimum = pool < BigInt(policy.minPool);
+  // Less than the minimum is right in two cases. New rules follow, which nobody can change while the epoch waits.
+  // Or the epoch could not cover every period, and A5 finds out whether that is so.
+  const isBelowMinimum = pool < BigInt(policy.minPool) && !isLastBeforeNewRules(state, { start: epoch.periodStart, end: epoch.periodEnd });
   const isTooSmall = isBelowMinimum && covered >= over;
   check(
     "A4",

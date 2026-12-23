@@ -1,6 +1,6 @@
 // Decides what to do next for one distributor. Nothing here reads or writes anything, so
 // every rule can be tested on its own. See docs/06 section 5.
-import { policyHashFor } from "@azara/chain/distributor";
+import { isLastBeforeNewRules, policyHashFor } from "@azara/chain/distributor";
 import type { DistributorState } from "@azara/chain/distributor";
 import type { CancelledAs } from "@azara/db";
 import { nextPeriod } from "@azara/protocol";
@@ -105,7 +105,7 @@ export function plan(input: PlanInput): Plan {
   // A period that had too little to pay is looked at again once the one after it has ended.
   if (job?.state === "rolled_over" && job.periodEnd === period.end) return { action: "wait" };
   const pool = poolOf(state.available, maxPool);
-  const isTooLittle = pool < BigInt(policy.minPool);
+  const isTooLittle = pool < BigInt(policy.minPool) && !isLastBeforeNewRules(state, period);
   const canBeTooMany = policy.mode === "holders-twab" && period.covered > 1;
   if (pool === 0n || (isTooLittle && !canBeTooMany)) return { action: "roll over", periodEnd: period.end };
   return {

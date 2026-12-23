@@ -1,5 +1,6 @@
 // Everything about one distributor.
 import { maxPoolOf } from "@azara/chain/config";
+import { isLastBeforeNewRules } from "@azara/chain/distributor";
 import { tokenStream } from "@azara/db";
 import { chainCursors, distributors, epochJobs, epochs, factories, profiles, sourceChecks, splitters, tokens } from "@azara/db/schema";
 import { AzaraError, nextPeriod } from "@azara/protocol";
@@ -17,7 +18,7 @@ import { fromChain } from "../flow.ts";
 import { answers, distributorParams } from "../openapi.ts";
 import { asOf, readHead } from "../page.ts";
 import type { Head } from "../page.ts";
-import { nextPolicyHash, readPolicies } from "../policies.ts";
+import { nextPolicyHash, readPolicies, rulesOf } from "../policies.ts";
 import type { DistributorRow } from "../policies.ts";
 import { createTotals } from "../totals.ts";
 
@@ -133,7 +134,8 @@ export function addDistributor(app: App, context: ApiContext): void {
 }
 
 /** The period that has ended and waits for its epoch, or else the one that is running. */
-function describeNext({ nextPeriodStart }: DistributorRow, policy: Policy, { safeTime }: Head, pool: bigint): DistributorResponse["nextEpoch"] {
+function describeNext(row: DistributorRow, policy: Policy, { safeTime }: Head, pool: bigint): DistributorResponse["nextEpoch"] {
+  const { nextPeriodStart } = row;
   const period = BigInt(policy.periodSeconds);
   const { start, end, covered } =
     nextPeriod({ nextStart: nextPeriodStart, safeTime, period }) ?? { start: nextPeriodStart, end: nextPeriodStart + period, covered: 1 };
@@ -143,7 +145,7 @@ function describeNext({ nextPeriodStart }: DistributorRow, policy: Policy, { saf
     periodsCovered: covered,
     pool: String(pool),
     minPool: policy.minPool,
-    belowMinimum: pool < BigInt(policy.minPool),
+    belowMinimum: pool < BigInt(policy.minPool) && !isLastBeforeNewRules(rulesOf(row), { start, end }),
   };
 }
 

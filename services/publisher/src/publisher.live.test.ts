@@ -47,7 +47,7 @@ afterAll(async () => {
 
 function configFor(factory: Address, assets: Address[] = []): ChainConfig {
   return {
-    appEnv: "rehearsal", chainId: 46_630, factory, allowedPeriods: [PERIOD], safeMode: { kind: "age", seconds: 0n },
+    appEnv: "rehearsal", chainId: 46_630, factory, olderFactories: [], allowedPeriods: [PERIOD], safeMode: { kind: "age", seconds: 0n },
     explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 1_000, maxTransfers: 500_000, maxRecipients: 100_000,
     assets: [ZERO_ADDRESS, ...assets].map((address) => ({ address, symbol: "X", name: "X", decimals: 18, maxPool: 2n * ETHER })),
   };
@@ -209,6 +209,19 @@ describe("an epoch", () => {
     await chain.wait(PERIOD);
     await round();
     expect(await epochs(address)).toMatchObject([{ periodStart: startAt, periodEnd: startAt + 2n * PERIOD, pool: (3n * ETHER) / 2n }]);
+  });
+
+  it("does not wait for the minimum when the issuer has lowered it", async () => {
+    const azara = await deployAzara(chain);
+    const { db, round, epochs } = await start(azara);
+    const startAt = await chain.now();
+    const [old, lower] = [fixed({ minPool: String(ETHER) }), fixed({ minPool: String(ETHER / 10n) })];
+    const { address } = await open(azara, db, old, { fund: ETHER / 2n, startAt });
+    await savePolicy(db, lower);
+    await azara.call(ISSUER, address, distributorAbi, "schedulePolicy", [hashPolicy(lower)]);
+    await chain.wait(PERIOD);
+    await round();
+    expect(await epochs(address)).toMatchObject([{ policyHash: hashPolicy(old), periodEnd: startAt + PERIOD, pool: ETHER / 2n }]);
   });
 
   it("covers only as many periods as fit into its ledger, and pays only their part", async () => {

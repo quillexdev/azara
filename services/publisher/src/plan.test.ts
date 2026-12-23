@@ -92,6 +92,22 @@ describe("plan", () => {
     expect(after(2n, { job: job({ state: "rolled_over", periodEnd: START + 2n * DAY }) })).toEqual({ action: "wait" });
   });
 
+  it("does not wait for the minimum of rules that others are about to replace", () => {
+    const poor = (effectiveAt: bigint, available = 99n) => ({ available, pendingPolicy: { policyHash: hash("99"), effectiveAt } });
+    const after = (days: bigint, state: Partial<DistributorState>, change = {}) => plan(input({ state, safeTime: START + days * DAY, ...change }));
+    // The new ones only start with the third period, so the second one has to end first.
+    const later = poor(START + DAY + 1n);
+    expect(after(1n, later)).toEqual({ action: "roll over", periodEnd: START + DAY });
+    const rolled = { job: job({ state: "rolled_over", periodEnd: START + DAY }) };
+    expect(after(2n, later, rolled)).toMatchObject({
+      action: "build", over: 2n, onlyIfTooMany: false, order: { policy, pool: 99n, periodStart: START, periodEnd: START + 2n * DAY },
+    });
+    expect(after(1n, poor(START + DAY))).toMatchObject({ action: "build", onlyIfTooMany: false, order: { pool: 99n } });
+    expect(after(1n, poor(START + DAY, 0n))).toMatchObject({ action: "roll over" });
+    // Once they govern the period themselves, their own minimum counts.
+    expect(after(1n, poor(START))).toMatchObject({ action: "roll over" });
+  });
+
   it("never pays an asset without a limit or an empty pool", () => {
     expect(plan(input({ maxPool: 0n }))).toMatchObject({ action: "roll over" });
     expect(plan(input({ state: { available: 0n }, policy: { ...policy, minPool: "0" } }))).toMatchObject({ action: "roll over" });

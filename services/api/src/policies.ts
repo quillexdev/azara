@@ -15,8 +15,12 @@ export async function readPolicies(db: Db, hashes: readonly Hex[]): Promise<(has
   return (hash) => known.get(hash) ?? null;
 }
 
+/** What a row says about the rules, in the form that the services share. */
+export function rulesOf({ policyHash, pendingPolicy }: DistributorRow) {
+  return { policyHash, pendingPolicy: pendingPolicy === null ? null : { policyHash: pendingPolicy.policyHash, effectiveAt: BigInt(pendingPolicy.effectiveAt) } };
+}
+
 /** The rules for the period that comes next. A scheduled change can apply before the contract has noted it. */
-export function nextPolicyHash({ policyHash, pendingPolicy, nextPeriodStart }: DistributorRow): Hex {
-  const pending = pendingPolicy === null ? null : { policyHash: pendingPolicy.policyHash, effectiveAt: BigInt(pendingPolicy.effectiveAt) };
-  return policyHashFor({ policyHash, pendingPolicy: pending }, nextPeriodStart);
+export function nextPolicyHash(row: DistributorRow): Hex {
+  return policyHashFor(rulesOf(row), row.nextPeriodStart);
 }

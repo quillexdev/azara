@@ -784,11 +784,11 @@ describe("somebody who can write into its database", () => {
     const distributor = await open(azara, services, policy);
     await chain.wait(PERIOD);
     await forge(azara, services, distributor, policy, { input: (input) => ({ ...input, minAmount: 5n }) });
-    const [state] = await services.read();
-    if (state?.last == null) throw new Error("there is no proposal");
-    const { id, root, dataHash } = state.last;
+    const last = (await services.read())[0]?.last ?? null;
+    if (last === null) throw new Error("there is no proposal");
+    const { id, root, dataHash } = last;
     await services.db.insert(reviews).values({
-      distributor, epochId: Number(id), dataHash, proposal: nameOf(state.last), attempt: 1, verdict: "attested", checks: [], engineSha256: engine.sha256,
+      distributor, epochId: Number(id), dataHash, proposal: nameOf(last), attempt: 1, verdict: "attested", checks: [], engineSha256: engine.sha256,
     });
     await services.db.insert(outboxTxs).values({
       sender: chain.address(ATTESTER), purpose: `attest:${distributor}:${id}:${dataHash}`, toAddress: distributor, value: 0n, status: "queued",
@@ -797,8 +797,8 @@ describe("somebody who can write into its database", () => {
     await services.attest();
     expect(await statusOf(distributor)).toBe("Cancelled");
     expect(services.alerts).toEqual(["ATTESTER_REJECTED"]);
-    const sent = await services.db.select({ purpose: outboxTxs.purpose, status: outboxTxs.status, hash: outboxTxs.hash }).from(outboxTxs);
-    expect(sent.find(({ purpose }) => purpose.startsWith("attest:"))).toMatchObject({ status: "failed", hash: null });
+    const sent = await services.db.select({ purpose: outboxTxs.purpose, status: outboxTxs.status, txHash: outboxTxs.txHash }).from(outboxTxs);
+    expect(sent.find(({ purpose }) => purpose.startsWith("attest:"))).toMatchObject({ status: "failed", txHash: null });
     expect(sent.find(({ purpose }) => purpose.startsWith("cancel:"))).toMatchObject({ status: "confirmed" });
   });
 
@@ -970,6 +970,29 @@ describe("an epoch that covers less than every period that is over", () => {
     await services.attest();
     expect(await statusOf(other.distributor)).toBe("Cancelled");
     expect((await services.reviews(other.distributor))[0]?.checks.filter(({ passed }) => !passed).map(({ id }) => id)).toEqual(["A4"]);
+  });
+
+  it("is confirmed below the minimum when it is the last one before new rules", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const minPool = String(2n * ETHER);
+    const distributor = await open(azara, services, fixed({ minPool }));
+    const lower = fixed({ minPool: "0" });
+    await savePolicy(services.app, lower);
+    await azara.call(ISSUER, distributor, distributorAbi, "schedulePolicy", [hashPolicy(lower)]);
+    await chain.wait(PERIOD);
+    await services.publish();
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Review");
+    expect(await readEpoch(distributor)).toMatchObject({ policyHash: hashPolicy(fixed({ minPool })) });
+    // From now on the new ones count.
+    await chain.send(7, distributor, "0x", ETHER);
+    await chain.wait(PERIOD);
+    await services.publish();
+    await services.attest();
+    expect(await statusOf(distributor, 2n)).toBe("Review");
+    expect(await readEpoch(distributor, 2n)).toMatchObject({ policyHash: hashPolicy(lower) });
+    expect(services.alerts).toEqual([]);
   });
 
   it("is rejected when more would fit, or when it pays more than its part", async () => {

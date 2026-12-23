@@ -114,3 +114,12 @@ export function policyHashFor(
 ): Hex {
   return pendingPolicy !== null && periodStart >= pendingPolicy.effectiveAt ? pendingPolicy.policyHash : policyHash;
 }
+
+/**
+ * Whether announced rules take over right after this period. Its epoch doesn't wait for the minimum
+ * pool, because the contract only lets new rules start after an epoch that covers everything before
+ * them. Otherwise an old minimum that is never reached could not even be lowered.
+ */
+export function isLastBeforeNewRules({ pendingPolicy }: Pick<DistributorState, "pendingPolicy">, { start, end }: { start: bigint; end: bigint }): boolean {
+  return pendingPolicy !== null && start < pendingPolicy.effectiveAt && pendingPolicy.effectiveAt <= end;
+}

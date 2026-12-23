@@ -196,6 +196,13 @@ describe("the next epoch", () => {
     });
   });
 
+  it("does not wait for a minimum that new rules are about to replace", async () => {
+    const { address } = await world.open(fixed({ minPool: String(5n * ETHER) }));
+    expect((await read(address)).nextEpoch).toMatchObject({ belowMinimum: true });
+    await asIssuer(address, "schedulePolicy", [hashPolicy(policy)]);
+    expect((await read(address)).nextEpoch).toMatchObject({ belowMinimum: false });
+  });
+
   it("is unknown while the rules are", async () => {
     const { address } = await world.open(fixed({ minAmount: "3" }), { isUnknown: true });
     expect(await read(address)).toMatchObject({ policy: null, recipients: { kind: "unknown" }, nextEpoch: null, indexing: null });
