@@ -11,6 +11,8 @@ type Props = {
   label: string;
   /** Null on the first page. */
   first: Route | null;
+  /** What the first page is, for somebody who doesn't come from a later one. */
+  firstText?: string;
   /** Null on the last page. */
   next: Route | null;
 };
@@ -19,11 +21,11 @@ type Props = {
  * The way through a long list that comes from the server. Every page has a link of its own. Give it
  * the anchor of the list, so that the next page starts at its top.
  */
-export function Pager({ label, first, next }: Props) {
+export function Pager({ label, first, firstText = "First page", next }: Props) {
   if (first === null && next === null) return null;
   return (
     <nav aria-label={label} className="flex flex-wrap gap-3">
-      {first !== null && <PageLink href={first}>First page</PageLink>}
+      {first !== null && <PageLink href={first}>{firstText}</PageLink>}
       {next !== null && <PageLink href={next}>Next page</PageLink>}
     </nav>
   );

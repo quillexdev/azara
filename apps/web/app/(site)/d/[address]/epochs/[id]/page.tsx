@@ -163,6 +163,7 @@ export default async function EpochPage({ params, searchParams }: Props) {
           )}
           <Pager
             first={account === undefined && cursor === undefined ? null : to(`${page}#payouts`)}
+            firstText={account === undefined ? undefined : "Show all payouts"}
             label="Pages of payouts"
             next={nextCursor === null ? null : to(`${page}?${new URLSearchParams({ cursor: nextCursor }).toString()}#payouts`)}
           />
