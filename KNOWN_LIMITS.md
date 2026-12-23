@@ -81,8 +81,9 @@ the contract. A distributor whose issuer appoints other operators is not bound b
 - **Tokens with money behind them come first.** What counts is what their distributors hold and
   what they paid out last, compared with the limit per epoch. The history of a token that no
   distributor has any funds for is only read while no other one waits for its turn.
-- **The database grows with every payout**, by about half a kilobyte per recipient and epoch.
-  Twenty distributors that pay 1,000 recipients every day fill the volume in about ten weeks.
+- **The database grows with every payout**, by about 0.7 kilobytes per recipient and epoch.
+  Twenty distributors that pay 1,000 recipients every day need about 15 MB a day. Together with
+  the stored transfers, they fill the volume in about half a year.
   Strangers can also fill it on purpose, with ledgers or events of distributors of their own. By
   our measurements a gigabyte of events costs them 0.1 to 0.2 ETH in gas.
   - Effect: above 70% of `DATABASE_MAX_GB` an alarm is raised, and epochs that take much space
@@ -111,10 +112,23 @@ the contract. A distributor whose issuer appoints other operators is not bound b
 ## Railway's Hobby plan
 
 There are no automatic backups of volumes, logs are kept for seven days, and a build may
-take 40 minutes. The database can be built again from the chain, except for profiles and
-policy files.
+take 40 minutes. Instead, `ops` writes a copy of the database every day and keeps seven. They
+are on another volume, but in the same Railway project.
 
-- Solution: move the project to the Pro plan and turn on backups for the Postgres volumes.
+- Effect: if the whole project is lost, so are the copies. The database can be built again from
+  the chain then, except for profiles and policy files.
+- Solution: move the project to the Pro plan and turn on backups for the Postgres volumes, or
+  download a copy from `/backups` of `ops` from time to time.
+
+## The launch and its watchman
+
+`ops` runs the launch, refills gas and compares the database with the chain.
+
+- While `ops` itself is down, nobody raises an alarm for it. Distributors, claims and the
+  website don't need it. `/launch` then keeps showing the last known state.
+- The amount on `/launch` follows the price of gas until the first money arrives. If gas gets
+  much more expensive afterwards, the page says how much is missing.
+- An alarm that is raised again for the same reason is sent every six hours at most.
 
 ## Smaller things
 
