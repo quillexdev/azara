@@ -6,30 +6,31 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 
 ## Now
 
-- **Active steps:** S8, the pages of the web app, and S11, the second round of the review. S0 to S7
-  have passed their gates. S3 passed again on 2026-12-23, because the contracts changed after a
-  review (D-91 to D-93)
+- **Active steps:** S8, the pages of the web app, and S11, the review. S0 to S7 have passed their
+  gates. S3 passed again on 2026-12-23, because the contracts changed after a review (D-91 to D-93)
 - **Rehearsal:** made anew at `909ee72` with the changed contracts. A complete `acceptance all` passed
   there on 2026-12-23 in 48 minutes, for practice: every suite, F1 to F10, LARGE, W1 to W18 and the
   canary. The three that count for S9 are played on the release commit
-- **Next action:** take over the results of the two workflows below, repair what they confirm, and
-  review again until a round finds nothing new. Then check everything at the newest commit, write
-  `S8.md`, tag a release candidate and play S9 on it
-- **In parallel**, both only read and report:
-  1. Workflow `wf_999a6063-4f2`: every page in four widths and both themes, compared with docs 01, 08
-     and 09, and used for the first time by an issuer, a recipient and a checker
-  2. Workflow `wf_fe75fccf-f92`: docs 12, 13 and 14 compared with what is built, and the code of all
-     packages and services
-- **First round of S11 has ended**: 964 statements of docs 02 to 07 and 10 to 14 compared with the
-  code, the contracts attacked, everything found checked by two others. The repairs are D-78 to D-102
-- **Second round of S11:** its matrices lie in `.run/trace2/` and become `reports/run-1/TRACE.md`. Docs
-  02 to 07, 10 and 11 are compared, and what was wrong there is repaired up to `165660a` (D-103 to
-  D-108). Reviews are written as a comparison and a check, because the safety filter of the model
-  stops a reviewer whose task is to attack
-- **Everything about pages that was open is finished**: the file of rules can be handed in on
-  `/manage`, and the pages say what a minimum payout means and what a liquidity pool as a holder does
-- **No secret was found** in 20.6 MB of git objects, the working folder, the logs of all services
-  and the records of this run (`.run/secret-scan.mjs`, not in the repository)
+- **First round of S11 has ended.** The repairs are D-78 to D-102
+- **Second round of S11 has ended for everything but the pages.** Docs 02 to 07 and 10 to 14 are
+  compared statement by statement in `.run/trace2/`, which becomes `reports/run-1/TRACE.md`. What was
+  wrong in packages, documents and scripts is repaired up to `ed8b9a3` (D-103 to D-114)
+- **The pages** were read in four widths and both themes and compared with docs 01, 08 and 09. Repaired
+  so far, up to `1c3c057`: addresses with their checksum (D-115), notices on open pages (D-116), the
+  weight of `/claim`, and texts
+- **Next action:** take over the results of the three workflows below, each patch read in full before
+  it goes to `main`, then a third and complete round of the review, and more until one finds nothing
+  new. Then check everything at the newest commit, write `S8.md` and `S11.md`, tag a release candidate
+  and play S9 on it
+- **In parallel:**
+  1. `wf_00ebebcb-56f`: 14 findings about the indexer, the publisher, the attester and the autopilot
+     are repaired in working copies of their own, and a second engineer checks each patch. Patches in
+     `.run/repairs/`
+  2. `wf_7f9e3ab5-cf3`: 40 findings about the pages, in the groups payees, funding and claiming. What
+     was decided about them stands in `.run/repairs/decisions-<group>.md`
+  3. `wf_999a6063-4f2`: a second reader tries to refute the findings about the pages
+- **No secret was found** on 2026-12-23 at `1c3c057` in the git objects, the working folder, the logs of
+  all services and the records of this run (`.run/secret-scan.mjs`, not in the repository)
 - **Not allowed without the owner:** the settings of this computer refuse `railway up` and
   `vercel --prod` to an agent that works by itself. Everything before S9 needs neither. S9 on the
   release commit and S12 need both
@@ -49,7 +50,7 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | S8 Web app | in progress | |
 | S9 Full rehearsal | practice runs, see above | |
 | S10 Faults and load | F1 to F10 and LARGE passed in practice, see above | |
-| S11 Full review | first round done and repaired, second one runs | |
+| S11 Full review | first round done and repaired, second one done except for the pages | |
 | S12 Staging and production | not started | |
 | S13 Close | not started | |
 
@@ -76,7 +77,7 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | Vercel project `azara-staging` | `prj_tCMFMZUyMkyRLGRjNhxEARDYXAcB` |
 | Vercel project `azara-rehearsal` | `prj_uHv9HqkQP1DcJHT9Cyu0MTpyoTkF` |
 
-Running cloud jobs: those of the two workflows on both workbenches. Stop both workbenches when they
+Running cloud jobs: those of the three workflows on both workbenches. Stop both workbenches when they
 are idle for more than an hour.
 
 ## Facts a new session needs
