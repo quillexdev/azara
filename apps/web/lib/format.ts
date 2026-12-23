@@ -168,9 +168,9 @@ export function agoText(at: number, now: number): string {
   return `${countOf(Math.floor(passed / length.seconds), length.name)} ago`;
 }
 
-// ---------------------------------------------------- addresses, hashes
+// --------------------------------------------------------------- hashes
 
-/** The first four and the last four digits: `0x52fa…91c4`. */
+/** The first four and the last four digits: `0x52fa…91c4`. An address needs `shortAddress()` of `address.ts`. */
 export function shortHex(hex: string): string {
   return `${hex.slice(0, 6)}…${hex.slice(-4)}`;
 }

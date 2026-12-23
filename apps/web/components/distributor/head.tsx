@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { ButtonLink } from "@/components/ui/button-link.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
-import { shortHex } from "@/lib/format.ts";
+import { shortAddress } from "@/lib/address.ts";
 import { PAGES } from "@/lib/pages.ts";
 import { CopyFundingAddress } from "./copy-funding-address.tsx";
 
@@ -16,7 +16,7 @@ export function DistributorHead({ distributor: { address, asset, profile } }: { 
     <header className="grid grid-cols-1 items-start gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="grid grid-cols-1 gap-6">
         <div className="grid grid-cols-1 gap-2">
-          <h1 className="text-38 wrap-anywhere">{profile?.name ?? `Distributor ${shortHex(address)}`}</h1>
+          <h1 className="text-38 wrap-anywhere">{profile?.name ?? `Distributor ${shortAddress(address)}`}</h1>
           {profile !== null && <p className="text-15 text-muted">Name set by the issuer</p>}
         </div>
         {profile !== null && profile.description !== "" && (

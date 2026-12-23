@@ -1,7 +1,8 @@
 import type { EpochResponse } from "@azara/protocol/api";
 import Link from "next/link";
 import { Amount } from "@/components/ui/amount.tsx";
-import { countText, periodText, shortHex } from "@/lib/format.ts";
+import { shortAddress } from "@/lib/address.ts";
+import { countText, periodText } from "@/lib/format.ts";
 import { epochPage } from "@/lib/pages.ts";
 import type { Branch } from "./branch.ts";
 import { BranchView } from "./branch-view.tsx";
@@ -19,7 +20,7 @@ export function EpochPlate({ epoch, branch }: { epoch: EpochResponse; branch: Br
         <>
           <Link className="text-link font-medium wrap-anywhere" href={epochPage(distributor, id)}>
             {`Epoch ${id} of ${distributorName ?? "distributor"} `}
-            <span className="font-mono text-15 font-normal whitespace-nowrap">{shortHex(distributor)}</span>
+            <span className="font-mono text-15 font-normal whitespace-nowrap">{shortAddress(distributor)}</span>
           </Link>
           <dl className="mt-2 flex flex-wrap gap-x-8 gap-y-2 text-15 [&_dt]:text-muted">
             <div>

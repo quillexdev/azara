@@ -214,7 +214,7 @@ async function showReview(web: Web, { address, publisher, attester }: Examples["
     await expect(page.getByText("Uses a custom publisher", { exact: true })).toBeVisible();
     const control = sectionOf(page, "Who controls this");
     await expect(control.getByText(/Not run by Azara\.$/)).toHaveCount(2);
-    for (const { address: operator } of [publisher, attester]) await expect(control.locator(`[title="${operator}"]`)).toBeVisible();
+    for (const { address: operator } of [publisher, attester]) await expect(control.locator(`[title="${getAddress(operator)}"]`)).toBeVisible();
     await expect(sentence(page, /^Every .+, 2 addresses split the pool by fixed shares\.$/)).toBeVisible();
     await mustShowEpoch(page, { id: 1, look: "review", claimed: "Not open yet" });
   });

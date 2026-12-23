@@ -1,4 +1,5 @@
 import { ExternalLink } from "@/components/ui/external-link.tsx";
+import { withChecksums } from "@/lib/address.ts";
 import { settings } from "@/lib/config.ts";
 import { piecesOf } from "./pieces.ts";
 
@@ -6,7 +7,7 @@ import { piecesOf } from "./pieces.ts";
 export function LinkedText({ text }: { text: string }) {
   return piecesOf(text, settings.repoUrl).map(({ text: piece, href }, index) =>
     href === null ? (
-      piece
+      withChecksums(piece)
     ) : (
       <ExternalLink href={href} key={`${index} ${href}`}>
         {piece}

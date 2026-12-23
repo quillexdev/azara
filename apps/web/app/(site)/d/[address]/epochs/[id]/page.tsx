@@ -19,11 +19,11 @@ import { Field, Input } from "@/components/ui/field.tsx";
 import { Pager } from "@/components/ui/pager.tsx";
 import { SearchForm } from "@/components/ui/search-form.tsx";
 import { Timeline } from "@/components/ui/timeline.tsx";
-import { readAddress } from "@/lib/address.ts";
+import { readAddress, shortAddress } from "@/lib/address.ts";
 import { api } from "@/lib/api.ts";
 import { chainTime } from "@/lib/chain-time.ts";
 import { ApiError } from "@/lib/errors.ts";
-import { amountText, countOf, periodText, shortHex } from "@/lib/format.ts";
+import { amountText, countOf, periodText } from "@/lib/format.ts";
 import { firstOf, loadFrom, loadPart } from "@/lib/page-data.ts";
 import type { SearchParams } from "@/lib/page-data.ts";
 import { epochPage, to } from "@/lib/pages.ts";
@@ -59,7 +59,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { distributor, id } = readParams(await params);
   const { data } = await load(distributor, id);
   return {
-    title: `Epoch ${id} of ${data?.distributorName ?? "distributor"} ${shortHex(distributor)}`,
+    title: `Epoch ${id} of ${data?.distributorName ?? "distributor"} ${shortAddress(distributor)}`,
     description: data === null ? "One payout round of a distributor on Azara, with every payout and a way to recompute it." : describe(data),
     alternates: { canonical: epochPage(distributor, id) },
   };

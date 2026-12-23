@@ -21,12 +21,11 @@ import { ChainClock } from "@/components/ui/chain-clock.tsx";
 import { EmptyState } from "@/components/ui/empty-state.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { Pager } from "@/components/ui/pager.tsx";
-import { readAddress } from "@/lib/address.ts";
+import { readAddress, shortAddress } from "@/lib/address.ts";
 import { api } from "@/lib/api.ts";
 import { chainTime } from "@/lib/chain-time.ts";
 import { ApiError } from "@/lib/errors.ts";
 import type { Explanation } from "@/lib/errors.ts";
-import { shortHex } from "@/lib/format.ts";
 import { firstOf, loadFrom, loadPart } from "@/lib/page-data.ts";
 import type { SearchParams } from "@/lib/page-data.ts";
 import { distributorPage, to } from "@/lib/pages.ts";
@@ -58,7 +57,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const [address, { data }] = [addressOf(text), await load(text)];
   const name = data?.profile?.name ?? "Distributor";
   return {
-    title: `${name} ${shortHex(address)}`,
+    title: `${name} ${shortAddress(address)}`,
     description: data === null ? "A distributor on Azara, with its rules, its epochs and its funds." : describe(data),
     alternates: { canonical: distributorPage(address) },
   };
@@ -84,7 +83,7 @@ export default async function DistributorPage({ params, searchParams }: Props) {
   if (distributor === null) {
     return (
       <div className="page-width grid grid-cols-1 gap-8 pt-12 pb-18">
-        <h1 className="text-38">Distributor {shortHex(address)}</h1>
+        <h1 className="text-38">Distributor {shortAddress(address)}</h1>
         <ErrorState explanation={explanation} />
       </div>
     );

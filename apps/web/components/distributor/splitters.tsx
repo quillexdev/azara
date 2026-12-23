@@ -9,7 +9,8 @@ import { Amount } from "@/components/ui/amount.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import type { Column } from "@/components/ui/data-table.tsx";
-import { bpsText, shortHex } from "@/lib/format.ts";
+import { shortAddress } from "@/lib/address.ts";
+import { bpsText } from "@/lib/format.ts";
 import { useSite } from "@/lib/use-site.ts";
 import { useTransaction } from "@/lib/use-transaction.ts";
 import { openWalletDialog, useWallet } from "@/lib/wallet.ts";
@@ -53,7 +54,7 @@ export function Splitters({ caption, distributor, asset, splitters }: Props) {
     cell: (splitter) => (
       <Button isLoading={isBusy && released === splitter.address} onClick={() => void release(splitter)} variant="secondary">
         Release
-        <span className="sr-only"> the funds of splitter {shortHex(splitter.address)}</span>
+        <span className="sr-only"> the funds of splitter {shortAddress(splitter.address)}</span>
       </Button>
     ),
   };

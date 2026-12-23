@@ -8,10 +8,11 @@ import { TransactionLink, TransactionStatus } from "@/components/domain/transact
 import { Amount } from "@/components/ui/amount.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
+import { shortAddress, withChecksum } from "@/lib/address.ts";
 import { byExpiry, CLAIMS_PER_TRANSACTION, countDistributors, payoutKey, totalsOf } from "@/lib/claims/payouts.ts";
 import type { Payout } from "@/lib/claims/payouts.ts";
 import { explainError } from "@/lib/errors.ts";
-import { amountText, countOf, countText, dateText, shortHex } from "@/lib/format.ts";
+import { amountText, countOf, countText, dateText } from "@/lib/format.ts";
 import { useKeptFocus } from "@/lib/use-kept-focus.ts";
 import { useSite } from "@/lib/use-site.ts";
 import { useWallet } from "@/lib/wallet.ts";
@@ -78,7 +79,7 @@ export function ClaimPanel({ account, asOf, payouts, claimed, opensNext, onClaim
               <Fact label="Payouts">{countText(ready.length)} from {countOf(countDistributors(ready), "distributor")}</Fact>
               <Fact label="Recipient">
                 {wallet === account ? "Your wallet" : (
-                  <>You pay the gas. The funds go to <span className="inline-block font-mono text-15 break-all">{account}.</span></>
+                  <>You pay the gas. The funds go to <span className="inline-block font-mono text-15 break-all">{withChecksum(account)}.</span></>
                 )}
               </Fact>
               {transactionsOff === null && checkError === null && (
@@ -111,9 +112,9 @@ export function ClaimPanel({ account, asOf, payouts, claimed, opensNext, onClaim
               <ul className="grid gap-1">
                 {missed.map(({ payout, explanation }) => (
                   <li className="wrap-anywhere" key={payoutKey(payout)}>
-                    {payout.distributorName ?? shortHex(payout.distributor)}, epoch {payout.epochId}: {explanation.text}{" "}
+                    {payout.distributorName ?? shortAddress(payout.distributor)}, epoch {payout.epochId}: {explanation.text}{" "}
                     <TransactionLink hash={paidBy.get(payoutKey(payout)) ?? null} />
-                    {payout.distributorName !== null && <span className="block font-mono text-13 text-muted">{shortHex(payout.distributor)}</span>}
+                    {payout.distributorName !== null && <span className="block font-mono text-13 text-muted">{shortAddress(payout.distributor)}</span>}
                   </li>
                 ))}
               </ul>

@@ -13,7 +13,7 @@ import { must, mustEqual } from "../check.ts";
 import { createDistributor, fixedRules, gained, HOUR, mintAbi, publishRules, startPaying, untilProposed } from "../distributors.ts";
 import type { Notes } from "../runner.ts";
 import { readNow, Wallet } from "../wallets.ts";
-import { chooseFile, connect, ETH, exactText, expect, mustExplain, readRows, rowsOf, sectionOf, sendBy, shortHex, untilShown } from "./pages.ts";
+import { chooseFile, connect, ETH, exactText, expect, mustExplain, readRows, rowsOf, sectionOf, sendBy, shortAddress, untilShown } from "./pages.ts";
 import { labOf, newAddress, walletOf } from "./shared.ts";
 import type { Lab, Web } from "./shared.ts";
 import type { BrowserWallet } from "./wallet.ts";
@@ -114,8 +114,8 @@ async function changeEverything(web: Web, lab: Lab, policy: FixedPolicy, { trans
   await web.visit("W13", "/manage", async (page) => {
     await expect(page.getByText("Connect a wallet to see its distributors.")).toBeVisible();
     await connect(page);
-    await rowsOf(page, "Your distributors").getByRole("link", { name: shortHex(address) }).click();
-    await expect(page.getByRole("heading", { level: 1, name: `Manage ${shortHex(address)}` })).toBeVisible();
+    await rowsOf(page, "Your distributors").getByRole("link", { name: shortAddress(address) }).click();
+    await expect(page.getByRole("heading", { level: 1, name: `Manage ${shortAddress(address)}` })).toBeVisible();
     await changeRules(page, place, policy);
     await changeProfile(page, place);
     await returnTokens(page, place);
@@ -265,7 +265,7 @@ async function changeOperators(page: Page, { wallet, transaction, mustHave }: Pl
 async function offerOwnership(page: Page, { wallet, transaction }: Place, heir: Address): Promise<void> {
   const section = sectionOf(page, "Ownership");
   const [field, offer] = [section.getByLabel("New owner"), section.getByRole("button", { name: "Transfer ownership" })];
-  const words = `Ownership offered to ${shortHex(heir)}`;
+  const words = `Ownership offered to ${shortAddress(heir)}`;
   await field.fill(getAddress(wallet.address));
   await offer.click();
   await mustExplain(page, field, "This address already owns the distributor.");

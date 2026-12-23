@@ -1,11 +1,12 @@
 // W3: the directory of all distributors, searched as people do who know a name, a token or an address.
 import type { Page } from "@playwright/test";
 import { parseAmount } from "@azara/protocol";
+import type { Address } from "@azara/protocol";
 import { distributorsResponse } from "@azara/protocol/api";
 import type { DistributorSummary } from "@azara/protocol/api";
 import { must, mustEqual, present } from "../check.ts";
 import type { Notes } from "../runner.ts";
-import { expect, readAmounts, readRows, rowsOf, shortHex, untilShown } from "./pages.ts";
+import { expect, readAmounts, readRows, rowsOf, shortAddress, untilShown } from "./pages.ts";
 import type { Web } from "./shared.ts";
 
 const TABLE = "Distributors";
@@ -51,7 +52,7 @@ async function meetEmpty(page: Page): Promise<void> {
 
 /** Works with whatever is listed. */
 async function findKnown(page: Page, { address, name, asset }: DistributorSummary): Promise<void> {
-  const shown = name === null ? shortHex(address) : `${name} ${shortHex(address)}`;
+  const shown = name === null ? shortAddress(address) : `${name} ${shortAddress(address)}`;
   await search(page, { q: address.slice(0, 12).toUpperCase().replace("X", "x"), asset: asset.symbol });
   await untilShown(page, "what the start of an address finds", () => namesOf(page), [shown]);
   await expect(rowsOf(page, TABLE).getByRole("link").first()).toHaveAttribute("href", `/d/${address}`);
@@ -72,7 +73,7 @@ async function findOwn(web: Web): Promise<void> {
   const { lab } = web;
   const { payday, holding, dollar } = present(lab, "nothing was created");
   const [{ ether, dollars }, { address: held, name: heldName, symbol }] = await Promise.all([payday(), holding()]);
-  const nameOf = (name: string, address: string) => `${name} ${shortHex(address)}`;
+  const nameOf = (name: string, address: Address) => `${name} ${shortAddress(address)}`;
   await web.visit("W3", "/explore", async (page) => {
     // The newest comes first, but nobody knows which of the two that is.
     const both = [nameOf(ether.name, ether.address), nameOf(dollars.name, dollars.address)].sort();

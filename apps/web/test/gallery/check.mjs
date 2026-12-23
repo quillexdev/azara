@@ -2,6 +2,7 @@
 // wallet, with the keyboard and in both themes. Run it with `pnpm --filter @azara/web run check:browser`.
 import { readFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
+import { getAddress } from "viem";
 
 const { SITE_URL, SCENARIO, WALLET_SCRIPT } = process.env;
 const ACCOUNT = "0x52fa8a7bd1c4e0f1a2b3c4d5e6f708192a3b91c4";
@@ -64,11 +65,11 @@ const live = {
   async "connects, remembers the wallet, and forgets it"() {
     const page = await open();
     await connect(page);
-    const button = page.getByRole("banner").getByRole("button", { name: /0x52fa…91c4/ });
+    const button = page.getByRole("banner").getByRole("button", { name: /0x52Fa…91C4/ });
     await expect(button).toBeVisible();
     await page.reload();
     await button.click();
-    await says(page.getByRole("dialog", { name: "Your wallet" }), ACCOUNT);
+    await says(page.getByRole("dialog", { name: "Your wallet" }), getAddress(ACCOUNT));
     await page.getByRole("button", { name: "Disconnect" }).last().click();
     await expect(page.getByRole("button", { name: "Connect wallet" })).toBeVisible();
     await page.reload();
@@ -104,7 +105,7 @@ const live = {
     await claim(page).click();
     await expect(page.getByText("Switch to Robinhood Chain to continue.")).toHaveCount(2);
     await page.getByRole("button", { name: "Switch network" }).last().click();
-    await expect(page.getByRole("banner").getByRole("button", { name: /0x52fa…91c4/ })).toBeVisible();
+    await expect(page.getByRole("banner").getByRole("button", { name: /0x52Fa…91C4/ })).toBeVisible();
     await claim(page).click();
     await expect(toasts(page)).toContainText("Claimed 1 payout");
     return page;

@@ -9,9 +9,9 @@ import { OperatorsDiff } from "@/components/domain/operators-diff.tsx";
 import { SendButton } from "@/components/domain/send-button.tsx";
 import { Disclosure } from "@/components/ui/disclosure.tsx";
 import { Field, focusFirstError, Input } from "@/components/ui/field.tsx";
-import { readRecipient } from "@/lib/address.ts";
-import { REVERT_TEXT } from "@/lib/errors.ts";
-import { dateText, shortHex } from "@/lib/format.ts";
+import { readRecipient, shortAddress } from "@/lib/address.ts";
+import { dateText } from "@/lib/format.ts";
+import { REVERT_TEXT } from "@/lib/revert-text.ts";
 import { useNow } from "@/lib/use-now.ts";
 import { useTransaction } from "@/lib/use-transaction.ts";
 import { Action, loadCalls } from "./action.tsx";
@@ -144,7 +144,7 @@ function OperatorsForm({ address, onChain, roleDelay, onChanged }: Props) {
   return (
     <form className="grid w-full max-w-reading grid-cols-1 gap-6" noValidate onSubmit={(event) => void schedule(event)}>
       {(["publisher", "attester"] as const).map((role) => (
-        <Field error={isChecked ? problems[role] : null} help={`Now ${shortHex(onChain[role])}`} key={role} label={`New ${role}`}>
+        <Field error={isChecked ? problems[role] : null} help={`Now ${shortAddress(onChain[role])}`} key={role} label={`New ${role}`}>
           {(control) => (
             <Input
               {...control}

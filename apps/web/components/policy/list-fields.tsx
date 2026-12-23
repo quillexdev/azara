@@ -5,6 +5,7 @@ import type { ChangeEvent } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import { Field, Textarea } from "@/components/ui/field.tsx";
+import { withChecksum } from "@/lib/address.ts";
 import { amountText, countOf, countText, partText } from "@/lib/format.ts";
 import { readRecipients } from "@/lib/policy-form/policy.ts";
 import { LineProblems } from "./line-problems.tsx";
@@ -75,7 +76,7 @@ function SharesTable({ shares, sum }: Pick<ReturnType<typeof readRecipients>, "s
       <DataTable
         caption="Recipients and their parts"
         columns={[
-          { header: "Recipient", isTitle: true, cell: ({ account }) => <span className="font-mono break-all">{account}</span> },
+          { header: "Recipient", isTitle: true, cell: ({ account }) => <span className="font-mono break-all">{withChecksum(account)}</span> },
           { header: "Share", isNumber: true, cell: ({ share }) => amountText(share, 0).short },
           { header: "Part of the pool", isNumber: true, cell: ({ share }) => partText(BigInt(share), sum) },
         ]}

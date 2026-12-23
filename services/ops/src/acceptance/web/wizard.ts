@@ -106,7 +106,7 @@ export function readTerms({ client, link }: Lab, address: Address) {
 
 /** The field for funds stands on the page right after the creation. */
 async function sendFirstFunds(page: Page, lab: Lab, wallet: BrowserWallet, target: Address, amount: bigint, asset: Unit & { address?: Address }): Promise<void> {
-  await expect(page.getByRole("button", { name: `Copy funding address ${target}` })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Copy funding address ${getAddress(target)}`, exact: true })).toBeVisible();
   await expect(page.getByRole("img", { name: "Funding address as a QR code" })).toBeVisible();
   await fieldOf(page, "Amount").fill(formatAmount(amount, asset.decimals));
   const receipt = await sendBy(page, page.getByRole("button", { name: "Send first funds" }), wallet, new RegExp(`^Sent [\\d.,]+ ${asset.symbol}`));
@@ -141,7 +141,7 @@ export async function createWithList(web: Web, notes: Notes): Promise<void> {
     await goOn(page, 4);
     await expect(sentence(page, /^Every .+, 3 addresses split the pool by fixed shares\.$/)).toBeVisible();
     await connect(page);
-    await expect(fieldOf(page, "Owner")).toHaveValue(wallet.address);
+    await expect(fieldOf(page, "Owner")).toHaveValue(getAddress(wallet.address));
     await expect(page.getByText(MULTISIG)).toBeVisible();
     for (const promise of PROMISES) await page.getByRole("checkbox", { name: promise }).check();
     const { address: made, splitter } = await create(page, lab, wallet, notes);
@@ -195,7 +195,7 @@ export async function createForHolders(web: Web, notes: Notes): Promise<void> {
     await fieldOf(page, "Token address").fill(getAddress(token));
     await expect(sentence(page, /^Staging Token \(StagingToken\), \d+ transfers in the last 24 hours$/)).toBeVisible({ timeout: CHECKED_WITHIN_MS });
     const contracts = page.getByRole("group", { name: `These contracts hold ${symbol}. Exclude the ones that shouldn't get paid, such as liquidity pools.` });
-    const boxOf = (account: Address) => contracts.getByRole("listitem").filter({ has: page.locator(`[title="${account}"]`) }).getByRole("checkbox");
+    const boxOf = (account: Address) => contracts.getByRole("listitem").filter({ has: page.locator(`[title="${getAddress(account)}"]`) }).getByRole("checkbox");
     await expect(boxOf(NOBODY)).toBeChecked();
     // Azara can't know what a contract is for, so it leaves the choice to the issuer.
     await expect(boxOf(excluded)).not.toBeChecked();

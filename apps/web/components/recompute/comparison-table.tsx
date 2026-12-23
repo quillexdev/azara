@@ -5,6 +5,7 @@ import { Amount } from "@/components/ui/amount.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import { CheckIcon, CrossIcon } from "@/components/ui/icons.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
+import { withChecksums } from "@/lib/address.ts";
 import { amountText, countText, shortHex } from "@/lib/format.ts";
 import type { Comparison } from "@/lib/recompute/compare.ts";
 import { VALUE_NAMES } from "@/lib/recompute/words.ts";
@@ -58,8 +59,8 @@ function Shown({ row, text, asset }: { row: Comparison; text: string; asset: Ass
     case "policy":
     case "distributor":
       return (
-        <span className="font-mono whitespace-nowrap" title={text}>
-          {shortHex(text)}
+        <span className="font-mono whitespace-nowrap" title={withChecksums(text)}>
+          {shortHex(withChecksums(text))}
         </span>
       );
     case "total":

@@ -10,9 +10,10 @@ import { ButtonLink } from "@/components/ui/button-link.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { QrCode } from "@/components/ui/qr-code.tsx";
 import { Skeleton, SkeletonLines } from "@/components/ui/skeleton.tsx";
+import { shortAddress, withChecksum } from "@/lib/address.ts";
 import { api } from "@/lib/api.ts";
 import { settings } from "@/lib/config.ts";
-import { bpsText, shortHex } from "@/lib/format.ts";
+import { bpsText } from "@/lib/format.ts";
 import { distributorPage, managePage } from "@/lib/pages.ts";
 import { changeDraft, NO_DRAFT } from "@/lib/policy-form/draft.ts";
 import type { Sent } from "@/lib/policy-form/draft.ts";
@@ -42,13 +43,13 @@ export function Created({ config, sent, heading }: Props) {
     <>
       <div className="grid gap-3">
         <h1 className="text-38 focus-visible:outline-none" ref={heading} tabIndex={-1}>Your distributor is ready</h1>
-        <p className="max-w-measure text-muted">It belongs to {owner === wallet ? "your wallet" : shortHex(owner)}. The rules you chose are public.</p>
+        <p className="max-w-measure text-muted">It belongs to {owner === wallet ? "your wallet" : shortAddress(owner)}. The rules you chose are public.</p>
       </div>
       <Section title={sent.splitter === null ? "Send funds to this address" : "Send revenue to the splitter"}>
         {sent.splitter !== null && (
           <p className="max-w-measure">
             The splitter passes {bpsText(sent.splitter.shareBps)} of everything it receives on to the distributor. The rest
-            belongs to {shortHex(sent.splitter.beneficiary)}.
+            belongs to {shortAddress(sent.splitter.beneficiary)}.
           </p>
         )}
         {asset === undefined ? <SkeletonLines count={5} /> : <Funding asset={asset} isShared={sent.splitter !== null} target={target} />}
@@ -62,7 +63,7 @@ export function Created({ config, sent, heading }: Props) {
         ) : owner === wallet ? (
           <ProfileForm distributor={distributor} onSettled={() => void refetch()} />
         ) : (
-          <p className="max-w-measure">Only its issuer can do that. Connect {shortHex(owner)} and open Manage.</p>
+          <p className="max-w-measure">Only its issuer can do that. Connect {shortAddress(owner)} and open Manage.</p>
         )}
       </Section>
       <Section title="What comes next">
@@ -118,7 +119,7 @@ function Funding({ asset, target, isShared }: { asset: Asset; target: Address | 
         <Skeleton className="size-48" />
       ) : (
         // With the network in it, a wallet can't send to the same address on another chain.
-        <QrCode className="size-48" label="Funding address as a QR code" text={`ethereum:${target}@${settings.chainId}`} />
+        <QrCode className="size-48" label="Funding address as a QR code" text={`ethereum:${withChecksum(target)}@${settings.chainId}`} />
       )}
       <div className="grid gap-6">
         <div className="grid gap-2">

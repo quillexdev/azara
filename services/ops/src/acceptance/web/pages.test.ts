@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { dateText, ETH, exactText, inUnits, lengthText, shortHex } from "./pages.ts";
+import { dateText, ETH, exactText, inUnits, lengthText, shortAddress } from "./pages.ts";
 
 it("writes an amount with all of its digits, as the site does", () => {
   const dollars = { symbol: "StagingUSD", decimals: 6 };
@@ -19,6 +19,6 @@ it("writes a time in UTC, whatever the clock of this machine says", () => {
   expect(dateText(1_798_070_459n)).toBe("24 Dec 2026, 00:00 UTC");
 });
 
-it("shortens an address", () => {
-  expect(shortHex("0x52fa1b0000000000000000000000000000009ac4")).toBe("0x52fa…9ac4");
+it("shortens an address, with the capital letters of its checksum", () => {
+  expect(shortAddress("0x52fa1b0000000000000000000000000000009ac4")).toBe("0x52fA…9ac4");
 });

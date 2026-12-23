@@ -4,7 +4,7 @@ import { largestPayout, lowestMinAmount, MAX_EXCLUDED, MAX_SHARES, MAX_UINT256, 
 import type { Address, Policy } from "@azara/protocol";
 import type { Asset, ConfigResponse, PreflightResponse, Recipients } from "@azara/protocol/api";
 import { z } from "zod";
-import { readAddress } from "@/lib/address.ts";
+import { readAddress, withChecksum } from "@/lib/address.ts";
 import { readAmount } from "@/lib/amount.ts";
 import { PREFLIGHT_TEXT } from "@/lib/errors.ts";
 import { amountText, countOf, countText, durationText } from "@/lib/format.ts";
@@ -157,12 +157,12 @@ export function entriesOf(policy: Policy, asset: Asset, check: PreflightResponse
     minPool: plain(BigInt(policy.minPool), asset), minAmount: plain(BigInt(policy.minAmount), asset),
   };
   if (policy.mode === "fixed-split") {
-    return { ...common, mode: policy.mode, shares: policy.shares.map(({ account, share }) => `${account}, ${share}`).join("\n") };
+    return { ...common, mode: policy.mode, shares: policy.shares.map(({ account, share }) => `${withChecksum(account)}, ${share}`).join("\n") };
   }
   const listed = new Set(check?.contracts.map((contract) => contract.address));
   return {
-    ...common, mode: policy.mode, token: policy.token, picked: policy.exclude.filter((account) => listed.has(account)),
-    excluded: policy.exclude.filter((account) => !listed.has(account)).join("\n"),
+    ...common, mode: policy.mode, token: withChecksum(policy.token), picked: policy.exclude.filter((account) => listed.has(account)),
+    excluded: policy.exclude.filter((account) => !listed.has(account)).map(withChecksum).join("\n"),
   };
 }
 

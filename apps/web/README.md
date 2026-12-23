@@ -134,7 +134,7 @@ checks one after the other.
 | Something to press | `Button`, `ButtonLink`, `ExternalLink`. `disabledReason` says below the button why it can't be used |
 | A transaction or a signature | `SendButton` instead of `Button`. It connects the wallet or switches its network first, and says why nothing can be sent |
 | Money | `Amount`, never a bare number. It shortens to six digits and shows all of them on focus |
-| An address | `AddressChip`. `isFull` where the address is the subject of the page |
+| An address | `AddressChip`. `isFull` where the address is the subject of the page. Inside a sentence, `shortAddress()` or `withChecksum()` of `lib/address.ts` |
 | The name of a distributor | `DistributorLink` in tables. Anybody can use any name, so the address always stands next to it |
 | A hash | `HashChip` for a whole one, `HashCompare` for two |
 | Something for the camera of a phone | `QrCode`, dark on light in both themes |
@@ -156,8 +156,9 @@ checks one after the other.
 - Amounts stay `bigint` or the text that the API sends. Only `lib/format.ts` turns them into words, and it never shows
   `0` for a small amount.
 - What somebody types goes through `readAmount()` or `readPayment()` of `lib/amount.ts`, and `readAddress()` or
-  `readRecipient()` of `lib/address.ts`. They return the value, or a sentence for the field. The capital letters of an
-  address give a typo away.
+  `readRecipient()` of `lib/address.ts`. They return the value, or a sentence for the field.
+- **The capital letters of an address give a typo away.** Everything that people read or copy has them. Links, comparisons,
+  and what goes to the API or the chain use small letters, as they come from the API.
 - **Strangers choose names, symbols, websites and the address of the data of their epochs.** A name or a symbol can be a
   single word of 40 letters, so a text that contains one gets `wrap-anywhere`. `ExternalLink` leaves whatever isn't a
   website as plain text.

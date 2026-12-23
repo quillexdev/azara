@@ -6,7 +6,8 @@ import type { SyntheticEvent } from "react";
 import { EpochStatus } from "@/components/domain/statuses.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Field, FileInput, focusFirstError, Input } from "@/components/ui/field.tsx";
-import { bytesText, shortHex } from "@/lib/format.ts";
+import { shortAddress } from "@/lib/address.ts";
+import { bytesText } from "@/lib/format.ts";
 import { epochPage } from "@/lib/pages.ts";
 import type { Job, Outcome } from "@/lib/recompute/run.ts";
 import { readTarget } from "@/lib/recompute/target.ts";
@@ -126,7 +127,7 @@ function Subject({ outcome }: { outcome: Outcome }) {
   const { distributor, id } = outcome.epoch;
   const name = (
     <>
-      Epoch {id} of <span className="font-mono text-15 whitespace-nowrap">{shortHex(distributor)}</span>
+      Epoch {id} of <span className="font-mono text-15 whitespace-nowrap">{shortAddress(distributor)}</span>
     </>
   );
   const status = outcome.kind === "computed" ? outcome.status : null;

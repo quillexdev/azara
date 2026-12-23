@@ -18,8 +18,8 @@ says what Azara doesn't do or could not prove yet.
 
 | Network | Website | Factory |
 |---|---|---|
-| Robinhood Chain (4663) | [azara-psi.vercel.app](https://azara-psi.vercel.app) | `0xb36382fb1f3b671521271666e858f3cbb9747aed` |
-| Robinhood Chain Testnet (46630) | [azara-staging.vercel.app](https://azara-staging.vercel.app) | `0xf5ab45e0d90b0366a60a19a02296e32640736b30` |
+| Robinhood Chain (4663) | [azara-psi.vercel.app](https://azara-psi.vercel.app) | `0xb36382fb1F3b671521271666E858f3cBB9747aED` |
+| Robinhood Chain Testnet (46630) | [azara-staging.vercel.app](https://azara-staging.vercel.app) | `0xf5aB45E0D90b0366A60A19A02296e32640736b30` |
 
 The factory is the first transaction of a new wallet, so its address is known before
 the contract exists. [`deployments/`](deployments) lists every other public address. If a

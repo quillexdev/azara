@@ -3,6 +3,7 @@
 //
 //   pnpm --filter @azara/web run pictures --scenarios live,closed,mismatch --then "node --input-type=module - < ../../apps/web/test/flows/texts-and-reports.mjs"
 import { chromium, expect as base } from "@playwright/test";
+import { getAddress } from "viem";
 import { opensWhileClosed } from "../../apps/web/lib/gate.ts";
 import { lookAround } from "./src/acceptance/web/look.ts";
 import { launchOf } from "../../apps/web/test/fixture-launch.mjs";
@@ -167,11 +168,11 @@ const openFlows = {
   async "tells the owner what to send, and nothing once the API is silent"() {
     const page = await open("/launch", { hasClock: true, permissions: ["clipboard-read", "clipboard-write"] });
     await says(page, "Watching the test network.");
-    const treasury = address("treasury");
+    const treasury = getAddress(address("treasury"));
     let scenario = "waiting";
     await tellLaunch(page, () => scenario);
     await waitUntil(page, "Send 0.05 testnet ETH to deploy the contracts.");
-    await says(page, treasury);
+    await expect(page.getByText(treasury, { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Copy address" }).click();
     await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
     expect(await page.evaluate(() => window.navigator.clipboard.readText())).toBe(treasury);

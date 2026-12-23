@@ -5,8 +5,9 @@ import { DataTable } from "@/components/ui/data-table.tsx";
 import type { Column } from "@/components/ui/data-table.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { LeafGlyph } from "@/components/ui/leaf-glyph.tsx";
+import { shortAddress } from "@/lib/address.ts";
 import { explorer } from "@/lib/config.ts";
-import { amountText, dayText, partText, shortHex } from "@/lib/format.ts";
+import { amountText, dayText, partText } from "@/lib/format.ts";
 import { unopenedText } from "./timeline.ts";
 
 type Item = PayoutsResponse["items"][number];
@@ -77,7 +78,7 @@ function Claim({ payout: { account, claim }, status }: { payout: Item; status: E
           </ExternalLink>
         )}
       </span>
-      {claim.sentTo !== account && <span className="text-13 text-muted">sent to {shortHex(claim.sentTo)}</span>}
+      {claim.sentTo !== account && <span className="text-13 text-muted">sent to {shortAddress(claim.sentTo)}</span>}
     </span>
   );
 }

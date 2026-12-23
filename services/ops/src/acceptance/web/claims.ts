@@ -65,7 +65,7 @@ async function claimForSomebody(world: Web, { evidence, transaction }: Notes): P
     await mustOffer(page, lab, due);
     await sectionOf(page, "Ready to claim").getByRole("button", { name: "Connect wallet" }).click();
     await chooseWallet(page);
-    await expect(page.getByText(`You pay the gas. The funds go to ${address}.`)).toBeVisible();
+    await expect(page.getByText(`You pay the gas. The funds go to ${getAddress(address)}.`, { exact: true })).toBeVisible();
     const receipt = await claimAll(page, payer);
     transaction(receipt.transactionHash);
     await mustPay(lab, address, receipt, due);

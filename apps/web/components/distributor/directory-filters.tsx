@@ -1,7 +1,7 @@
 import type { Asset } from "@azara/protocol/api";
 import { Field, Input, Select } from "@/components/ui/field.tsx";
 import { SearchForm } from "@/components/ui/search-form.tsx";
-import { shortHex } from "@/lib/format.ts";
+import { shortAddress } from "@/lib/address.ts";
 import { PAGES } from "@/lib/pages.ts";
 import { directorySearch, MOST_LETTERS } from "./directory-query.ts";
 import type { DirectoryQuery } from "./directory-query.ts";
@@ -35,7 +35,7 @@ export function DirectoryFilters({ query, assets }: Props) {
                 {symbol}
               </option>
             ))}
-            {isUnknown && <option value={asset}>{shortHex(asset)}</option>}
+            {isUnknown && <option value={asset}>{shortAddress(asset)}</option>}
           </Select>
         )}
       </Field>

@@ -6,6 +6,7 @@ import { Disclosure } from "@/components/ui/disclosure.tsx";
 import { HashChip } from "@/components/ui/hash-chip.tsx";
 import { CheckIcon, CrossIcon } from "@/components/ui/icons.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
+import { withChecksums } from "@/lib/address.ts";
 import { bytesText, countText } from "@/lib/format.ts";
 import { unopenedText, verdictText } from "./timeline.ts";
 
@@ -77,7 +78,7 @@ function Checks({ epoch: { status, review, engines } }: { epoch: EpochResponse }
               {passed ? <CheckIcon className="mt-0.5 size-4 text-leaf" /> : <CrossIcon className="mt-0.5 size-4 text-danger" />}
               <span>
                 <span className="sr-only">{passed ? "Passed: " : "Failed: "}</span>
-                {detail}
+                {withChecksums(detail)}
               </span>
             </li>
           ))}

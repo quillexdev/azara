@@ -5,7 +5,8 @@ import { EpochStatus } from "@/components/domain/statuses.tsx";
 import { Amount } from "@/components/ui/amount.tsx";
 import { Countdown } from "@/components/ui/countdown.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
-import { countOf, countText, durationText, percentText, periodText, shortHex } from "@/lib/format.ts";
+import { shortAddress } from "@/lib/address.ts";
+import { countOf, countText, durationText, percentText, periodText } from "@/lib/format.ts";
 import { distributorPage, PAGES, to } from "@/lib/pages.ts";
 import { unopenedText } from "./timeline.ts";
 import type { Times } from "./timeline.ts";
@@ -25,7 +26,7 @@ export function EpochHead({ epoch, times, isServed }: Props) {
         <p>
           <Link className="text-link inline-flex min-h-11 items-center wrap-anywhere" href={distributorPage(distributor)}>
             <span>
-              {distributorName ?? "Distributor"} <span className="font-mono text-15 whitespace-nowrap">{shortHex(distributor)}</span>
+              {distributorName ?? "Distributor"} <span className="font-mono text-15 whitespace-nowrap">{shortAddress(distributor)}</span>
             </span>
           </Link>
         </p>

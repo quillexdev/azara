@@ -1,6 +1,7 @@
 import { BURN, ETH, POOL, PRODUCTION, ROSE, ROSE_CHECK, USDG } from "@/test/samples.ts";
 import { canonicalizePolicy } from "@azara/protocol";
 import { describe, expect, test } from "vitest";
+import { withChecksum } from "@/lib/address.ts";
 import { PREFLIGHT_TEXT } from "@/lib/errors.ts";
 import { entriesOf, NO_POLICY, readPolicy, readRecipients, recipientsOf, suggestPolicy } from "./policy.ts";
 import type { PolicyContext, PolicyEntries } from "./policy.ts";
@@ -66,7 +67,7 @@ describe("rules that exist", () => {
     if (value === null) throw new Error("these rules are valid");
     expect(entriesOf(value, ETH, ROSE_CHECK)).toMatchObject({ picked: [POOL], excluded: stranger });
     // Without the list of contracts, everything goes to the field that anybody can fill in.
-    expect(entriesOf(value, ETH, null)).toMatchObject({ picked: [], excluded: `${stranger}\n${POOL}` });
+    expect(entriesOf(value, ETH, null)).toMatchObject({ picked: [], excluded: `${stranger}\n${withChecksum(POOL)}` });
   });
 
   test("name the token of the holders once it has been checked", () => {

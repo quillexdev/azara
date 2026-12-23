@@ -1,7 +1,9 @@
 // What the image of a link says about a distributor or an epoch.
+import type { Address } from "@azara/protocol";
 import type { Asset, DistributorResponse, EpochResponse } from "@azara/protocol/api";
 import { recipientsText } from "@/components/domain/policy-text.ts";
-import { amountText, countText, dayText, shortHex } from "@/lib/format.ts";
+import { shortAddress } from "@/lib/address.ts";
+import { amountText, countText, dayText } from "@/lib/format.ts";
 
 export type Card = {
   title: string;
@@ -54,8 +56,8 @@ export function epochCard({ id, distributor, distributorName, asset, pool, recip
 }
 
 /** The address stands in for a name that is missing or that the fonts can't write. */
-function named(name: string | null, address: string): { name: string; note: string | null } {
-  return name !== null && isDrawable(name) ? { name, note: shortHex(address) } : { name: shortHex(address), note: null };
+function named(name: string | null, address: Address): { name: string; note: string | null } {
+  return name !== null && isDrawable(name) ? { name, note: shortAddress(address) } : { name: shortAddress(address), note: null };
 }
 
 function factsOf(facts: Card["facts"]): Card["facts"] {

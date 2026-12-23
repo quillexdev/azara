@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Amount } from "@/components/ui/amount.tsx";
 import { LeafGlyph } from "@/components/ui/leaf-glyph.tsx";
 import type { GlyphKind } from "@/components/ui/leaf-glyph.tsx";
+import { shortAddress } from "@/lib/address.ts";
 import { cx } from "@/lib/classes.ts";
 import { amountText, countOf, countText, shortHex } from "@/lib/format.ts";
 import type { Branch, BranchLeaf, Recompute } from "./branch.ts";
@@ -122,7 +123,7 @@ export function BranchView({ branch, visitor = null, recompute = null }: Props) 
           <Legend looks={new Set(leaves.map(lookOf))} />
         ) : (
           <>
-            <span className="font-mono text-ink">{shortHex(detail.account)}</span>
+            <span className="font-mono text-ink">{shortAddress(detail.account)}</span>
             <Amount asset={asset} className="font-medium text-ink" isCompact value={detail.amount} />
             <span>{statusOf(detail, branch)}</span>
           </>
@@ -260,7 +261,7 @@ function statusOf({ isClaimed }: BranchLeaf, { status }: Branch): string {
 
 function describe(leaf: BranchLeaf, branch: Branch): string {
   const { symbol, decimals } = branch.asset;
-  return `${shortHex(leaf.account)}, ${amountText(leaf.amount, decimals).short} ${symbol}, ${statusOf(leaf, branch).toLowerCase()}`;
+  return `${shortAddress(leaf.account)}, ${amountText(leaf.amount, decimals).short} ${symbol}, ${statusOf(leaf, branch).toLowerCase()}`;
 }
 
 function summaryOf(branch: Branch): string {

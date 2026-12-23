@@ -1,8 +1,8 @@
 import type { Address } from "@azara/protocol";
 import type { Route } from "next";
 import Link from "next/link";
+import { shortAddress } from "@/lib/address.ts";
 import { cx } from "@/lib/classes.ts";
-import { shortHex } from "@/lib/format.ts";
 
 type Props = { address: Address; name: string | null; href: Route };
 
@@ -12,7 +12,7 @@ export function DistributorLink({ address, name, href }: Props) {
     <Link className="group/name flex min-h-11 flex-col justify-center as-list:pb-1" href={href} prefetch={false}>
       {name !== null && <span className="font-medium group-hover/name:text-leaf group-hover/name:underline">{name}</span>}
       <span className={cx("font-mono whitespace-nowrap", name === null ? "group-hover/name:text-leaf group-hover/name:underline" : "text-13 text-muted")}>
-        {shortHex(address)}
+        {shortAddress(address)}
       </span>
     </Link>
   );

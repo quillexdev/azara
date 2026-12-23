@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button.tsx";
 import { AlertIcon } from "@/components/ui/icons.tsx";
-import { shortHex } from "@/lib/format.ts";
+import { shortAddress } from "@/lib/address.ts";
 import { openWalletDialog, useWallet } from "@/lib/wallet.ts";
 
 /** Opens the wallet dialog. Once a wallet is connected it shows its address. */
@@ -26,7 +26,7 @@ export function WalletButton() {
       ) : (
         <span className="font-mono">
           <span className="sr-only">Your wallet </span>
-          {shortHex(address)}
+          {shortAddress(address)}
         </span>
       )}
     </Button>

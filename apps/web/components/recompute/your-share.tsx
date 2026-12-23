@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Field, Input } from "@/components/ui/field.tsx";
-import { readAddress } from "@/lib/address.ts";
+import { readAddress, withChecksum } from "@/lib/address.ts";
 import { amountText } from "@/lib/format.ts";
 import type { Computation } from "@/lib/recompute/run.ts";
 import { shareOf } from "@/lib/recompute/share.ts";
@@ -16,7 +16,7 @@ export function YourShare({ outcome }: { outcome: Computation }) {
   const { address: wallet } = useWallet();
   const [typed, setTyped] = useState<string | null>(null);
   const [isLeft, setIsLeft] = useState(false);
-  const text = typed ?? wallet ?? "";
+  const text = typed ?? (wallet === null ? "" : withChecksum(wallet));
   const { address, problem } = readAddress(text);
   // Nobody wants to hear about a mistake while still typing.
   const error = text.trim() !== "" && (isLeft || text.trim().length >= ADDRESS_LETTERS) ? problem : null;

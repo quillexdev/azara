@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import { expect as impatient } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { formatAmount } from "@azara/protocol";
+import type { Address } from "@azara/protocol";
+import { getAddress } from "viem";
 import type { TransactionReceipt } from "viem";
 import { z } from "zod";
 import { must, mustEqual, present } from "../check.ts";
@@ -66,8 +68,11 @@ export async function readAmounts(place: Locator): Promise<string[]> {
 }
 type Span = { title: string; textContent: string; childElementCount: number; closest: (selector: string) => unknown };
 
-/** The first four and the last four digits, as the site writes an address or a hash in a table. */
-export const shortHex = (hex: string): string => `${hex.slice(0, 6)}…${hex.slice(-4)}`;
+/** The first four and the last four digits, as the site writes an address in a table. */
+export function shortAddress(address: Address): string {
+  const whole = getAddress(address);
+  return `${whole.slice(0, 6)}…${whole.slice(-4)}`;
+}
 
 /** The rows of a table without its head. */
 export const rowsOf = (page: Page, table: string): Locator => page.getByRole("table", { name: table, exact: true }).getByRole("row").filter({ has: page.getByRole("cell") });

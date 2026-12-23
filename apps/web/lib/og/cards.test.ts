@@ -27,22 +27,22 @@ function epoch({ name = "Rose Garden Fees", symbol = "ETH", status = "open" }: P
 }
 
 test("knows which letters the fonts have", () => {
-  for (const text of ["Rose Garden", "Caf\u00e9 \u00d8resund", "\u0141\u00f3d\u017a", "0x52fa\u2026091c", "50% (fees)"]) expect(isDrawable(text)).toBe(true);
+  for (const text of ["Rose Garden", "Caf\u00e9 \u00d8resund", "\u0141\u00f3d\u017a", "0x52FA\u2026091c", "50% (fees)"]) expect(isDrawable(text)).toBe(true);
   // Greek, Chinese, an emoji, a zero-width space, a mark that turns the direction, a soft hyphen, a line break.
   for (const text of ["\u03a9", "\u73ab\u7470", "\u{1f339}", "Ro\u200bse", "\u202eesoR", "Ro\u00adse", "Ro\nse", "", "  "]) expect(isDrawable(text)).toBe(false);
 });
 
 test("shows the name, the money and the recipients of a distributor", () => {
   expect(distributorCard(distributor({}))).toEqual({
-    title: "Rose Garden Fees", note: "0x52fa\u2026091c",
+    title: "Rose Garden Fees", note: "0x52FA\u2026091c",
     facts: [{ label: "Claimed", value: "12.4 ETH" }, { label: "Recipients", value: "Holders of ROSE" }],
   });
 });
 
 test("falls back to the address for a missing name, and for one the fonts can't write", () => {
   for (const name of [null, "\u73ab\u7470", " "]) {
-    expect(distributorCard(distributor({ name }))).toMatchObject({ title: "Distributor 0x52fa\u2026091c", note: null });
-    expect(epochCard(epoch({ name }))).toMatchObject({ title: "Epoch 7 of 0x52fa\u2026091c", note: null });
+    expect(distributorCard(distributor({ name }))).toMatchObject({ title: "Distributor 0x52FA\u2026091c", note: null });
+    expect(epochCard(epoch({ name }))).toMatchObject({ title: "Epoch 7 of 0x52FA\u2026091c", note: null });
   }
 });
 

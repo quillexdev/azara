@@ -6,6 +6,7 @@ import { formatAmount } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { configResponse, distributorsResponse, launchResponse, statusResponse } from "@azara/protocol/api";
 import { pause } from "@azara/shared";
+import { getAddress } from "viem";
 import type { PublicClient } from "viem";
 import type { z } from "zod";
 import { withBrowser } from "../autopilot/browser.ts";
@@ -155,9 +156,9 @@ async function askOwner({ run, api, treasury }: Early, { evidence }: Notes): Pro
     const page = await context.newPage();
     await page.goto("/launch", { timeout: PAGE_WITHIN_MS });
     await page.getByText(`Send ${amount} testnet ETH to deploy the contracts.`).first().waitFor();
-    const text = lowercase(await page.innerText("main"));
-    must(text.includes(treasury), "the page doesn't show the whole address");
-    for (const part of parts) must(text.includes(`${formatAmount(part, 18)} testnet eth`), `the page doesn't say what ${part} wei of the amount are for`);
+    const text = await page.innerText("main");
+    must(text.includes(getAddress(treasury)), "the page doesn't show the whole address with its checksum");
+    for (const part of parts) must(text.includes(`${formatAmount(part, 18)} testnet ETH`), `the page doesn't say what ${part} wei of the amount are for`);
   });
   evidence({ address, amount: `${amount} testnet ETH`, balanceWei });
 }

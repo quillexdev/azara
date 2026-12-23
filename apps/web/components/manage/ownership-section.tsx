@@ -6,8 +6,7 @@ import type { SyntheticEvent } from "react";
 import { SendButton } from "@/components/domain/send-button.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { Field, focusFirstError, Input } from "@/components/ui/field.tsx";
-import { readRecipient } from "@/lib/address.ts";
-import { shortHex } from "@/lib/format.ts";
+import { readRecipient, shortAddress } from "@/lib/address.ts";
 import { useTransaction } from "@/lib/use-transaction.ts";
 import { Action, loadCalls } from "./action.tsx";
 import type { OnChain } from "./on-chain.ts";
@@ -50,7 +49,7 @@ function Offer({ address, owner, hasOffer, onChanged }: { address: Address; owne
       return;
     }
     const { offerOwnership } = await loadCalls();
-    if ((await send(offerOwnership(address, next), { done: `Ownership offered to ${shortHex(next)}` })) === null) return;
+    if ((await send(offerOwnership(address, next), { done: `Ownership offered to ${shortAddress(next)}` })) === null) return;
     setText("");
     setIsChecked(false);
     // The box above says so from now on. Here it would still say "Confirmed" after it was taken back.

@@ -1,6 +1,7 @@
 "use client";
 
 import type { Address } from "@azara/protocol";
+import { withChecksum } from "@/lib/address.ts";
 import { cx } from "@/lib/classes.ts";
 import { explorer } from "@/lib/config.ts";
 import { shortHex } from "@/lib/format.ts";
@@ -21,30 +22,32 @@ type Props = {
  * whoever copies it also sees what was copied.
  */
 export function AddressChip({ address, label = "Address", isFull = false, className }: Props) {
-  const { copied, copy } = useCopy(address);
+  const whole = withChecksum(address);
+  const short = shortHex(whole);
+  const { copied, copy } = useCopy(whole);
   const url = explorer.address(address);
   return (
     <span className={cx("group/address inline-flex max-w-full items-center font-mono text-15", className)}>
       <button
         className="flex min-h-11 min-w-0 items-center gap-1 rounded-control text-left hover:text-leaf"
         onClick={copy}
-        title={address}
+        title={whole}
         type="button"
       >
         <span className="sr-only">{`Copy ${label.toLowerCase()} `}</span>
         {isFull ? (
-          <span className="break-all">{address}</span>
+          <span className="break-all">{whole}</span>
         ) : (
           <>
-            <span className="whitespace-nowrap group-focus-within/address:hidden">{shortHex(address)}</span>
-            <span className="hidden break-all group-focus-within/address:inline">{address}</span>
+            <span className="whitespace-nowrap group-focus-within/address:hidden">{short}</span>
+            <span className="hidden break-all group-focus-within/address:inline">{whole}</span>
           </>
         )}
         {copied ? <CheckIcon className="size-4 text-leaf" /> : <CopyIcon className="size-4 text-muted" />}
       </button>
       {url !== null && (
         <a
-          aria-label={`Open ${label.toLowerCase()} ${shortHex(address)} in the explorer`}
+          aria-label={`Open ${label.toLowerCase()} ${short} in the explorer`}
           className="-ml-1 flex size-11 shrink-0 items-center justify-center rounded-control text-muted hover:text-leaf"
           href={url}
           rel="noopener noreferrer"

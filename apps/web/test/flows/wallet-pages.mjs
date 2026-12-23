@@ -10,7 +10,7 @@ import { readFile } from "node:fs/promises";
 import { canonicalizePolicy, formatAmount } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
 import { chromium, expect as base } from "@playwright/test";
-import { encodeFunctionData } from "viem";
+import { encodeFunctionData, getAddress } from "viem";
 import { address, MULTISIG, PENNILESS, REJECTING, TOKENS, UNUSABLE_TOKENS, VISITOR } from "../../apps/web/test/fixture-world.mjs";
 
 const { SITE_URL, SCENARIO, WALLET_SCRIPT, ONLY, PICTURES } = process.env;
@@ -132,14 +132,14 @@ const claims = {
     await expect(page).toHaveURL(`/claim?address=${account}`);
     await expect(section(page, "Ready to claim").getByRole("button", { name: "Connect wallet" })).toBeVisible();
     await connect(page);
-    await says(page, `You pay the gas. The funds go to ${account}.`);
+    await says(page, `You pay the gas. The funds go to ${getAddress(account)}.`);
     await claimAll(page).click();
     await toast(page, "Claimed 1 payout");
     const [{ claim }] = await payoutsOf(account, "claimed");
     expect(claim.sentTo).toBe(account);
     await button(page, "Show my payouts").click();
     await expect(page).toHaveURL("/claim");
-    await expect(field(page, "Address")).toHaveValue(VISITOR);
+    await expect(field(page, "Address")).toHaveValue(getAddress(VISITOR));
     return page;
   },
   async "takes two transactions for more than 40 claims"() {
@@ -392,7 +392,7 @@ const wizard = {
     const before = await ownedBy(VISITOR);
     await connect(page);
     await toReview(page, { holders: true });
-    await expect(field(page, "Owner")).toHaveValue(VISITOR);
+    await expect(field(page, "Owner")).toHaveValue(getAddress(VISITOR));
     await says(page, "Consider a multisig. Whoever holds this key can stop epochs and schedule changes.");
     await field(page, "Owner").fill(MULTISIG);
     await expect(page.getByText("Consider a multisig.")).toHaveCount(0);
@@ -404,7 +404,7 @@ const wizard = {
     await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
     const [created, ...others] = await newOnes(VISITOR, before);
     expect(others).toEqual([]);
-    await says(page, created);
+    await says(page, getAddress(created));
     await expect(page.getByRole("img", { name: "Funding address as a QR code" })).toBeVisible();
 
     // The contract got the hash of exactly these rules.
@@ -443,10 +443,10 @@ const wizard = {
     const [created] = await newOnes(VISITOR, before);
     const { splitters: [splitter] } = await get(`/distributors/${created}`);
     expect(splitter).toMatchObject({ beneficiary: address("a treasury"), shareBps: 1_250 });
-    await says(page, splitter.address);
-    await expect(page.getByText(created, { exact: true })).toHaveCount(0);
+    await says(page, getAddress(splitter.address));
+    await expect(page.getByText(getAddress(created), { exact: true })).toHaveCount(0);
     await page.reload();
-    await says(page, splitter.address);
+    await says(page, getAddress(splitter.address));
     await button(page, "Create another distributor").click();
     await says(page, "Which asset will recipients get?");
     await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
@@ -611,7 +611,7 @@ const wizard = {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your distributor is ready", { timeout: 10_000 + patience });
     const made = await newOnes(VISITOR, before);
     expect(made).toHaveLength(1);
-    await says(page, made[0]);
+    await says(page, getAddress(made[0]));
     return page;
   },
   async "never makes a second one when the answer of the first got lost"() {
@@ -777,7 +777,7 @@ const managing = {
   async "schedules new rules next to the old ones, and takes them back"() {
     const page = await manage(ROSE_GARDEN);
     await button(page, "Schedule new rules").click();
-    await expect(field(page, "Token address")).toHaveValue(ROSE.address);
+    await expect(field(page, "Token address")).toHaveValue(getAddress(ROSE.address));
     // Nothing has changed yet, so there is nothing to schedule.
     await expect(button(page, "Schedule new rules")).toBeDisabled();
     await says(page, "These rules apply already.");
@@ -942,7 +942,7 @@ const managing = {
     }
     await owner.fill(MULTISIG);
     await button(page, "Transfer ownership").click();
-    await toast(page, "Ownership offered to 0x5afe…beef");
+    await toast(page, "Ownership offered to 0x5Afe…bEeF");
     await says(page, "You offered this distributor to the address below. You stay the issuer until it accepts.");
     await button(page, "Take the offer back").click();
     await toast(page, "Offer taken back");

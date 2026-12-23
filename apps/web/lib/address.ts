@@ -1,7 +1,9 @@
-// Reads an address that somebody typed or pasted. A typo can send money to nobody, and the capital
-// letters of an address are there to give one away (EIP-55).
+// Reads an address that somebody typed or pasted, and writes one for people to read and copy. A typo
+// can send money to nobody, and the capital letters of an address are there to give one away (EIP-55).
+// Everything else uses small letters: links, comparisons, and what goes to the API or the chain.
 import { keccak256Hex, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
+import { shortHex } from "./format.ts";
 
 export type AddressReading = { address: Address; problem: null } | { address: null; problem: string };
 
@@ -12,7 +14,7 @@ export function readAddress(text: string): AddressReading {
   if (typed === "") return refuse("Enter an address.");
   if (!/^0x[0-9a-f]{40}$/i.test(typed)) return refuse("An address is 0x and 40 characters, digits or letters from a to f.");
   const address = typed.toLowerCase() as Address;
-  if (!isChecksumRight(typed.slice(2))) return refuse("This address has a typo. Copy it again.");
+  if (!isChecksumRight(typed.slice(2), address)) return refuse("This address has a typo. Copy it again.");
   return { address, problem: null };
 }
 
@@ -23,9 +25,23 @@ export function readRecipient(text: string): AddressReading {
 }
 
 /** Letters that are all small or all large say nothing about typos. */
-function isChecksumRight(digits: string): boolean {
-  const lower = digits.toLowerCase();
-  if (digits === lower || digits === digits.toUpperCase()) return true;
-  const hash = keccak256Hex(new TextEncoder().encode(lower)).slice(2);
-  return Array.from(lower).every((digit, index) => digits[index] === (Number.parseInt(hash[index] ?? "0", 16) >= 8 ? digit.toUpperCase() : digit));
+function isChecksumRight(digits: string, address: Address): boolean {
+  return digits === digits.toLowerCase() || digits === digits.toUpperCase() || `0x${digits}` === withChecksum(address);
+}
+
+/** The whole address, as people see and copy it. */
+export function withChecksum(address: Address): Address {
+  const digits = address.slice(2).toLowerCase();
+  const hash = keccak256Hex(new TextEncoder().encode(digits)).slice(2);
+  return `0x${Array.from(digits, (digit, index) => (Number.parseInt(hash[index] ?? "0", 16) >= 8 ? digit.toUpperCase() : digit)).join("")}`;
+}
+
+/** The first four and the last four digits: `0x52Fa…91C4`. */
+export function shortAddress(address: Address): string {
+  return shortHex(withChecksum(address));
+}
+
+/** A sentence from one of Azara's services, which write every address in small letters. */
+export function withChecksums(sentence: string): string {
+  return sentence.replace(/\b0x[0-9a-f]{40}\b/g, (address) => withChecksum(address as Address));
 }

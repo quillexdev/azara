@@ -1,12 +1,12 @@
 import { ZERO_ADDRESS } from "@azara/protocol";
 import { describe, expect, test } from "vitest";
-import { readAddress, readRecipient } from "./address.ts";
+import { readAddress, readRecipient, shortAddress, withChecksum, withChecksums } from "./address.ts";
 
 /** From EIP-55. */
 const CHECKSUMMED = [
   "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359",
   "0xdbF03B407c01E7cD3CBea99509d93f8DDDC8C6FB", "0xD1220A0cf47c7B9Be7A2E6BA89F429762e7b9aDb",
-];
+] as const;
 
 describe("an address", () => {
   test.each(CHECKSUMMED)("%s is accepted as it is, in small and in large letters", (address) => {
@@ -30,8 +30,28 @@ describe("an address", () => {
   );
 });
 
+describe("what people see of an address", () => {
+  const small = (address: string) => address.toLowerCase() as `0x${string}`;
+
+  test.each(CHECKSUMMED)("%s has the capital letters of EIP-55", (address) => {
+    expect(withChecksum(small(address))).toBe(address);
+    expect(withChecksum(address)).toBe(address);
+  });
+
+  test("a short one keeps both ends as they are in the whole one", () => {
+    expect(shortAddress("0x52fa8a7bd1c4e0f1a2b3c4d5e6f708192a3b91c4")).toBe("0x52Fa…91C4");
+  });
+
+  test("a sentence gets them too, and its hashes stay as they are", () => {
+    const [first, second] = CHECKSUMMED;
+    const hash = `0x${"ab".repeat(32)}`;
+    const sentence = (one: string, other: string) => `The owner is ${one}, and should be ${other}. See ${hash}.`;
+    expect(withChecksums(sentence(small(first), small(second)))).toBe(sentence(first, second));
+  });
+});
+
 test("nobody can receive anything at the zero address", () => {
   expect(readAddress(ZERO_ADDRESS).address).toBe(ZERO_ADDRESS);
   expect(readRecipient(ZERO_ADDRESS).problem).toMatch(/zero address/);
-  expect(readRecipient(CHECKSUMMED[0] ?? "").problem).toBeNull();
+  expect(readRecipient(CHECKSUMMED[0]).problem).toBeNull();
 });

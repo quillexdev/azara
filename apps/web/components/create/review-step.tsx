@@ -12,7 +12,7 @@ import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Checkbox, Field, Input } from "@/components/ui/field.tsx";
 import { AlertIcon, Spinner } from "@/components/ui/icons.tsx";
-import { readAddress, readRecipient } from "@/lib/address.ts";
+import { readAddress, readRecipient, withChecksum } from "@/lib/address.ts";
 import { CONTRACTS_NOT_LIVE } from "@/lib/errors.ts";
 import { durationText } from "@/lib/format.ts";
 import { STEPS } from "@/lib/policy-form/create.ts";
@@ -41,7 +41,7 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
   const { config, check, wallet } = context;
   const { operators, limits } = config;
   const policy = useMemo(() => readPolicy(entries.policy, { config, asset, check }).value, [entries.policy, config, asset, check]);
-  const typedOwner = entries.owner ?? wallet ?? "";
+  const typedOwner = entries.owner ?? (wallet === null ? "" : withChecksum(wallet));
   const owner = readRecipient(typedOwner).address;
   const { data: isSingleKey } = useQuery({
     queryKey: ["single key", owner],

@@ -1,7 +1,7 @@
 // The entries of the wizard in a few words each, for the summary beside every step and for the
 // table of the last one.
-import { readRecipient } from "@/lib/address.ts";
-import { bpsText, countOf, dateText, durationText, everyText, shortHex } from "@/lib/format.ts";
+import { readRecipient, shortAddress } from "@/lib/address.ts";
+import { bpsText, countOf, dateText, durationText, everyText } from "@/lib/format.ts";
 import { readPercent, readSchedule } from "./create.ts";
 import type { CreateContext, CreateEntries } from "./create.ts";
 import { readRecipients, suggestPolicy } from "./policy.ts";
@@ -55,10 +55,10 @@ function splitterOf({ hasSplitter, sharePercent, beneficiary }: CreateEntries): 
   const share = readPercent(sharePercent);
   if (share === null) return OPEN;
   const { address } = readRecipient(beneficiary);
-  return `${bpsText(share)} for recipients, the rest for ${address === null ? "the beneficiary" : shortHex(address)}`;
+  return `${bpsText(share)} for recipients, the rest for ${address === null ? "the beneficiary" : shortAddress(address)}`;
 }
 
 function ownerOf(text: string): string {
   const { address } = readRecipient(text);
-  return address === null ? OPEN : shortHex(address);
+  return address === null ? OPEN : shortAddress(address);
 }

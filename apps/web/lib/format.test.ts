@@ -176,6 +176,6 @@ describe("times", () => {
   });
 });
 
-test("addresses and hashes keep both ends", () => {
-  expect(shortHex("0x52fa8a7bd1c4e0f1a2b3c4d5e6f708192a3b91c4")).toBe("0x52fa…91c4");
+test("a hash keeps both ends", () => {
+  expect(shortHex(`0x52fa${"0".repeat(56)}91c4`)).toBe("0x52fa…91c4");
 });
