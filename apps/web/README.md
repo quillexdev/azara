@@ -169,8 +169,8 @@ checks one after the other.
 
 ## Wallet and transactions
 
-wagmi and viem load once somebody needs a wallet. Pages use `useWallet()`, `openWalletDialog()` and `signTyped()` of
-`lib/wallet.ts`, and send with a hook:
+wagmi and viem load once somebody needs a wallet, and what stands in the wallet dialog comes after the page. Pages use
+`useWallet()`, `openWalletDialog()` and `signTyped()` of `lib/wallet.ts`, and send with a hook:
 
 ```tsx
 const { state, isBusy, send } = useTransaction();
