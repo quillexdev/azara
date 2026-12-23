@@ -13,16 +13,20 @@ import type { Served } from "./next-epoch.ts";
 type Props = {
   distributor: DistributorResponse;
   served: Served;
+  /** Which of the new operators are Azara's. Null when there are none, and when nobody knows. */
+  servedLater: Served | null;
   /** The time on the chain. A change that is due still waits for the next period, or for somebody to apply it. */
   now: number;
 };
 
 /** What the issuer has scheduled, and what it means for whoever waits for a payout. */
-export function PendingChanges({ distributor, served, now }: Props) {
+export function PendingChanges({ distributor, served, servedLater, now }: Props) {
   const { pendingOperators, pendingPolicy, pendingOwner } = distributor;
   return (
     <>
-      {pendingOperators !== null && <NewOperators change={pendingOperators} current={distributor.operators} now={now} served={served} />}
+      {pendingOperators !== null && (
+        <NewOperators change={pendingOperators} current={distributor.operators} now={now} served={served} servedLater={servedLater} />
+      )}
       {pendingPolicy !== null && <NewRules change={pendingPolicy} distributor={distributor} now={now} />}
       {pendingOwner !== null && (
         <Notice title="Another address can become the issuer.">
@@ -40,12 +44,11 @@ export function PendingChanges({ distributor, served, now }: Props) {
 type OperatorsProps = {
   change: NonNullable<DistributorResponse["pendingOperators"]>;
   current: DistributorResponse["operators"];
-  served: Served;
-  now: number;
-};
+} & Omit<Props, "distributor">;
 
-function NewOperators({ change: { publisher, attester, effectiveAt }, current, served, now }: OperatorsProps) {
+function NewOperators({ change: { publisher, attester, effectiveAt }, current, served, servedLater, now }: OperatorsProps) {
   const isDue = now >= effectiveAt;
+  const isAzaraIn = servedLater !== null && (servedLater.publisher || servedLater.attester);
   return (
     <Notice title={<>New operators {isDue ? "can take effect since" : "take effect"} <When at={effectiveAt} /></>}>
       <p className="max-w-measure">
@@ -54,11 +57,10 @@ function NewOperators({ change: { publisher, attester, effectiveAt }, current, s
       </p>
       <p className="max-w-measure">
         {isDue ? "Anyone can put the change into effect with one transaction." : "Anyone can then put the change into effect with one transaction."}{" "}
-        Until somebody does, the old operators stay.{" "}
-        {(served.publisher || served.attester) && "Azara's services stop serving the distributor after that."}
+        Until somebody does, the old operators stay. {servedLater !== null && laterText(served, servedLater)}
       </p>
       <p className="max-w-measure">
-        An issuer that controls both new operators decides alone who gets the funds that no epoch has reserved yet.{" "}
+        {!isAzaraIn && "An issuer that controls both new operators decides alone who gets the funds that no epoch has reserved yet. "}
         <Link className="text-link" href={to("/docs/roles-and-limits#new-operators")}>
           What new operators mean
         </Link>
@@ -79,6 +81,14 @@ function NewOperators({ change: { publisher, attester, effectiveAt }, current, s
       </Disclosure>
     </Notice>
   );
+}
+
+/** What Azara does for the distributor from then on. */
+function laterText(before: Served, { publisher, attester }: Served): string {
+  if (publisher && attester) return "Azara runs both of the new ones.";
+  if (publisher) return "After that Azara proposes the epochs, but somebody else confirms them.";
+  if (attester) return "After that somebody else computes and proposes the epochs. Azara only confirms them.";
+  return before.publisher || before.attester ? "Azara's services stop serving the distributor after that." : "Azara runs neither of the new ones.";
 }
 
 /** A date in two halves is hard to read. */

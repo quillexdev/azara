@@ -29,7 +29,7 @@ test("the command can be pasted into a terminal", () => {
 test("every result has a title", () => {
   expect(titleOf({ kind: "missing", missing: "no-epoch", epoch: EPOCH }, false)).toBe("Not found");
   expect(titleOf({ kind: "not-a-ledger" }, true)).toBe("This file isn't a ledger.");
-  expect(titleOf({ kind: "too-large", bytes: 61_400_000, epoch: EPOCH }, false)).toBe("This ledger is 61.4 MB. Recompute it on a computer:");
+  expect(titleOf({ kind: "too-large", bytes: 61_400_000, epoch: EPOCH }, false)).toBe("This ledger is 61 MB. Recompute it on a computer:");
 });
 
 test("an epoch without a usable number isn't called epoch 0", () => {

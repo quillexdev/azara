@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { nextPeriod, servedBy } from "./next-epoch.ts";
+import { nextPeriod, runByAzara, servedBy } from "./next-epoch.ts";
 
 const DAY = 86_400;
 const START = 1_800_000_000;
@@ -48,6 +48,13 @@ describe("the operators", () => {
     [{ publisher: AZARA.attester, attester: AZARA.publisher, azara: false, retired: false }, { publisher: false, attester: false }],
   ])("%j are %j", (operators, served) => {
     expect(servedBy({ operators }, { operators: AZARA })).toEqual(served);
+  });
+
+  test("that take over later can be Azara's as well", () => {
+    expect(runByAzara(AZARA, { operators: AZARA })).toEqual({ publisher: true, attester: true });
+    expect(runByAzara({ ...AZARA, attester: OTHER }, { operators: AZARA })).toEqual({ publisher: true, attester: false });
+    expect(runByAzara(AZARA, { operators: null })).toBeNull();
+    expect(runByAzara(AZARA, null)).toBeNull();
   });
 
   test("are strangers as long as nobody knows Azara's own", () => {

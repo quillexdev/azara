@@ -9,7 +9,7 @@ import { Figures } from "@/components/distributor/figures.tsx";
 import { FundingTable } from "@/components/distributor/funding-table.tsx";
 import { DistributorHead } from "@/components/distributor/head.tsx";
 import { NextEpochSection } from "@/components/distributor/next-epoch-section.tsx";
-import { servedBy } from "@/components/distributor/next-epoch.ts";
+import { runByAzara, servedBy } from "@/components/distributor/next-epoch.ts";
 import { PendingChanges } from "@/components/distributor/pending-changes.tsx";
 import { Splitters } from "@/components/distributor/splitters.tsx";
 import { Strangers } from "@/components/distributor/strangers.tsx";
@@ -90,6 +90,7 @@ export default async function DistributorPage({ params, searchParams }: Props) {
   const { config } = await getSite();
   const { asset, policy, recipients, splitters, operators } = distributor;
   const served = servedBy(distributor, config);
+  const servedLater = distributor.pendingOperators === null ? null : runByAzara(distributor.pendingOperators, config);
   const now = chainTime(distributor.asOfTime);
   // Otherwise the section about the next epoch says what stands in the way.
   const isOnItsWay =
@@ -115,8 +116,8 @@ export default async function DistributorPage({ params, searchParams }: Props) {
       <AutoRefresh />
       <div className="grid grid-cols-1 gap-8">
         <DistributorHead distributor={distributor} />
-        <PendingChanges distributor={distributor} now={now} served={served} />
-        <Strangers assets={config?.assets ?? null} distributor={distributor} served={served} />
+        <PendingChanges distributor={distributor} now={now} served={served} servedLater={servedLater} />
+        <Strangers assets={config?.assets ?? null} distributor={distributor} served={served} servedLater={servedLater} />
         <Figures distributor={distributor} />
       </div>
       <NextEpochSection

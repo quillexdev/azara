@@ -1,15 +1,20 @@
 // What a visitor can be told about the epoch that comes next. See docs/08 section 5.
+import type { Address } from "@azara/protocol";
 import type { ConfigResponse, DistributorResponse } from "@azara/protocol/api";
 
 export type Served = { publisher: boolean; attester: boolean };
+type Config = Pick<ConfigResponse, "operators"> | null;
 
-/** Which of the two operators are Azara's. The API only says whether both of them are. */
-export function servedBy({ operators }: Pick<DistributorResponse, "operators">, config: Pick<ConfigResponse, "operators"> | null): Served {
+/** Which of two operators are Azara's. Null while nobody knows Azara's own. */
+export function runByAzara({ publisher, attester }: { publisher: Address; attester: Address }, config: Config): Served | null {
   const own = config?.operators ?? null;
-  return {
-    publisher: operators.azara || own?.publisher === operators.publisher,
-    attester: operators.azara || own?.attester === operators.attester,
-  };
+  return own === null ? null : { publisher: own.publisher === publisher, attester: own.attester === attester };
+}
+
+/** The same for the operators of today. The API only says whether both of them are Azara's. */
+export function servedBy({ operators }: Pick<DistributorResponse, "operators">, config: Config): Served {
+  if (operators.azara) return { publisher: true, attester: true };
+  return runByAzara(operators, config) ?? { publisher: false, attester: false };
 }
 
 type Forecast = NonNullable<DistributorResponse["nextEpoch"]>;

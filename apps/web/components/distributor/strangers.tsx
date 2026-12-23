@@ -9,16 +9,22 @@ import type { Served } from "./next-epoch.ts";
 type Props = {
   distributor: DistributorResponse;
   served: Served;
+  /** Which of the operators that take over later are Azara's. Null when there are none, and when nobody knows. */
+  servedLater: Served | null;
   /** The assets that Azara has checked. Null while the API doesn't say which. */
   assets: readonly Asset[] | null;
 };
 
 /** Says what Azara does not do for this distributor. Nothing appears when it does everything. */
-export function Strangers({ distributor: { address: distributor, asset, operators }, served, assets }: Props) {
+export function Strangers({ distributor: { address: distributor, asset, operators }, served, servedLater, assets }: Props) {
   const isUnchecked = assets !== null && assets.every(({ address }) => address !== asset.address);
   return (
     <>
-      {operators.retired ? <RetiredOperators distributor={distributor} /> : !(served.publisher && served.attester) && <OtherOperators served={served} />}
+      {operators.retired ? (
+        <RetiredOperators distributor={distributor} isSolved={servedLater !== null && servedLater.publisher && servedLater.attester} />
+      ) : (
+        !(served.publisher && served.attester) && <OtherOperators served={served} />
+      )}
       {isUnchecked && (
         <Notice title="Azara hasn't checked the token that this distributor pays out.">
           <p className="max-w-measure wrap-anywhere">
@@ -32,19 +38,21 @@ export function Strangers({ distributor: { address: distributor, asset, operator
   );
 }
 
-/** Azara can't change them itself. Only the issuer can. */
-function RetiredOperators({ distributor }: { distributor: Address }) {
+/** Azara can't change them itself. Only the issuer can, and `isSolved` says that it already has. */
+function RetiredOperators({ distributor, isSolved }: { distributor: Address; isSolved: boolean }) {
   return (
     <Notice title="Azara has replaced its operators">
       <p className="max-w-measure">
-        This distributor still names an old one, so it gets no new epochs. Its issuer can schedule the new operators. Epochs that are
-        already open aren&apos;t affected.
+        This distributor still names an old one, so it gets no new epochs{isSolved ? " until the change takes effect" : ". Its issuer can schedule the new operators"}.
+        Epochs that are already open aren&apos;t affected.
       </p>
-      <p>
-        <Link className="text-link" href={managePage(distributor)}>
-          Change the operators
-        </Link>
-      </p>
+      {!isSolved && (
+        <p>
+          <Link className="text-link" href={managePage(distributor)}>
+            Change the operators
+          </Link>
+        </p>
+      )}
     </Notice>
   );
 }

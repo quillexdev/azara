@@ -343,8 +343,9 @@ export function createWorld(now) {
     if (index === 1) epochs[0].detail.ledgerBytes = 61_400_000;
     // Anybody may finish this change.
     if (index === 3) meadow.pendingOperators = { publisher: address("p3"), attester: address("a3"), effectiveAt: now - HOUR };
-    // Azara had other operators when this one was created.
-    if (index === 4) meadow.operators = { publisher: address("old publisher"), attester: address("old attester"), azara: false, retired: true };
+    // Azara had other operators when these two were created. The issuer of the second one has scheduled the new ones.
+    if (index === 4 || index === 5) meadow.operators = { publisher: address("old publisher"), attester: address("old attester"), azara: false, retired: true };
+    if (index === 5) meadow.pendingOperators = { ...OPERATORS, effectiveAt: now + 2 * DAY };
     add(meadow, epochs);
   }
 
