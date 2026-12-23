@@ -91,7 +91,7 @@ Urutan:
 5. **Policy** dalam kalimat, dibuat dari data: `Every week, holders of {SYMBOL} share the pool in proportion to their average balance. {n} addresses are excluded. Payouts under {minAmount} are skipped.` Dengan `Show excluded addresses` dan `View raw policy`.
 6. **Epochs:** tabel dengan status, periode, pool, penerima, persentase diklaim.
 7. **Funding:** riwayat dana masuk. Dana lewat splitter diberi label `Fixed {x}% share`.
-8. **Splitters:** alamat, persentase, total diterima, total dikirim, tombol `Release` untuk siapa saja.
+8. **Splitters:** alamat, persentase, total diterima, total dikirim, tombol `Release` untuk siapa saja. Splitter yang dibuat bersama distributornya tampil lebih dulu. Yang lain ada di bagian `Created later` dengan peringatan, karena siapa pun bisa membuatnya. API memberi paling banyak 20.
 9. **Who controls this:** issuer, publisher, attester, jeda, masa tinjau, jendela klaim, tautan sumber terverifikasi.
 
 Progres indexing token: `Reading transfer history: {percent}%. The first epoch starts after this finishes.`

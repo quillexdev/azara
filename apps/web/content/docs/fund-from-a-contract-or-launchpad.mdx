@@ -58,6 +58,8 @@ Azara calls `release()` about once an hour, if the distributor's share is worth 
 
 If your own contract creates a splitter, read its address from the event `SplitterCreated`.
 
+Anyone can create a splitter for any distributor, and most of what is sent there may go to somebody else. So check a splitter's address before you use it. The distributor's page keeps the splitter that was created together with it apart from all others.
+
 ## Which epoch gets the funds
 
 Funds belong to the next epoch that Azara prepares. It counts what the distributor has available soon after the period ends, usually within half an hour. What arrives later waits for the epoch after that. If more is available than [one epoch pays out](/docs/roles-and-limits#limits-of-one-epoch), the rest waits too.
