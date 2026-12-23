@@ -17,6 +17,7 @@ import { chooseFile, connect, expect, sectionOf } from "./pages.ts";
 import { recompute, sendLedger } from "./recompute.ts";
 import { newAddress, walletOf } from "./shared.ts";
 import type { Lab, Web } from "./shared.ts";
+import { passOn } from "./visits.ts";
 import type { VisitOptions } from "./visits.ts";
 import { answerTo, create, fieldOf, goOn, NOT_READ_YET, PROMISES, QUESTIONS } from "./wizard.ts";
 
@@ -28,7 +29,7 @@ const THEMES = ["light", "dark"] as const;
 const PAGES_FOLDER = "pages";
 
 /** One page in one state. */
-export type Stop = Pick<VisitOptions, "status" | "wallet" | "prepare" | "expected"> & {
+export type Stop = Pick<VisitOptions, "status" | "wallet" | "intercept" | "expected"> & {
   /** Begins the names of its pictures. */
   name: string;
   path: string;
@@ -129,10 +130,10 @@ export async function planTour(world: Web): Promise<Stop[]> {
 async function planStates(world: Web, lab: Lab): Promise<Stop[]> {
   const [{ wallet: visitor }, { ends, review, missed, busy }, { distributor, id }] = await Promise.all([lab.nextVisitor(), world.examples(), world.sample()]);
   const epoch = `/d/${distributor}/epochs/${id}`;
-  const damage: Stop["prepare"] = (context) => context.route(`${world.api.url}/v1/ledgers/*`, async (route) => {
-    const response = await route.fetch();
+  const damage: Stop["intercept"] = { address: `${world.api.url}/v1/ledgers/*`, answer: async (route) => {
+    const response = await passOn(route);
     await sendLedger(route, changeOneByte(new Uint8Array(await response.body())));
-  });
+  } };
   const recomputeAll = async (page: Page) => {
     await recompute(page);
     await page.getByText("Everything that was compared").click();
@@ -163,7 +164,7 @@ async function planStates(world: Web, lab: Lab): Promise<Stop[]> {
     { name: "epoch-review", path: `/d/${review.address}/epochs/1` },
     ...["closed", "ended", "cancelled"].map((name, index) => ({ name: `epoch-${name}`, path: `/d/${ends.address}/epochs/${index + 1}` })),
     { name: "epoch-match", path: epoch, act: recomputeAll },
-    { name: "epoch-no-match", path: epoch, prepare: damage, act: recomputeAll },
+    { name: "epoch-no-match", path: epoch, intercept: damage, act: recomputeAll },
     { name: "verify-file", path: "/verify", act: async (page) => {
       await chooseFile(page, "Ledger file (optional)", "epoch-1.ledger", ends.ledger);
       await recomputeAll(page);

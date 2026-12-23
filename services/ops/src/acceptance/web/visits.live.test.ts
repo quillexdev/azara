@@ -5,25 +5,26 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { isPreview, PREVIEW_COOKIE } from "../../../../../apps/web/lib/preview.ts";
 import { SECRET } from "../../testing/environment.ts";
-import { startServer } from "../../testing/server.ts";
+import { Gone, startServer } from "../../testing/server.ts";
 import type { Answer, TestServer } from "../../testing/server.ts";
 import { log } from "../../testing/setup.ts";
 import { createApi } from "../api.ts";
 import { Skipped } from "../runner.ts";
-import { shorten, withVisits } from "./visits.ts";
-import type { Visit } from "./visits.ts";
+import { passOn, shorten, withVisits } from "./visits.ts";
+import type { Visit, VisitOptions } from "./visits.ts";
 
 let web: TestServer;
 let api: TestServer;
 let folder: string;
 let cookies: (string | undefined)[];
-let pages: Record<string, Answer>;
+let pages: Record<string, Answer | (() => Promise<Answer>)>;
 
 beforeAll(async () => {
   folder = mkdtempSync(path.join(tmpdir(), "azara-visits-"));
   web = await startServer(({ url = "", headers }) => {
     cookies.push(headers.cookie);
-    return pages[url] ?? { status: 404, body: "<!DOCTYPE html>Nothing here." };
+    const page = pages[url] ?? { status: 404, body: "<!DOCTYPE html>Nothing here." };
+    return typeof page === "function" ? page() : page;
   });
   api = await startServer(() => ({ body: {} }));
 });
@@ -93,6 +94,32 @@ it("waits until the page listens", async () => {
     await page.getByRole("button").click();
     expect(await page.locator("#clicks").textContent()).toBe("1");
   }));
+});
+
+it("changes an answer on its way, and lives on when there is none", async () => {
+  pages["/"] = html(`<script>const ask = () => fetch("/root").then((answer) => answer.text()).catch(() => "nothing");</script>`);
+  const change: VisitOptions = { expected: /^net::ERR_FAILED \/root$/, intercept: { address: "**/root", answer: async (route) => {
+    const response = await passOn(route);
+    await route.fulfill({ response, body: `not ${await response.text()}` });
+  } } };
+  const breaks = () => Promise.reject(new Gone());
+  const asked = Promise.withResolvers<undefined>();
+  await open((visit) => visit("W11", "/", async (page) => {
+    pages["/root"] = () => {
+      pages["/root"] = { body: "right" };
+      return breaks();
+    };
+    expect(await page.evaluate("ask()")).toBe("not right");
+    pages["/root"] = breaks;
+    expect(await page.evaluate("ask()")).toBe("nothing");
+    // The visitor leaves before the next answer is there. Any error that nobody catches fails the run.
+    pages["/root"] = () => {
+      asked.resolve(undefined);
+      return new Promise(() => undefined);
+    };
+    await page.evaluate("void ask()");
+    await asked.promise;
+  }, change));
 });
 
 it("goes on with a new browser when the old one is gone", async () => {

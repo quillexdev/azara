@@ -4,7 +4,7 @@
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { chromium } from "@playwright/test";
-import type { Browser, BrowserContext, BrowserContextOptions, Page } from "@playwright/test";
+import type { APIResponse, Browser, BrowserContext, BrowserContextOptions, Page, Route } from "@playwright/test";
 import { pause } from "@azara/shared";
 import type { Logger } from "@azara/shared";
 import { PREVIEW_COOKIE, signPreview } from "../../../../../apps/web/lib/preview.ts";
@@ -45,8 +45,10 @@ export type VisitOptions = {
   wallet?: BrowserWallet;
   /** The width of the window, the language, and whatever else makes a visitor. */
   visitor?: BrowserContextOptions;
-  /** Changes something before the page opens, for example an answer on its way. */
+  /** Changes something before the page opens. */
   prepare?: (context: BrowserContext) => Promise<unknown>;
+  /** Answers in the place of whoever is at this address. When it fails, the page sees a broken connection. */
+  intercept?: { address: string | ((url: URL) => boolean); answer: (route: Route) => Promise<void> };
   /** What the server answers with, when it is not 200. */
   status?: number;
   /** Errors that belong to what this visit wants to see. */
@@ -144,6 +146,9 @@ export async function withVisits<T>(options: VisitsOptions, use: (visit: Visit) 
   }
 }
 
+/** The real answer to a request that was intercepted. A server can close a connection just when it is used, so this tries again. */
+export const passOn = (route: Route): Promise<APIResponse> => route.fetch({ maxRetries: 3 });
+
 /** Also needed after the visitor has gone to another page, unless the site has loaded that one by itself. */
 export async function untilAlive(page: Page, signal: AbortSignal): Promise<void> {
   const deadline = Date.now() + PATIENCE_MS;
@@ -155,7 +160,7 @@ export async function untilAlive(page: Page, signal: AbortSignal): Promise<void>
 
 /** Returns a list that fills up while the page is open. */
 async function prepare(
-  context: BrowserContext, { url, secret, api }: VisitsOptions, { wallet, prepare: change, expected, status }: VisitOptions,
+  context: BrowserContext, { url, secret, api, log }: VisitsOptions, { wallet, prepare: change, intercept, expected, status }: VisitOptions,
 ): Promise<string[]> {
   const problems: string[] = [];
   const note = (problem: string) => {
@@ -186,6 +191,14 @@ async function prepare(
   });
   await wallet?.install(context);
   await change?.(context);
+  if (intercept !== undefined) {
+    // Playwright doesn't catch what fails in here, so it would end the whole program.
+    await context.route(intercept.address, (route) => intercept.answer(route).catch(async (error: unknown) => {
+      if (context.isClosed()) return;
+      log.warn({ err: error }, "could not answer a request that was intercepted");
+      await route.abort().catch(() => undefined);
+    }));
+  }
   return problems;
 }
 

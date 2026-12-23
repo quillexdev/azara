@@ -29,11 +29,11 @@ const NO_ANSWER = /^(net::ERR_FAILED \/v1\/|console: the recompute failed:)/;
 type Api = { is: "gone" | "silent" | "back" };
 
 /** Stands between one browser and the API. */
-export const between = ({ api: { url } }: Web, api: Api): Pick<VisitOptions, "prepare" | "expected"> => ({
-  prepare: (context) => context.route(`${url}/**`, async (route) => {
+export const between = ({ api: { url } }: Web, api: Api): Pick<VisitOptions, "intercept" | "expected"> => ({
+  intercept: { address: `${url}/**`, answer: async (route) => {
     if (api.is === "gone") await route.abort();
     else if (api.is === "back") await route.continue();
-  }),
+  } },
   expected: NO_ANSWER,
 });
 

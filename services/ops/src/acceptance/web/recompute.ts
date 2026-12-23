@@ -16,6 +16,7 @@ import { changeOneByte } from "../faults/lies.ts";
 import type { Notes } from "../runner.ts";
 import { chooseFile, exactText, expect, readRows } from "./pages.ts";
 import type { Holding, Web } from "./shared.ts";
+import { passOn } from "./visits.ts";
 
 /** The engine has to load and to work through the largest ledger that a browser takes. */
 const COMPUTED_WITHIN_MS = 60_000;
@@ -115,7 +116,7 @@ function listen(page: Page, { url, api }: Web): { api: string[]; others: string[
 /** The API tells the browser a wrong root and a wrong hash. Nothing on the page may come from there. */
 async function distrustApi(web: Web, { distributor, id, page: link, epoch }: Known): Promise<void> {
   const lie = async (route: Route) => {
-    const response = await route.fetch();
+    const response = await passOn(route);
     const answer = epochResponse.parse(await response.json());
     await route.fulfill({ response, json: { ...answer, root: epoch.dataHash, dataHash: epoch.root, total: "1", recipients: 1 } });
   };
@@ -124,7 +125,7 @@ async function distrustApi(web: Web, { distributor, id, page: link, epoch }: Kno
     mustEqual("the verdict while the API lies", await recompute(page), "Match");
     await mustCompare(page, "Root", epoch.root, epoch.root);
     await expect(page.getByRole("main").getByRole("link", { name: `Epoch ${id} of`, exact: false })).toHaveAttribute("href", link);
-  }, { prepare: (context) => context.route(`${web.api.url}/v1/distributors/${distributor}/epochs/${id}`, lie) });
+  }, { intercept: { address: `${web.api.url}/v1/distributors/${distributor}/epochs/${id}`, answer: lie } });
 }
 
 /** Somebody has the ledger as a file, and Azara is gone. */
@@ -135,7 +136,7 @@ async function needNoApi(web: Web, known: Known, account: Address): Promise<void
     mustEqual("the verdict without the API", await recompute(page), "Match");
     await mustCompare(page, "Root", epoch.root, epoch.root);
     await lookUp(page, account, `Your share: ${amountFor(known, account)} in the smallest unit of the asset.`);
-  }, { prepare: (context) => context.route(`${web.api.url}/**`, (route) => route.abort()), expected: /^net::ERR_FAILED \/v1\// });
+  }, { intercept: { address: `${web.api.url}/**`, answer: (route) => route.abort() }, expected: /^net::ERR_FAILED \/v1\// });
 }
 
 /** The chain is silent, then it has another root, and at last the right one. The page has to say so each time. */
@@ -148,7 +149,7 @@ async function followChain({ url, api, visit }: Web, { page: link, epoch }: Know
       await route.abort();
       return;
     }
-    const response = await route.fetch();
+    const response = await passOn(route);
     const text = await response.text();
     await route.fulfill({ response, body: chain === "other" ? text.replaceAll(epoch.root.slice(2), other.slice(2)) : text });
   };
@@ -161,7 +162,7 @@ async function followChain({ url, api, visit }: Web, { page: link, epoch }: Know
     await mustCompare(page, "Root", other, epoch.root);
     chain = "right";
     mustEqual("the verdict with the right root", await recompute(page), "Match");
-  }, { prepare: (context) => context.route(isChain, answer), expected: /the recompute failed:/ });
+  }, { intercept: { address: isChain, answer }, expected: /the recompute failed:/ });
 }
 
 /** Holders see what they held on average, and whoever the rules leave out gets nothing. */
@@ -215,6 +216,6 @@ export async function noticeDamage(web: Web, { evidence }: Notes): Promise<void>
 
     sent = ledger;
     mustEqual("the verdict about the right ledger", await recompute(page), "Match");
-  }, { prepare: (context) => context.route(`${web.api.url}/v1/ledgers/${epoch.dataHash}`, (route) => sendLedger(route, sent)) });
+  }, { intercept: { address: `${web.api.url}/v1/ledgers/${epoch.dataHash}`, answer: (route) => sendLedger(route, sent) } });
   evidence({ distributor, epoch: id, rootOnChain: epoch.root, rootOfTheChangedLedger: wrong.root });
 }
