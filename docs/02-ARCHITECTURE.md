@@ -60,7 +60,7 @@ flowchart LR
 
 **Tiga lingkungan** (`AGENTS.md` §5): `rehearsal` membuktikan seluruh sistem dengan chain privat, `staging` memakai testnet, `production` memakai mainnet. Kode dan image-nya sama.
 
-**Keadaan `awaiting_contracts`.** Sebelum factory ada, semua service hidup dan sehat tetapi hanya memeriksa kode di `FACTORY_ADDRESS`. Begitu kode muncul, semuanya bekerja tanpa deploy ulang. Alamat factory sudah diketahui di muka (`11` §6).
+**Keadaan `awaiting_contracts`.** Sebelum factory ada, semua service hidup dan sehat tetapi hanya memeriksa kode di `FACTORY_ADDRESS`. Begitu kode muncul, semuanya bekerja tanpa deploy ulang. Alamat factory sudah diketahui di muka (`11` §6). Distributor dari factory yang diganti tidak ikut menunggu: bila `OLDER_FACTORIES` terisi, semua service langsung melayaninya (`16` D-107).
 
 ## 4. Struktur repo
 

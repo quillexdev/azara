@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Checkbox, Field, Input } from "@/components/ui/field.tsx";
 import { AlertIcon, Spinner } from "@/components/ui/icons.tsx";
 import { readAddress, readRecipient } from "@/lib/address.ts";
+import { CONTRACTS_NOT_LIVE } from "@/lib/errors.ts";
 import { durationText } from "@/lib/format.ts";
 import { STEPS } from "@/lib/policy-form/create.ts";
 import type { CreateContext, CreateField } from "@/lib/policy-form/create.ts";
@@ -155,7 +156,9 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
       <div className="grid justify-items-start gap-4">
         {/* A reason below the first button would push the second one away from it. */}
         <div className="flex flex-wrap items-start gap-3 has-[p]:flex-col">
-          <SendButton isLoading={creation.isCreating} type="submit">Create distributor</SendButton>
+          <SendButton disabledReason={config.contractsReady ? null : CONTRACTS_NOT_LIVE} isLoading={creation.isCreating} type="submit">
+            Create distributor
+          </SendButton>
           <Button onClick={() => { onGoTo(FIXED_SHARE); }} variant="quiet">Back</Button>
         </div>
         <div aria-live="polite" className="grid gap-3 empty:absolute">

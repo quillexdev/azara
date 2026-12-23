@@ -132,7 +132,7 @@ Setiap service memvalidasi variabelnya dengan Zod saat mulai dan berhenti dengan
 3. Verifikasi: `ops contracts-verify` mengirim standard JSON input ke Blockscout, lalu ke Sourcify (`16` D-58).
 4. **Cek pasca-deploy** lewat RPC: alamat sama dengan perhitungan, semua `immutable` benar, bytecode sama dengan artefak.
 
-Factory baru tidak memindahkan distributor lama. Semua service tetap melayani distributor factory lama selama operatornya masih milik Azara. Tulis alamat factory lama di `olderFactories` pada `services/ops/scripts/set-environment.mjs`, yang mengisi `OLDER_FACTORIES` dan `NEXT_PUBLIC_OLDER_FACTORIES`. Tanpa itu, publisher tidak menandatangani apa pun untuk distributor lama, halaman Claim menolak payout-nya, dan database yang dibangun ulang dari nol hanya menemukan factory terbaru.
+Factory baru tidak memindahkan distributor lama. Semua service tetap melayani distributor factory lama selama operatornya masih milik Azara. Tulis alamat factory lama di `olderFactories` pada `services/ops/scripts/set-environment.mjs`, yang mengisi `OLDER_FACTORIES` dan `NEXT_PUBLIC_OLDER_FACTORIES`. Tanpa itu, publisher tidak menandatangani apa pun untuk distributor lama, halaman Claim menolak payout-nya, dan database yang dibangun ulang dari nol hanya menemukan factory terbaru. Selama factory baru belum dideploy, distributor lama tetap dibayar dan bisa diklaim. Hanya pembuatan distributor baru yang menunggu (`16` D-107).
 
 ## 9. Rollback
 

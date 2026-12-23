@@ -1,5 +1,5 @@
 import { createReader } from "@azara/chain/clients";
-import type { Address } from "@azara/protocol";
+import type { ChainConfig } from "@azara/chain/config";
 import type { PublicClient } from "viem";
 import type { Logger } from "./log.ts";
 import { pause } from "./repeat.ts";
@@ -38,28 +38,29 @@ export async function connect(
 }
 
 /**
- * Waits until the factory has code. Its address is known before it is deployed, so a
- * service can start early and needs no restart later. See docs/02 section 3.
+ * Waits until the factory has code, and answers true. Its address is known before it is deployed,
+ * so a service can start early and needs no restart later. See docs/02 section 3. Distributors of
+ * an older factory can't wait for its successor, so with one of those the answer comes at once. It
+ * is false while the newest factory is missing.
  */
 export async function waitForFactory(
   service: Pick<Service<unknown>, "log" | "report" | "signal">,
   client: PublicClient,
-  factory: Address,
-  onWaiting?: () => Promise<void>,
-): Promise<void> {
-  for (let isFirst = true; !service.signal.aborted; isFirst = false) {
+  { factory, olderFactories }: Pick<ChainConfig, "factory" | "olderFactories">,
+  onMissing?: () => Promise<void>,
+): Promise<boolean> {
+  for (let isFirst = true; ; isFirst = false) {
+    service.signal.throwIfAborted();
     try {
-      if ((await client.getCode({ address: factory })) !== undefined) {
-        service.report({ state: "working" });
-        return;
-      }
-      if (isFirst) service.log.info({ factory }, "waiting for the contracts");
-      service.report({ state: "awaiting_contracts" });
-      await onWaiting?.();
+      const isThere = (await client.getCode({ address: factory })) !== undefined;
+      const hasWork = isThere || olderFactories.length > 0;
+      if (!isThere && isFirst) service.log.info({ factory }, hasWork ? "the newest contracts are missing" : "waiting for the contracts");
+      service.report({ state: hasWork ? "working" : "awaiting_contracts" });
+      if (!isThere) await onMissing?.();
+      if (hasWork) return isThere;
     } catch (error) {
       service.log.warn({ err: error }, "could not look for the contracts");
     }
     await pause(CHECK_EVERY_MS, service.signal);
   }
-  service.signal.throwIfAborted();
 }

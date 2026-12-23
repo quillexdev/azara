@@ -1,7 +1,9 @@
 import { freePort } from "@azara/chain/testing/ports";
+import type { PublicClient } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { Alerts } from "./alerts.ts";
+import { waitForFactory } from "./contracts.ts";
 import { readEnv } from "./env.ts";
 import { startHealthServer } from "./health.ts";
 import { censor, createLogger, reasonOf } from "./log.ts";
@@ -132,6 +134,43 @@ describe("repeat", () => {
         });
       }));
     expect(reason).toMatchObject({ name: "TimeoutError" });
+  });
+});
+
+describe("waitForFactory", () => {
+  const [factory, older] = [`0x${"fa".repeat(20)}`, `0x${"fb".repeat(20)}`] as const;
+  /** A chain on which the newest factory appears at a certain look. */
+  function start(appearsAt: number) {
+    const stop = new AbortController();
+    const states: unknown[] = [];
+    let looks = 0;
+    const client = { getCode: () => Promise.resolve(++looks >= appearsAt ? "0x60" : undefined) } as unknown as PublicClient;
+    const service = { log, signal: stop.signal, report: ({ state }: { state?: unknown }) => void states.push(state) };
+    const missing = vi.fn(() => Promise.resolve());
+    return { client, missing, service, states, stop, looks: () => looks };
+  }
+
+  it("answers as soon as the factory has code", async () => {
+    const { client, missing, service, states } = start(1);
+    expect(await waitForFactory(service, client, { factory, olderFactories: [] }, missing)).toBe(true);
+    expect(states).toEqual(["working"]);
+    expect(missing).not.toHaveBeenCalled();
+  });
+
+  it("waits for the first factory, until it is told to stop", async () => {
+    const { client, missing, service, states, stop, looks } = start(2);
+    const waiting = waitForFactory(service, client, { factory, olderFactories: [] }, missing);
+    await vi.waitFor(() => { expect(missing).toHaveBeenCalledOnce(); });
+    stop.abort();
+    await expect(waiting).rejects.toThrow();
+    expect([states, looks()]).toEqual([["awaiting_contracts"], 1]);
+  });
+
+  it("doesn't keep the distributors of an older factory waiting for the next one", async () => {
+    const { client, missing, service, states } = start(2);
+    expect(await waitForFactory(service, client, { factory, olderFactories: [older] }, missing)).toBe(false);
+    expect(states).toEqual(["working"]);
+    expect(missing).toHaveBeenCalledOnce(); // whatever has to be remembered from before it exists
   });
 });
 

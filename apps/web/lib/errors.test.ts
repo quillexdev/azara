@@ -3,13 +3,31 @@ import { preflightReasonSchema } from "@azara/protocol/api";
 import { API_CODES, HOLD_CODES } from "@azara/protocol/errors";
 import { describe, expect, test } from "vitest";
 import {
-  ApiError, CANNOT_LOAD, explainError, explainRevert, explainWallet, gasText, HOLD_TEXT, notEnoughText, PREFLIGHT_TEXT,
-  REVERT_TEXT, WALLET_TEXT, WalletError,
+  ApiError, CANNOT_LOAD, CONTRACTS_NOT_LIVE, explainError, explainRevert, explainWallet, gasText, HOLD_TEXT, notEnoughText,
+  PREFLIGHT_TEXT, REVERT_TEXT, SETTINGS_MISMATCH, WALLET_TEXT, WalletError, whyNothingIsSent,
 } from "./errors.ts";
 
 const FORBIDDEN = /audit|guarantee|trustless|risk-free|100%|\bbeta\b|dividend|yield|\bapy\b|investment|profit share/i;
 
 const fail = (code: ApiError["code"], details?: ApiError["details"]) => explainError(new ApiError(code, "x", details));
+
+describe("sending is off", () => {
+  const [factory, older] = [`0x${"fa".repeat(20)}`, `0x${"fb".repeat(20)}`] as const;
+  const build = { factory, chainId: 4_663, olderFactories: [] };
+  const server = { factory, chainId: 4_663, contractsReady: true };
+
+  test("while the site and its server name different contracts, whatever else is true", () => {
+    expect(whyNothingIsSent(server, build)).toBeNull();
+    expect(whyNothingIsSent({ ...server, factory: older }, { ...build, olderFactories: [older] })).toBe(SETTINGS_MISMATCH);
+    expect(whyNothingIsSent({ ...server, chainId: 46_630, contractsReady: false }, build)).toBe(SETTINGS_MISMATCH);
+  });
+
+  test("while there are no contracts at all, but not for those of an older factory", () => {
+    const missing = { ...server, contractsReady: false };
+    expect(whyNothingIsSent(missing, build)).toBe(CONTRACTS_NOT_LIVE);
+    expect(whyNothingIsSent(missing, { ...build, olderFactories: [older] })).toBeNull();
+  });
+});
 
 describe("answers of the API", () => {
   test.each([...API_CODES, "UNREACHABLE", "BAD_ANSWER"] as const)("%s has a sentence", (code) => {

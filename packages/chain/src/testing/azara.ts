@@ -48,7 +48,8 @@ export type FixedEpoch = {
 
 export type Azara = Awaited<ReturnType<typeof deployAzara>>;
 
-export async function deployAzara(chain: TestChain) {
+/** Another deployer than the usual one has sent nothing yet, so a test knows the address of its factory before it exists. */
+export async function deployAzara(chain: TestChain, { deployer = DEPLOYER }: { deployer?: number } = {}) {
   const { bytecode } = artifact("AzaraFactory");
   const args = encodeAbiParameters(
     [
@@ -58,7 +59,7 @@ export async function deployAzara(chain: TestChain) {
     ],
     [chain.address(PUBLISHER), chain.address(ATTESTER), LIMITS],
   );
-  const factory = await chain.deploy(DEPLOYER, concatHex([bytecode, args]));
+  const factory = await chain.deploy(deployer, concatHex([bytecode, args]));
   const chainId = 46_630n;
   let salt = 0;
 
@@ -88,7 +89,7 @@ export async function deployAzara(chain: TestChain) {
     mint: (token: Address, to: Address, amount: bigint) => call(DEPLOYER, token, mintAbi, "mint", [to, amount]),
     transfer: (from: number, token: Address, to: Address, amount: bigint) => call(from, token, erc20Abi, "transfer", [to, amount]),
     /** Computes and proposes an epoch with fixed shares as the publisher. `change` puts something else into the proposal. */
-    async propose(distributor: Address, epoch: FixedEpoch, change: { root?: Hex; total?: bigint; recipients?: number } = {}): Promise<EpochResult & { ledger: Uint8Array }> {
+    async propose(distributor: Address, epoch: FixedEpoch, change: { root?: Hex; total?: bigint; recipients?: number; dataURI?: string } = {}): Promise<EpochResult & { ledger: Uint8Array }> {
       const latest = await chain.client.getBlockNumber();
       const window = { startBlock: latest - 1n, endBlock: latest };
       const ledger = writeLedger({ mode: "fixed-split", chainId, distributor, minAmount: 0n, ...window, ...epoch });

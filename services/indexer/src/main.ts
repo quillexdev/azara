@@ -25,12 +25,12 @@ await startService({
     return { config, client, explorer: config.explorerApiUrl === null ? null : new Explorer(config.explorerApiUrl) };
   },
   run: async ({ database: { db }, log, signal, report, alert }, { config, client, explorer }) => {
-    await waitForFactory({ log, signal, report }, client, config.factory, async () => {
+    await waitForFactory({ log, signal, report }, client, config, async () => {
       await storeHead(db, await blockTime(client, "latest"), await safeBlock(client, config.safeMode));
       await noteWaiting(db, client, config.factory);
     });
-    await registerFactories({ db, client, explorer }, config);
-    log.info({ factory: config.factory }, "following the contracts");
+    let hasNewest = await registerFactories({ db, client, explorer }, config);
+    log.info({ factory: config.factory, hasNewest }, "following the contracts");
 
     const watch = createWatch(alert, "INDEXER_LAG");
     const finder = new BlockFinder(client);
@@ -43,6 +43,8 @@ await startService({
     const task = { signal, log, alert };
     await Promise.all([
       repeat({ ...task, name: "contracts", everyMs, limitMs: 10 * MINUTE }, async (round) => {
+        // Between two rounds, because a new factory sets back the block that the next one begins with.
+        if (!hasNewest) hasNewest = await registerFactories({ db, client, explorer }, config);
         const { latest } = await syncContracts({ db, client, config, log, watch, signal: round });
         report({ latestBlock: latest.number.toString(), behindSeconds: Math.floor(Date.now() / 1_000) - Number(latest.timestamp) });
       }),

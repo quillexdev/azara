@@ -17,7 +17,7 @@ import type { Address, Policy } from "@azara/protocol";
 import { distributorAbi, splitterAbi } from "@azara/protocol/abi";
 import { createLogger, createWatch } from "@azara/shared";
 import { asc, eq } from "drizzle-orm";
-import { custom, createPublicClient, erc20Abi, numberToHex, RpcRequestError } from "viem";
+import { custom, createPublicClient, erc20Abi, getContractAddress, numberToHex, RpcRequestError } from "viem";
 import type { PublicClient } from "viem";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { syncContracts } from "./contracts.ts";
@@ -106,6 +106,31 @@ describe("contract events", () => {
     expect((await contents(db)).distributors.map((row) => row.address)).toContain(address);
     const rows = await db.select().from(factories);
     expect(new Map(rows.map((row) => [row.address, row.retired]))).toEqual(new Map([[newer.factory, false], [azara.factory, true]]));
+  });
+
+  it("of an older factory are read while the next one doesn't exist yet, and those of the next one from its first block on", async () => {
+    const deployer = 9;
+    const next = getContractAddress({ from: chain.address(deployer), nonce: 0n }).toLowerCase() as Address;
+    const db = await newDatabase();
+    const factoryContext = { db, client: chain.reader, explorer: null };
+    const both = { chainId: 46_630, factory: next, olderFactories: [azara.factory] };
+    const { address } = await azara.createDistributor({ policyHash: hashPolicy(fixedPolicy(people(2))), startAt: await chain.now() });
+    await noteWaiting(db, chain.reader, next);
+    expect(await registerFactories(factoryContext, both)).toBe(false);
+    await sync(db);
+    expect((await contents(db)).distributors.map((row) => row.address)).toContain(address);
+    // Nobody has taken over yet, so nobody is told to look for other operators.
+    expect(await db.select().from(factories)).toMatchObject([{ address: azara.factory, retired: false }]);
+
+    const newer = await deployAzara(chain, { deployer });
+    expect(newer.factory).toBe(next);
+    const first = await newer.createDistributor({ policyHash: hashPolicy(fixedPolicy(people(2))), startAt: await chain.now() });
+    await sync(db); // the progress is beyond both by now
+    expect(await registerFactories(factoryContext, both)).toBe(true);
+    await sync(db);
+    expect((await contents(db)).distributors.map((row) => row.address)).toEqual(expect.arrayContaining([address, first.address]));
+    const rows = await db.select().from(factories);
+    expect(new Map(rows.map((row) => [row.address, row.retired]))).toEqual(new Map([[next, false], [azara.factory, true]]));
   });
 
   it("lead to the state of the contracts, step by step and from zero", async () => {

@@ -22,12 +22,18 @@ export async function noteWaiting(db: Db, client: PublicClient, factory: Address
   await db.insert(settings).values({ key: waitKey(factory), value: { block: number.toString() } }).onConflictDoNothing();
 }
 
-/** Adds the factory that new distributors come from, and those before it, which are read as well. */
+/**
+ * Adds the factory that new distributors come from, and those before it, which are read as well.
+ * Answers false while the newest one doesn't exist yet. Until then nobody has taken over from the others.
+ */
 export async function registerFactories(
   context: Parameters<typeof registerFactory>[0], { chainId, factory, olderFactories }: Pick<ChainConfig, "chainId" | "factory" | "olderFactories">,
-): Promise<void> {
-  for (const address of [factory, ...olderFactories]) await registerFactory(context, chainId, address);
+): Promise<boolean> {
+  for (const address of olderFactories) await registerFactory(context, chainId, address);
+  if ((await context.client.getCode({ address: factory })) === undefined) return false;
+  await registerFactory(context, chainId, factory);
   await context.db.update(factories).set({ retired: ne(factories.address, factory) });
+  return true;
 }
 
 /** Does nothing for a factory that is known already. */

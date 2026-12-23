@@ -3,9 +3,10 @@
 // is in lib/revert.ts, which only wallet code loads.
 import type { Hex } from "@azara/protocol";
 import type { distributorAbi, factoryAbi, splitterAbi } from "@azara/protocol/abi";
-import type { PreflightReason } from "@azara/protocol/api";
+import type { ConfigResponse, PreflightReason } from "@azara/protocol/api";
 import type { ApiCode, HoldCode } from "@azara/protocol/errors";
 import type { ContractErrorName } from "viem";
+import type { Settings } from "./config.ts";
 import { countOf } from "./format.ts";
 
 /** `UNREACHABLE` means no answer in time, `BAD_ANSWER` one that doesn't have the agreed shape. */
@@ -44,6 +45,18 @@ export const NO_EPOCH = "This epoch doesn't exist.";
 export const CONTRACTS_NOT_LIVE = "Contracts aren't live on this network yet.";
 export const SETTINGS_MISMATCH = "This site's settings don't match its server. Don't send any funds.";
 export const CHAIN_SILENT = "Your browser can't reach the chain right now, so there is nothing to compare with.";
+
+type Contracts = Pick<Settings, "factory" | "chainId">;
+
+/** Why nothing can be sent now, whatever it is. Null when nothing is in the way. */
+export function whyNothingIsSent(
+  server: Contracts & Pick<ConfigResponse, "contractsReady">, build: Contracts & Pick<Settings, "olderFactories">,
+): string | null {
+  // Both have to name the same contracts, or funds could go to a wrong address.
+  if (server.factory !== build.factory || server.chainId !== build.chainId) return SETTINGS_MISMATCH;
+  // The distributors of an older factory don't wait for the next one. Only new ones do, see the last step of /create.
+  return server.contractsReady || build.olderFactories.length > 0 ? null : CONTRACTS_NOT_LIVE;
+}
 
 function unknown(requestId?: string): Explanation {
   return { text: requestId === undefined ? "Something went wrong." : `Something went wrong. Reference: ${requestId}` };

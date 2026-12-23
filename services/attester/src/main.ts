@@ -60,7 +60,7 @@ await startService({
     const verdict = await readVerdict(env.ENGINE_DIR, engine.sha256);
     report({ engine: verdict ?? { engineSha256: engine.sha256 }, rpcIndependent: env.ATTESTER_RPC_INDEPENDENT });
     log.info({ engine: engine.sha256 }, "the second engine answers every vector right");
-    await waitForFactory({ log, signal, report }, client, config.factory, () => noteStart(db, client, config.factory));
+    await waitForFactory({ log, signal, report }, client, config, () => noteStart(db, client, config.factory));
 
     const store = createTransferStore(db);
     const decided: Attester["decided"] = new Map();

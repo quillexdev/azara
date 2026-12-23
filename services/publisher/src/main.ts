@@ -35,7 +35,7 @@ await startService({
     const account = privateKeyToAccount(env.PUBLISHER_PRIVATE_KEY);
     // `ops` reads both before it deploys a factory, which names this wallet for good.
     report({ wallet: account.address.toLowerCase(), maxPools: listMaxPools(config) });
-    await waitForFactory({ log, signal, report }, client, config.factory);
+    const hasNewest = await waitForFactory({ log, signal, report }, client, config);
     const outbox = new Outbox({
       store: createOutboxStore(db),
       client,
@@ -44,8 +44,10 @@ await startService({
       refuse: (tx) => refuse({ db, client, config }, tx),
       onEvent: noteTransactions({ log, alert }),
     });
-    const named = await client.readContract({ abi: factoryAbi, address: config.factory, functionName: "publisher" });
-    if (named.toLowerCase() !== outbox.sender) log.warn({ named, own: outbox.sender }, "the factory names another publisher for new distributors");
+    if (hasNewest) {
+      const named = await client.readContract({ abi: factoryAbi, address: config.factory, functionName: "publisher" });
+      if (named.toLowerCase() !== outbox.sender) log.warn({ named, own: outbox.sender }, "the factory names another publisher for new distributors");
+    }
 
     const context: Publisher = {
       db, client, config, outbox, publicApiUrl: env.PUBLIC_API_URL, log, alert, space: createSpace(db, env.DATABASE_MAX_GB),
