@@ -17,16 +17,16 @@ const CLOSED = [
   { href: PAGES.security, label: "Security" },
 ];
 
-/** On a phone the links get their own line, so nothing hides behind a menu. */
+/** On a phone the links get their own line, so nothing hides behind a menu. The smallest tablets have just enough room for one line. */
 export function Header({ isClosed }: { isClosed: boolean }) {
   return (
     <header className="border-b border-line">
-      <div className="page-width flex flex-wrap items-center justify-between gap-x-12 sm:flex-nowrap">
+      <div className="page-width flex flex-wrap items-center justify-between gap-x-12 sm:flex-nowrap sm:max-md:gap-x-5">
         <Link aria-label="Azara, home" className="flex h-18 items-center rounded-control" href={PAGES.home}>
           <Logo />
         </Link>
         <nav aria-label="Main" className="max-sm:order-last max-sm:w-full sm:flex-1">
-          <ul className={cx("flex gap-8", !isClosed && "max-sm:justify-between max-sm:gap-4")}>
+          <ul className={cx("flex gap-8 sm:max-md:gap-5", !isClosed && "max-sm:justify-between max-sm:gap-4")}>
             {(isClosed ? CLOSED : OPEN).map(({ href, label }) => (
               <li key={label}>
                 <NavLink href={href}>{label}</NavLink>
