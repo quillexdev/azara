@@ -186,9 +186,16 @@ function makeEpoch(now, of, {
   };
 }
 
-/** What Azara knows about an epoch of other operators: only what is on chain. */
-function madeByOthers({ summary, detail }, changes) {
-  return { summary, detail: { ...detail, ledgerBytes: null, review: null, ...changes }, payouts: [], ledger: null };
+/** What Azara knows about an epoch without its ledger: only what is on chain. */
+function withoutLedger({ summary, detail }, changes = {}) {
+  return { summary, detail: { ...detail, ledgerBytes: null, ...changes }, payouts: [], ledger: null };
+}
+const madeByOthers = (epoch, changes) => withoutLedger(epoch, { review: null, ...changes });
+
+/** Azara deletes the ledger of a cancelled epoch once its period has a newer one, unless the attester refused it. */
+function isReplaced({ summary, detail }, epochs) {
+  return summary.status === "cancelled" && detail.cancelledBy !== "attester"
+    && epochs.some((other) => other.summary.periodStart === summary.periodStart && other.summary.id > summary.id);
 }
 
 /** Adds up what the list and the detail page say about money. */
@@ -207,7 +214,7 @@ function settle(now, of, epochs, available) {
       belowMinimum: pool < BigInt(of.policy.minPool),
     };
   }
-  return { of, epochs };
+  return { of, epochs: epochs.map((epoch) => (isReplaced(epoch, epochs) ? withoutLedger(epoch) : epoch)) };
 }
 
 export function createWorld(now) {
