@@ -6,6 +6,7 @@ import { api } from "@/lib/api.ts";
 import { chain } from "@/lib/chain.ts";
 import { settings } from "@/lib/config.ts";
 import { firstAnswer } from "@/lib/first-answer.ts";
+import { getSite } from "@/lib/site.ts";
 
 export const metadata: Metadata = {
   title: "Launch",
@@ -30,7 +31,8 @@ export default async function LaunchPage() {
   // Next leaves out what production can't reach, so its files don't name the other network.
   if (process.env.NEXT_PUBLIC_APP_ENV !== "production") {
     const { LaunchView } = await import("@/components/launch/launch-view.tsx");
-    return <LaunchView first={await firstAnswer(api.launch, { revalidate: FRESH_SECONDS })} networks={networks} />;
+    const [first, { isMismatched }] = await Promise.all([firstAnswer(api.launch, { revalidate: FRESH_SECONDS }), getSite()]);
+    return <LaunchView first={first} isMismatched={isMismatched} networks={networks} />;
   }
   notFound();
 }

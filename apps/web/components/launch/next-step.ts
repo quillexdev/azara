@@ -45,8 +45,20 @@ const ARRIVED = "The funds have arrived.";
 const WORKING = { text: "Deploying and testing. Nothing to do.", tone: "leaf", glyph: "half" } as const;
 const NOTHING_ELSE = { warning: null, notes: [], step: null, funding: null, failed: [], siteUrl: null };
 
-/** `now` is in Unix seconds. */
-export function nextStepOf({ testnet, gate, mainnet }: LaunchResponse, now: number): NextStep {
+/** `now` is in Unix seconds. `isMismatched` is what lib/site.ts says about the settings of this build. */
+export function nextStepOf(launch: LaunchResponse, now: number, isMismatched: boolean): NextStep {
+  const next = byState(launch, now);
+  // The server names the address, and this build the network. They may not belong together.
+  if (isMismatched && next.funding !== null) {
+    return {
+      ...NOTHING_ELSE, text: "This site's settings don't match its server.", tone: "danger", glyph: "cross",
+      notes: [`Don't send any funds. ${ASK_AGENT}`],
+    };
+  }
+  return next;
+}
+
+function byState({ testnet, gate, mainnet }: LaunchResponse, now: number): NextStep {
   switch (mainnet.state) {
     case "done":
       return live(mainnet.siteUrl, testnet.steps);

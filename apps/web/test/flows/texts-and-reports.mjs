@@ -1,7 +1,7 @@
 // Only for checks on the workbench: reads Docs, Security and the legal pages, and watches /status and
 // /launch, in a real browser against the made-up API.
 //
-//   pnpm --filter @azara/web run pictures --scenarios live,closed --then "node --input-type=module - < ../../apps/web/test/flows/texts-and-reports.mjs"
+//   pnpm --filter @azara/web run pictures --scenarios live,closed,mismatch --then "node --input-type=module - < ../../apps/web/test/flows/texts-and-reports.mjs"
 import { chromium, expect as base } from "@playwright/test";
 import { opensWhileClosed } from "../../apps/web/lib/gate.ts";
 import { launchOf } from "../../apps/web/test/fixture-launch.mjs";
@@ -54,6 +54,15 @@ async function waitUntil(page, text) {
     })
     .toContain(text);
 }
+
+/** Lets the page hear these states of the launch, or nothing. */
+const tellLaunch = (page, scenarioNow) =>
+  page.route("**/v1/launch", (route) => {
+    const scenario = scenarioNow();
+    if (scenario === null) return route.abort();
+    const json = launchOf(scenario, Math.floor(Date.now() / 1_000), "0".repeat(40));
+    return route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
 
 const openFlows = {
   async "goes through a guide with the keyboard"() {
@@ -159,10 +168,7 @@ const openFlows = {
     await says(page, "Watching the test network.");
     const treasury = address("treasury");
     let scenario = "waiting";
-    await page.route("**/v1/launch", (route) => {
-      const json = scenario === null ? null : launchOf(scenario, Math.floor(Date.now() / 1_000), "0".repeat(40));
-      return json === null ? route.abort() : route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
-    });
+    await tellLaunch(page, () => scenario);
     await waitUntil(page, "Send 0.05 testnet ETH to deploy the contracts.");
     await says(page, treasury);
     await page.getByRole("button", { name: "Copy address" }).click();
@@ -224,9 +230,28 @@ const closedFlows = {
   },
 };
 
+const mismatchedFlows = {
+  async "asks for no funds while the settings of the site don't match its server"() {
+    const page = await open("/launch", { hasClock: true });
+    let scenario = null;
+    await tellLaunch(page, () => scenario);
+    for (const [waiting, detail] of [["waiting", "Waiting for 0.05 testnet ETH."], ["empty", "0.007 ETH is missing."]]) {
+      scenario = waiting;
+      await waitUntil(page, detail);
+      await expect(page.getByRole("main")).toContainText("Don't send any funds.");
+      await expect(page.getByRole("button", { name: "Copy address" })).toHaveCount(0);
+      for (const name of ["treasury", "mainnet treasury"]) await expect(page.getByText(address(name))).toHaveCount(0);
+    }
+    scenario = "launch-running";
+    await waitUntil(page, "Deploying and testing. Nothing to do.");
+    return page;
+  },
+};
+
+const flows = { closed: closedFlows, mismatch: mismatchedFlows }[SCENARIO] ?? openFlows;
 const only = process.env.ONLY?.split(",");
 let failed = 0;
-for (const [name, flow] of Object.entries(SCENARIO === "closed" ? closedFlows : openFlows)) {
+for (const [name, flow] of Object.entries(flows)) {
   if (only !== undefined && !only.some((part) => name.includes(part))) continue;
   const started = Date.now();
   try {

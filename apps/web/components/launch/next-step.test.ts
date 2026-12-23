@@ -20,7 +20,9 @@ function stepsWith(all: readonly { id: string; label: string }[], states: States
   });
 }
 
-function launchWith({ testnet = {}, gate = {}, mainnet = {} }: { testnet?: Partial<Testnet>; gate?: Partial<LaunchResponse["gate"]>; mainnet?: Partial<Mainnet> }) {
+type Changes = { testnet?: Partial<Testnet>; gate?: Partial<LaunchResponse["gate"]>; mainnet?: Partial<Mainnet> };
+
+function launchWith({ testnet = {}, gate = {}, mainnet = {} }: Changes, isMismatched = false) {
   return nextStepOf({
     commit: "908063c",
     testnet: {
@@ -31,7 +33,7 @@ function launchWith({ testnet = {}, gate = {}, mainnet = {} }: { testnet?: Parti
     mainnet: {
       state: "locked", address: null, requiredWei: null, costs: null, balanceWei: null, siteUrl: null, steps: stepsWith(MAINNET_STEPS, {}), ...mainnet,
     },
-  }, NOW);
+  }, NOW, isMismatched);
 }
 
 const item = (id: string, passed: boolean, detail = "") => ({ id, label: `About ${id}`, passed, detail });
@@ -57,6 +59,19 @@ test("asks for nothing any more as soon as enough has arrived", () => {
     expect(next).toMatchObject({ text: "Deploying and testing. Nothing to do.", funding: null, notes: ["The funds have arrived."] });
   }
   expect(launchWith({ gate: { passed: true }, mainnet: { ...READY, balanceWei: READY.requiredWei } }).funding).toBeNull();
+});
+
+test("never asks for funds while the settings of the site don't match its server", () => {
+  const waiting = [{ testnet: { state: "waiting_for_funds" } }, { gate: { passed: true }, mainnet: READY }] as const;
+  for (const changes of waiting) {
+    expect(launchWith(changes).funding).not.toBeNull();
+    const next = launchWith(changes, true);
+    expect(next).toMatchObject({ text: "This site's settings don't match its server.", tone: "danger", warning: null, funding: null });
+    expect(next.notes[0]).toContain("Don't send any funds.");
+  }
+  // It changes nothing where nobody is asked for anything.
+  const running = { testnet: { state: "running" } } as const;
+  expect(launchWith(running, true)).toEqual(launchWith(running));
 });
 
 test("names the step that the others wait for while it works", () => {

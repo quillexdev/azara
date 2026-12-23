@@ -272,7 +272,7 @@ describe("all scenarios together", () => {
     const said = new Map<Scenario, string>();
     for (const scenario of SCENARIOS.filter((name) => name !== "down" && name !== "closed")) {
       const fixture = await startFixture({ scenario });
-      said.set(scenario, nextStepOf(await createApi(fixture.url).launch(), Math.floor(Date.now() / 1_000)).text);
+      said.set(scenario, nextStepOf(await createApi(fixture.url).launch(), Math.floor(Date.now() / 1_000), false).text);
       await fixture.close();
     }
     expect(Object.fromEntries(said)).toEqual({

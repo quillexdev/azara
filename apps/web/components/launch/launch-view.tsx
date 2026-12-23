@@ -19,12 +19,12 @@ import { nextStepOf } from "./next-step.ts";
 import type { NextStep } from "./next-step.ts";
 import { Checks, Steps } from "./steps.tsx";
 
-type Props = { first: First<LaunchResponse>; networks: Networks };
+type Props = { first: First<LaunchResponse>; isMismatched: boolean; networks: Networks };
 
 const NO_REPORT: Look = { text: "There is no report from the launch right now.", tone: "neutral", glyph: "dashed" };
 
 /** What happens next on the way to mainnet, for the owner. Nothing here changes anything. */
-export function LaunchView({ first, networks }: Props) {
+export function LaunchView({ first, isMismatched, networks }: Props) {
   const { data: launch, contact, answeredAt, error, retry } = useLive("launch", askLaunch, first);
   const freshness = <Freshness answeredAt={answeredAt} contact={contact} />;
   if (launch === undefined) {
@@ -42,7 +42,7 @@ export function LaunchView({ first, networks }: Props) {
     );
   }
   const { testnet, gate, mainnet } = launch;
-  const next = nextStepOf(launch, answeredAt);
+  const next = nextStepOf(launch, answeredAt, isMismatched);
   return (
     <Report>
       {contact === "lost" ? (
