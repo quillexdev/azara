@@ -28,7 +28,9 @@ async function search(page: Page, change: { q?: string; asset?: string; order?: 
 export async function findDistributors(web: Web, { evidence }: Notes): Promise<void> {
   const { lab, api } = web;
   if (lab !== null) await findOwn(web);
-  const { items: [known] } = await api.get("/v1/distributors", distributorsResponse);
+  // The newest one may get its name right now, because other flows have only just created it.
+  const settled = lab === null ? "" : `?q=${(await lab.payday()).ether.address}`;
+  const { items: [known] } = await api.get(`/v1/distributors${settled}`, distributorsResponse);
   await web.visit("W3", "/explore", async (page) => {
     if (known === undefined) await meetEmpty(page);
     else await findKnown(page, known);
