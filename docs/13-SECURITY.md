@@ -27,7 +27,7 @@
 | Proof dipakai di tempat lain | Chain, distributor, dan epoch ada di daun | |
 | Situs dipalsukan | Alamat kontrak dan domain di repo, tautan explorer | Phishing tetap mungkin |
 | Nama distributor meniru proyek lain | Alamat selalu tampil di samping nama. Di halaman distributor juga label "Name set by the issuer" | |
-| Rantai pasok npm | Versi dikunci, lockfile, `pnpm` dengan skrip instalasi dimatikan kecuali daftar izin, usia rilis minimum 3 hari | |
+| Rantai pasok npm | Versi dikunci, lockfile, `pnpm` dengan skrip instalasi dimatikan kecuali daftar izin, usia rilis minimum 3 hari. Paket pembuat dompet (`10` §5) harus sama dengan yang ada di lockfile | |
 | XSS | React, CSP nonce, tanpa HTML dari pengguna | |
 | Rattle sendiri | Tidak pernah penentu tunggal. Verdict diperiksa, hash biner dikunci | |
 

@@ -56,7 +56,7 @@ Treasury harus **baru dan belum pernah mengirim transaksi**, karena alamat facto
 
 **Pembuatan.** Skrip `services/ops/scripts/create-wallets.mjs`, dijalankan sekali per lingkungan di komputer kerja:
 
-1. Buat kunci dengan `generatePrivateKey()` dari viem. Viem dipasang di folder kerja terpisah yang sudah dibuat: `pnpm --dir .run/wallets --ignore-workspace add --save-exact viem@2.58.14`.
+1. Buat kunci dengan `generatePrivateKey()` dari viem. Viem dipasang di folder kerja terpisah yang sudah dibuat: `pnpm --dir .run/wallets --ignore-workspace add --save-exact viem@2.58.14`. Skrip menolak bila satu saja paket di folder itu tidak ada di `pnpm-lock.yaml` repo dengan versi dan checksum yang sama.
 2. Kirim setiap kunci lewat **stdin** ke `railway variable set <NAME> --stdin --service <svc> --environment <env> --skip-deploys`. Kunci publisher hanya ada di service `publisher`, attester hanya di `attester`.
 3. Tulis cadangan terenkripsi (scrypt + AES-256-GCM) ke `.secrets/<env>.wallets.enc`, dan kata sandi acaknya ke `.secrets/<env>.password.txt`. Folder `.secrets/` diabaikan git.
 4. Cetak **alamat saja**, termasuk alamat factory, `StagingUSD`, dan `StagingToken` yang dihitung dari nonce 0, 1, dan 2.

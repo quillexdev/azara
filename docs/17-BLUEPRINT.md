@@ -72,7 +72,7 @@ services/attester/       fetch-engine.mjs src/{main,follow,review,engine,submit}
 services/ops/src/        main.ts command.ts context.ts commands/*.ts jobs/*.ts contracts/*.ts
                          autopilot/*.ts acceptance/**/*.ts
                          wallets.ts treasury.ts funding.ts gas.ts database.ts backup.ts
-                         engines.ts holds.ts hidden.ts rehearsal-chain.ts
+                         engines.ts holds.ts hidden.ts lockfile.ts rehearsal-chain.ts
 services/ops/scripts/    create-wallets.mjs open-wallets.mjs set-environment.mjs
                          stack.mjs (seluruh Azara di workbench) shots.mjs
 services/workbench/      Dockerfile run.mjs call.mjs (docs/11 §3)

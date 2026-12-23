@@ -9,11 +9,12 @@
 //   --rotate-treasury      replaces only the Treasury, for another factory. Needs the backup
 //   --to-folder <folder>   writes the variables into files instead of Railway
 //   --backups <folder>     where the backup goes, .secrets of the repository by default
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire, registerHooks } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { findStrangers } from "../src/lockfile.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const VIEM = "2.58.14";
@@ -35,6 +36,14 @@ function prepareViem() {
     );
   }
   if (!isSeparate) return;
+  const [theirs, ours] = [path.dirname(own), ROOT].map((folder) => readFileSync(path.join(folder, "pnpm-lock.yaml"), "utf8"));
+  const strangers = findStrangers(theirs, ours);
+  if (strangers.length > 0) {
+    throw new Error(
+      `No wallets were made, because .run/wallets has packages that pnpm-lock.yaml of this repository doesn't: ${strangers.join(", ")}. ` +
+        "Add them there in the locked version, with the same command.",
+    );
+  }
   const parentURL = pathToFileURL(own).href;
   registerHooks({
     resolve: (specifier, context, next) => next(specifier, /^viem(\/|$)/.test(specifier) ? { ...context, parentURL } : context),
