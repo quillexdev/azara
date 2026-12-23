@@ -32,7 +32,7 @@ function isPlain(value: unknown): value is Record<string, unknown> {
  * of characters, and what the other side has answered comes after that or not at all.
  */
 export function reasonOf(error: unknown): string {
-  if (error instanceof BaseError) return censor(`${error.shortMessage} ${error.details}`.replace(/\s+/g, " ").trim()).slice(0, LONGEST_REASON);
+  if (error instanceof BaseError) return censor([error.shortMessage, error.details].filter(Boolean).join(" ").replace(/\s+/g, " ")).slice(0, LONGEST_REASON);
   if (error instanceof DrizzleQueryError && error.cause !== undefined) return censor(`the database: ${error.cause.message}`).slice(0, LONGEST_REASON);
   return censor(error instanceof Error ? error.message : String(error));
 }

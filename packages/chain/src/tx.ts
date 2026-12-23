@@ -41,7 +41,7 @@ export type OutboxStore = {
    * unfinished is taken over. Any other stays as it is.
    */
   enqueue(sender: Address, intent: TxIntent): Promise<bigint>;
-  /** Everything queued or sent, oldest first. */
+  /** Everything sent, in the order of the nonces, and then everything queued, oldest first. */
   open(sender: Address): Promise<OutboxTx[]>;
   find(purpose: string): Promise<OutboxTx | null>;
   /** The highest nonce that a mined transaction has used, whether it worked or not. */
@@ -60,9 +60,10 @@ export type OutboxStore = {
 export type OutboxEvent =
   /**
    * "restored" means that the chain had lost a mined transaction, so it was sent once more.
-   * "late" means that one has been waiting for its receipt for very long.
    */
-  | { type: "sent" | "confirmed" | "restored" | "late"; purpose: string; hash: Hex }
+  | { type: "sent" | "confirmed" | "restored"; purpose: string; hash: Hex }
+  /** One has been waiting for its receipt for very long. `refusal` is what the RPC said when it got it the last time, if it didn't take it. */
+  | { type: "late"; purpose: string; hash: Hex; refusal: string | null }
   | { type: "failed" | "held"; purpose: string; error: string };
 
 export type OutboxOptions = {
@@ -94,9 +95,10 @@ const knownErrors = [...distributorAbi, ...factoryAbi, ...splitterAbi].filter((i
 export function revertName(error: unknown): string | null {
   if (!(error instanceof BaseError)) return null;
   const cause = error.walk((inner) => typeof (inner as { data?: unknown } | null)?.data !== "undefined");
-  const found = (cause as { data?: Hex | { data?: Hex } } | null)?.data;
-  const data = typeof found === "object" ? found.data : found;
-  if (typeof data === "string" && data.length >= 10) {
+  const found = (cause as { data?: Hex | { data?: Hex } | null } | null)?.data;
+  // Some servers send `null`, or a sentence about their own trouble. Only bytes can come from a contract.
+  const data = typeof found === "object" ? found?.data : found;
+  if (typeof data === "string" && /^0x[0-9a-f]{8}/i.test(data)) {
     try {
       return decodeErrorResult({ abi: knownErrors, data }).errorName;
     } catch {
@@ -114,6 +116,8 @@ export class Outbox {
   #behindSince: number | null = null;
   /** The transaction whose nonce is used, although nobody knows its receipt, and since when. */
   #taken: { hash: Hex; since: number } | null = null;
+  /** What the RPC said when it didn't take a transaction the last time. */
+  #refusal: { hash: Hex; reason: string } | null = null;
 
   constructor(options: OutboxOptions) {
     this.#options = options;
@@ -220,9 +224,16 @@ export class Outbox {
     return null;
   }
 
-  /** An error here says little: the same bytes may already be on their way. The receipt decides. */
-  async #broadcast(raw: Hex): Promise<void> {
-    await this.#options.client.sendRawTransaction({ serializedTransaction: raw }).catch(() => undefined);
+  /** Returns why the RPC didn't take it. That says little: the same bytes may already be on their way. The receipt decides. */
+  async #broadcast(raw: Hex): Promise<unknown> {
+    try {
+      await this.#options.client.sendRawTransaction({ serializedTransaction: raw });
+      this.#refusal = null;
+      return null;
+    } catch (error) {
+      this.#refusal = { hash: keccak256(raw), reason: error instanceof BaseError ? error.details || error.shortMessage : String(error) };
+      return error;
+    }
   }
 
   /** Waits for the receipt. Returns false when it isn't there yet. */
@@ -240,11 +251,14 @@ export class Outbox {
       const isTaken = (await client.getTransactionCount({ address: this.#options.account.address, blockTag: "latest" })) > nonce;
       // It may be this very transaction that used the nonce, a moment after the last look.
       if (isTaken && (await this.#noteReceipt(tx, hash))) return true;
-      if (isTaken ? this.#isTakenForLong(hash) : await this.#isUnderpriced(raw)) await store.markQueued(tx.id);
+      // The same bytes go out again. When their fee is too low by now, new ones take their place with the same nonce.
+      if (isTaken ? this.#isTakenForLong(hash) : isFeeTooLow(await this.#broadcast(raw))) await store.markQueued(tx.id);
     } else {
       await this.#broadcast(raw);
     }
-    if (Date.now() - tx.createdAt.getTime() > 10 * this.#patienceMs) onEvent?.({ type: "late", purpose: tx.purpose, hash });
+    if (Date.now() - tx.createdAt.getTime() > 10 * this.#patienceMs) {
+      onEvent?.({ type: "late", purpose: tx.purpose, hash, refusal: this.#refusal?.hash === hash ? this.#refusal.reason : null });
+    }
     return false;
   }
 
@@ -273,15 +287,5 @@ export class Outbox {
   #isTakenForLong(hash: Hex): boolean {
     if (this.#taken?.hash !== hash) this.#taken = { hash, since: Date.now() };
     return Date.now() - this.#taken.since >= this.#patienceMs;
-  }
-
-  /** Sends the same bytes again. When their fee is too low by now, new ones take their place with the same nonce. */
-  async #isUnderpriced(raw: Hex): Promise<boolean> {
-    try {
-      await this.#options.client.sendRawTransaction({ serializedTransaction: raw });
-      return false;
-    } catch (error) {
-      return isFeeTooLow(error);
-    }
   }
 }

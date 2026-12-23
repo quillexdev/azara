@@ -6,7 +6,7 @@ import { distributorAbi } from "@azara/protocol/abi";
 import type { Address, Hex } from "@azara/protocol";
 import { eq } from "drizzle-orm";
 import {
-  concatHex, encodeAbiParameters, encodeFunctionData, erc20Abi, getContractAddress, TransactionReceiptNotFoundError,
+  concatHex, encodeAbiParameters, encodeFunctionData, erc20Abi, getContractAddress, RpcRequestError, TransactionReceiptNotFoundError,
 } from "viem";
 import type { PublicClient } from "viem";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
@@ -405,11 +405,25 @@ describe("Outbox", () => {
     expect(events.map(({ type }) => type)).toEqual(["sent"]);
     await expect.poll(async () => {
       await outbox.pump();
-      return events.map(({ type }) => type);
-    }, { timeout: 10_000 }).toContain("late");
+      return events.at(-1);
+    }, { timeout: 10_000 }).toMatchObject({ type: "late", refusal: null });
     const next = open({ receiptWaitMs: 10 });
     expect(await next.outbox.pump()).toBe(false); // sends the same bytes again
     await expect.poll(() => next.outbox.pump(), { timeout: 10_000 }).toBe(true);
+    expect(await balance(to)).toBe(1n);
+  });
+
+  it("tells what the RPC says about a late transaction that it doesn't take", async () => {
+    const to: Address = `0x${"1d".repeat(20)}`;
+    const refusal = new RpcRequestError({ body: {}, error: { code: -32_000, message: "insufficient funds for gas" }, url: chain.url });
+    const client = { ...chain.reader, sendRawTransaction: () => Promise.reject(refusal) } as unknown as PublicClient;
+    const { outbox, events } = open({ client, receiptWaitMs: 10, patienceMs: 100 });
+    await outbox.enqueue({ purpose: "mint:refused", to: token, data: mint(to, 1n) });
+    await expect.poll(async () => {
+      await outbox.pump();
+      return events.find(({ type }) => type === "late");
+    }, { timeout: 10_000 }).toMatchObject({ purpose: "mint:refused", refusal: "insufficient funds for gas" });
+    await expect.poll(() => open({ receiptWaitMs: 10 }).outbox.pump(), { timeout: 10_000 }).toBe(true);
     expect(await balance(to)).toBe(1n);
   });
 

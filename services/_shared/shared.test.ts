@@ -77,6 +77,7 @@ describe("censor", () => {
     expect(reasonOf(refused)).toBe(
       "Invalid parameters were provided to the RPC method. Double check you have provided the correct parameters. historical state 88bbaec0 is not available",
     );
+    expect(reasonOf(new BaseError("It is not there."))).toBe("It is not there.");
     const lost = new DrizzleQueryError("insert into payouts", Array.from({ length: 10_000 }, () => "0x00"), new Error("Connection terminated unexpectedly"));
     expect(reasonOf(lost)).toBe("the database: Connection terminated unexpectedly");
   });
@@ -253,14 +254,17 @@ describe("noteTransactions", () => {
     const [purpose, hash] = ["attest:0x1:7", `0x${"ab".repeat(32)}`] as const;
     note({ type: "sent", purpose, hash });
     note({ type: "failed", purpose, error: "TooEarly" });
-    note({ type: "late", purpose, hash });
+    note({ type: "late", purpose, hash, refusal: null });
+    note({ type: "late", purpose, hash, refusal: "insufficient funds for gas" });
     note({ type: "held", purpose, error: "it could cost 0.2 ETH" });
     expect(info.mock.calls).toEqual([
-      [{ purpose, txHash: hash }, "transaction sent"], [{ purpose, error: "TooEarly" }, "transaction failed"], [{ purpose, txHash: hash }, "transaction late"],
+      [{ purpose, txHash: hash }, "transaction sent"], [{ purpose, error: "TooEarly" }, "transaction failed"],
+      [{ purpose, txHash: hash, refusal: null }, "transaction late"], [{ purpose, txHash: hash, refusal: "insufficient funds for gas" }, "transaction late"],
       [{ purpose, error: "it could cost 0.2 ETH" }, "transaction held"],
     ]);
     expect(alert.mock.calls).toEqual([
-      ["TASK_FAILING", "a transaction has been waiting to be mined for minutes", { purpose, txHash: hash }],
+      ["TASK_FAILING", "a transaction has been waiting to be mined for minutes", { purpose, txHash: hash }, "a late transaction"],
+      ["TASK_FAILING", "a transaction has been waiting to be mined for minutes. The RPC says: insufficient funds for gas", { purpose, txHash: hash }, "a late transaction"],
       ["FEE_TOO_HIGH", "transactions wait, because one could cost more than MAX_TX_FEE_WEI", { purpose, reason: "it could cost 0.2 ETH" }],
     ]);
   });
