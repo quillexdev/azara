@@ -2,7 +2,8 @@ import { gzipSync } from "node:zlib";
 import { afterEach, expect, it } from "vitest";
 import { startServer } from "../../testing/server.ts";
 import type { TestServer } from "../../testing/server.ts";
-import { weighScripts } from "./lighthouse.ts";
+import { missesOf, summarize, weighScripts } from "./lighthouse.ts";
+import type { Measured } from "./lighthouse.ts";
 
 let site: TestServer | undefined;
 afterEach(() => site?.stop());
@@ -31,4 +32,24 @@ it("doesn't take a page without scripts, or one with a missing script, for a sma
   await expect(weighScripts(await serve("<h1>Azara</h1>", {}), signal)).rejects.toThrow("names no script");
   site?.stop();
   await expect(weighScripts(await serve(`<script src="/gone.js"></script>`, {}), signal)).rejects.toThrow("/gone.js answered with 404");
+});
+
+const run = (performance: number, changes: Partial<Measured> = {}): Measured => ({
+  scores: { performance, accessibility: 100, "best-practices": 100, seo: 100 }, largestPaint: 1_000, layoutShift: 0, problems: [], ...changes,
+});
+
+it("takes the fastest run, because other programs can only slow a page down", () => {
+  expect(missesOf(summarize([run(70, { largestPaint: 4_000 }), run(91, { largestPaint: 2_400 })]))).toEqual([]);
+  expect(missesOf(summarize([run(70, { largestPaint: 4_000 }), run(89, { largestPaint: 2_600 })]))).toEqual([
+    "performance is 89 and not 90", "the largest part appears after 2600 ms",
+  ]);
+});
+
+it("forgives nothing that went wrong in only one of the runs", () => {
+  const broken = run(99, {
+    scores: { performance: 99, accessibility: 96, "best-practices": 100, seo: 100 }, layoutShift: 0.2, problems: ["button-name: Buttons do not have an accessible name"],
+  });
+  expect(missesOf(summarize([broken, run(99)]))).toEqual([
+    "accessibility is 96 and not 100 because of button-name: Buttons do not have an accessible name", "the layout shifts by 0.200",
+  ]);
 });
