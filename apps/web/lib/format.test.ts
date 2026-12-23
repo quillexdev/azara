@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   agoText, amountText, bpsText, bytesText, countdownText, countOf, countText, dateText, dayText, durationText,
-  everyText, isoText, percentText, periodText, shortHex,
+  everyText, isoText, partText, percentText, periodText, shortHex,
 } from "./format.ts";
 
 const ETH = 18;
@@ -81,6 +81,19 @@ test.each([
   [10_000, "100%"],
 ])("%s basis points are %s", (bps, text) => {
   expect(bpsText(bps)).toBe(text);
+});
+
+test.each([
+  [0n, 3n, "0%"],
+  [1n, 3n, "33.33%"],
+  [2n, 3n, "66.66%"],
+  [3n, 3n, "100%"],
+  [1n, 10_000n, "0.01%"],
+  [1n, 10_001n, "<0.01%"],
+  [2n ** 200n, 2n ** 201n, "50%"],
+  [0n, 0n, "0%"],
+])("the part %s of %s is %s", (part, whole, text) => {
+  expect(partText(part, whole)).toBe(text);
 });
 
 test.each([

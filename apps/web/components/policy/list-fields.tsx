@@ -5,7 +5,7 @@ import type { ChangeEvent } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import { Field, Textarea } from "@/components/ui/field.tsx";
-import { amountText, bpsText, countOf, countText } from "@/lib/format.ts";
+import { amountText, countOf, countText, partText } from "@/lib/format.ts";
 import { readRecipients } from "@/lib/policy-form/policy.ts";
 import { LineProblems } from "./line-problems.tsx";
 import type { PolicyFieldsProps } from "./recipients-fields.tsx";
@@ -65,11 +65,6 @@ export function ListFields({ entries, onChange, problems }: PolicyFieldsProps) {
       {reading.problem === null && <SharesTable shares={reading.shares} sum={reading.sum} />}
     </div>
   );
-}
-
-function partText(share: bigint, sum: bigint): string {
-  const bps = Number((share * 10_000n) / sum);
-  return bps === 0 ? "<0.01%" : bpsText(bps);
 }
 
 function SharesTable({ shares, sum }: Pick<ReturnType<typeof readRecipients>, "shares" | "sum">) {

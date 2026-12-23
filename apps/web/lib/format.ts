@@ -73,6 +73,13 @@ export function bpsText(bps: number): string {
   return `${formatAmount(BigInt(bps), 2)}%`;
 }
 
+/** The share of one recipient, cut off after two decimals: `33.33%`. Anything above zero shows as at least `<0.01%`. */
+export function partText(part: bigint, whole: bigint): string {
+  if (part <= 0n || whole <= 0n) return "0%";
+  const bps = Number((part * 10_000n) / whole);
+  return bps === 0 ? "<0.01%" : bpsText(bps);
+}
+
 export function bytesText(bytes: number): string {
   if (bytes < 1_000) return countOf(bytes, "byte");
   const [size, unit] = bytes < 1_000_000 ? [bytes / 1_000, "KB"] : [bytes / 1_000_000, "MB"];
