@@ -205,13 +205,18 @@ function Wood({ branch, progress, isMatch }: { branch: Branch; progress: number 
 
 type LabelProps = { at: { x: number; y: number }; shift: number; isMono?: boolean; children: string };
 
-/** Text at a point of the drawing. It lives outside the view box, so it doesn't shrink on a phone. */
+/**
+ * Text at a point of the drawing. It lives outside the view box, so it doesn't shrink on a phone. The
+ * letters keep a gap to a leaf that happens to be behind them.
+ */
 function Label({ at, shift, isMono = false, children }: LabelProps) {
   const part = at.x / VIEW.width;
   return (
     <text
-      className={cx("fill-ink text-13", isMono && "font-mono")}
+      className={cx("fill-ink stroke-surface text-13 [paint-order:stroke]", isMono && "font-mono")}
       dy={shift}
+      strokeLinejoin="round"
+      strokeWidth={5}
       textAnchor={part < 0.2 ? "start" : part > 0.8 ? "end" : "middle"}
       x={`${100 * part}%`}
       y={`${(100 * at.y) / VIEW.height}%`}
