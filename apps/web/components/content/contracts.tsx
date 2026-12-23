@@ -62,7 +62,7 @@ export async function Contracts() {
       <DataTable
         caption="The contracts of Azara"
         columns={[
-          { header: "Contract", isTitle: true, cell: ({ name }) => <span className="font-medium">{name}</span> },
+          { header: "Contract", isTitle: true, cell: ({ name }) => <span className="font-medium whitespace-nowrap">{name}</span> },
           { header: "Address", cell: ({ where }) => where ?? <AddressChip address={address} label="Factory address" /> },
           {
             header: "Source code",
