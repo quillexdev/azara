@@ -31,9 +31,12 @@ ok       Epoch         chain 1
 ok       Policy hash   chain 0xabab...abab
 ok       Period start  chain 1767225601
 ok       Period end    chain 1767225661
+         Status        chain Open
 Match. 3 payouts recomputed.`}</CodeBlock>
 
 Each line compares one value in the contract with the one computed from the ledger. If they differ, the line starts with `DIFFERS` and shows both, and the last line says `No match.` Then don't rely on this epoch, and <RepoLink path="/issues">report it</RepoLink>.
+
+The status comes from the contract. A match says that the payouts follow from the ledger, also for an epoch that was cancelled. The last line says so if nobody can claim from it.
 
 In a script, use the exit code: 0 is a match, 1 is no match, and 2 means that the check couldn't be made.
 

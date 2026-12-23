@@ -6,7 +6,8 @@ import { gunzipSync } from "node:zlib";
 import { firstBlockAtOrAfter } from "@azara/chain/blocks";
 import { AzaraError, computeEpoch, hashLedger, isAddress, proofFor, readLedgerHeader, writeResult } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
-import { distributorAbi } from "@azara/protocol/abi";
+import { distributorAbi, EPOCH_STATUSES } from "@azara/protocol/abi";
+import type { EpochStatus } from "@azara/protocol/abi";
 import { createPublicClient, http } from "viem";
 import type { PublicClient } from "viem";
 
@@ -21,6 +22,14 @@ const USAGE = `Usage:
 Run it from a clone of the repository: node packages/cli/src/main.ts <command>`;
 
 const MAX_LEDGER_BYTES = 130 * 1024 * 1024;
+
+/** A match says that the payouts follow from the ledger. Whether anybody can claim them is something else. */
+const NOTES: Partial<Record<EpochStatus, string>> = {
+  Proposed: "The attester hasn't confirmed this epoch yet.",
+  Stale: "The attester didn't confirm this epoch in time, so nobody can claim from it.",
+  Review: "The issuer can still stop this epoch.",
+  Cancelled: "This epoch was cancelled, so nobody can claim from it.",
+};
 
 class UsageError extends Error {}
 
@@ -77,7 +86,11 @@ async function verify(options: { distributor: string; epoch: string; rpc: string
   const client = createPublicClient({ transport: http(options.rpc, { timeout: 30_000 }) });
 
   const chainId = await client.getChainId();
-  const onChain = await client.readContract({ abi: distributorAbi, address, functionName: "epoch", args: [epochId] });
+  const [onChain, statusCode] = await Promise.all([
+    client.readContract({ abi: distributorAbi, address, functionName: "epoch", args: [epochId] }),
+    client.readContract({ abi: distributorAbi, address, functionName: "statusOf", args: [epochId] }),
+  ]);
+  const status = EPOCH_STATUSES[statusCode] ?? "None";
   if (onChain.stored === 0) throw new Error(`epoch ${epochId} does not exist on ${address}`);
 
   const uri = options.ledger === undefined ? await findDataUri(client, address, epochId, onChain.proposedAt) : "";
@@ -104,8 +117,10 @@ async function verify(options: { distributor: string; epoch: string; rpc: string
     console.log(`${chain === computed ? "ok      " : "DIFFERS "} ${name.padEnd(13)} chain ${chain}`);
     if (chain !== computed) console.log(`${" ".repeat(23)}ledger ${computed}`);
   }
+  console.log(`${" ".repeat(9)}${"Status".padEnd(13)} chain ${status}`);
   const matches = rows.every(([, chain, computed]) => chain === computed);
-  console.log(matches ? `Match. ${result.payouts.length} payouts recomputed.` : "No match.");
+  const note = NOTES[status];
+  console.log(`${matches ? `Match. ${result.payouts.length} payouts recomputed.` : "No match."}${note === undefined ? "" : ` ${note}`}`);
   return matches;
 }
 
