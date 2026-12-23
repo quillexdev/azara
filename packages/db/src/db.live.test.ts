@@ -456,6 +456,20 @@ describe("settings", () => {
   });
 });
 
+describe("a connection", () => {
+  it("that breaks inside of a transaction fails the transaction and nothing else", async () => {
+    const work = database.app.db.transaction(async (tx) => {
+      const { rows } = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+      await database.app.db.execute(sql`select pg_terminate_backend(${rows[0]?.pid})`);
+      await sleep(100);
+      await tx.execute(sql`select 1`);
+    });
+    await expect(work).rejects.toThrow();
+    const { rows } = await database.app.db.execute(sql`select 1 as one`);
+    expect(rows).toEqual([{ one: 1 }]);
+  });
+});
+
 describe("singleton lock", () => {
   it("lets one process work at a time", async () => {
     const running: string[] = [];

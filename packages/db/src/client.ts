@@ -36,6 +36,9 @@ export function openDatabase(options: DatabaseOptions): Database {
   };
   const pool = new pg.Pool({ ...connection, max: options.maxConnections ?? 10, statement_timeout: 120_000 });
   pool.on("error", (error) => options.onConnectionError?.(error));
+  // The pool listens only while a connection is idle. One that breaks inside of a transaction would end the
+  // process, although the transaction reports the failure by itself.
+  pool.on("connect", (client) => client.on("error", () => undefined));
   return {
     db: drizzle({ client: pool, schema, casing: "snake_case" }),
     withSingleton: (name, run, lockOptions) => holdLock(connection, name, run, lockOptions),
