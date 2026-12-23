@@ -170,6 +170,24 @@ contract FactoryTest is AzaraTest {
         factory.createSplitter(address(distributor), alice, 0);
     }
 
+    /// A project may already have set the address from a simulation as the receiver of its fees.
+    function test_nobodyElseCanTakeTheAddressOfASplitter() public {
+        address d = address(distributor);
+        uint256 before = vm.snapshotState();
+        vm.prank(owner);
+        address shown = factory.createSplitter(d, owner, 5_000);
+        vm.revertToState(before);
+
+        vm.startPrank(stranger);
+        assertNotEq(factory.createSplitter(d, owner, 5_000), shown);
+        assertNotEq(factory.createSplitter(d, stranger, 1), shown);
+        vm.stopPrank();
+        vm.startPrank(owner);
+        assertEq(factory.createSplitter(d, owner, 5_000), shown);
+        assertNotEq(factory.createSplitter(d, owner, 5_000), shown, "a second one gets its own address");
+        vm.stopPrank();
+    }
+
     function test_createsBothAtOnce() public {
         AzaraFactory.CreateParams memory p = params(ETH);
         uint256 before = vm.snapshotState();

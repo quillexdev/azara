@@ -8,8 +8,8 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 
 /// @title RevenueSplitter
 /// @notice Sends a fixed share of everything it receives to a distributor. The share can never change.
-///         The rest is credited to the beneficiary and withdrawn separately, so a beneficiary that
-///         can't receive funds can't block the distributor.
+///         The rest is credited to the beneficiary and withdrawn separately. If one of the two can't
+///         receive funds, the other still gets its part.
 contract RevenueSplitter is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -24,7 +24,10 @@ contract RevenueSplitter is ReentrancyGuard {
     /// @notice The beneficiary's part that has been released but not withdrawn yet.
     uint256 public owed;
     uint256 public totalReceived;
+    /// @notice What the distributor has got.
     uint256 public totalShared;
+    /// @dev The distributor's part of earlier releases that it couldn't receive. It counts as pending.
+    uint256 private _unsent;
 
     event Released(uint256 received, uint256 shared);
     event Withdrawn(address indexed beneficiary, uint256 amount);
@@ -55,24 +58,39 @@ contract RevenueSplitter is ReentrancyGuard {
         if (asset != address(0)) revert AssetMismatch();
     }
 
-    /// @notice What has arrived since the last release.
+    /// @notice What waits for the next release.
     function pending() public view returns (uint256) {
         uint256 held = _held();
         return held > owed ? held - owed : 0;
     }
 
-    /// @notice Anyone may call this. The distributor's share is rounded up.
+    /// @notice Anyone may call this. The distributor's share is rounded up. If the distributor can't
+    ///         receive it, for example because the asset has frozen its address, the share waits here
+    ///         for the next release.
     function release() external nonReentrant {
-        uint256 amount = pending();
+        uint256 waiting = pending();
         // Sending dust here only makes an empty release possible, which harms nobody.
         // slither-disable-next-line incorrect-equality
-        if (amount == 0) revert NothingToRelease();
-        uint256 shared = Math.mulDiv(amount, shareBps, BPS, Math.Rounding.Ceil);
-        owed += amount - shared;
-        totalReceived += amount;
-        totalShared += shared;
-        emit Released(amount, shared);
-        _send(asset, distributor, shared);
+        if (waiting == 0) revert NothingToRelease();
+        uint256 received = waiting > _unsent ? waiting - _unsent : 0;
+        uint256 rest = received - Math.mulDiv(received, shareBps, BPS, Math.Rounding.Ceil);
+        uint256 shared = waiting - rest;
+        owed += rest;
+        totalReceived += received;
+        // Only the call shows whether the share has arrived. Nothing else that moves funds or changes these
+        // numbers can run during it, because every such function is nonReentrant.
+        if (_sendToDistributor(shared)) {
+            _unsent = 0;
+            totalShared += shared;
+            // forge-lint: disable-next-line(reentrancy-events)
+            emit Released(received, shared);
+        } else {
+            // slither-disable-next-line incorrect-equality
+            if (received == 0) revert TransferFailed(); // nothing has changed since the last attempt
+            _unsent = shared;
+            // forge-lint: disable-next-line(reentrancy-events)
+            emit Released(received, 0);
+        }
     }
 
     /// @notice Anyone may trigger this. The funds always go to the beneficiary.
@@ -109,8 +127,8 @@ contract RevenueSplitter is ReentrancyGuard {
         uint256 held = _held();
         emit ForeignAssetRescued(token, amount);
         _send(token, msg.sender, amount);
-        // Some tokens have a second address that moves the same balances. Paying the difference back
-        // during the call would pass this check, but then nothing has been taken.
+        // Some tokens have a second address that moves the same balances. The check stops that, unless
+        // such a token also calls its receiver: revenue that is let in during the call hides the loss.
         // slither-disable-next-line reentrancy-balance
         if (_held() < held) revert CannotRescueAsset();
     }
@@ -119,9 +137,18 @@ contract RevenueSplitter is ReentrancyGuard {
         return asset == address(0) ? address(this).balance : IERC20(asset).balanceOf(address(this));
     }
 
+    /// @dev Says whether the shared asset has arrived, instead of failing.
+    function _sendToDistributor(uint256 amount) private returns (bool sent) {
+        if (asset != address(0)) return IERC20(asset).trySafeTransfer(distributor, amount);
+        // Only `release` calls this, and it is nonReentrant.
+        // forge-lint: disable-next-item(arbitrary-send-eth, reentrancy-balance, reentrancy-eth)
+        // slither-disable-next-line arbitrary-send-eth,low-level-calls
+        (sent,) = distributor.call{value: amount}("");
+    }
+
     function _send(address token, address to, uint256 amount) private {
         if (token == address(0)) {
-            // `to` is the distributor or the beneficiary. Every caller is nonReentrant.
+            // `to` is the beneficiary. Every caller is nonReentrant.
             // forge-lint: disable-next-item(arbitrary-send-eth, reentrancy-balance)
             // slither-disable-next-line arbitrary-send-eth,low-level-calls
             (bool ok,) = to.call{value: amount}("");

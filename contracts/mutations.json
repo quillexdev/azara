@@ -152,5 +152,54 @@
     "file": "src/AzaraDistributor.sol",
     "find": "        _requireStatus(id, Status.Proposed);\n",
     "replace": "        if (statusOf(id) != Status.Open) _requireStatus(id, Status.Proposed);\n"
+  },
+  {
+    "id": "M23",
+    "breaks": "The owner can take back the policy of a period that has begun",
+    "file": "src/AzaraDistributor.sol",
+    "find": "    function cancelScheduledPolicy() external onlyOwner {\n        _applyDuePolicy();\n",
+    "replace": "    function cancelScheduledPolicy() external onlyOwner {\n"
+  },
+  {
+    "id": "M24",
+    "breaks": "The owner can replace the policy of a period that has begun",
+    "file": "src/AzaraDistributor.sol",
+    "find": "revert InvalidPolicy();\n        _applyDuePolicy();\n",
+    "replace": "revert InvalidPolicy();\n"
+  },
+  {
+    "id": "M25",
+    "breaks": "A cancelled epoch is proposed again with a policy that was announced later",
+    "file": "src/AzaraDistributor.sol",
+    "find": "        _requireSettled(epochCount); // a cancellation would move `start` back into the old policy's time\n",
+    "replace": ""
+  },
+  {
+    "id": "M26",
+    "breaks": "The splitter shares the part of a frozen distributor again",
+    "file": "src/RevenueSplitter.sol",
+    "find": "            _unsent = shared;\n",
+    "replace": ""
+  },
+  {
+    "id": "M27",
+    "breaks": "The splitter counts a share as sent that never arrived",
+    "file": "src/RevenueSplitter.sol",
+    "find": "if (_sendToDistributor(shared)) {",
+    "replace": "if (_sendToDistributor(shared) || true) {"
+  },
+  {
+    "id": "M28",
+    "breaks": "A stranger can take the address of the next splitter",
+    "file": "src/AzaraFactory.sol",
+    "find": "salt: keccak256(abi.encode(msg.sender, _splittersOf[msg.sender]++))",
+    "replace": "salt: bytes32(_splittersOf[address(0)]++)"
+  },
+  {
+    "id": "M29",
+    "breaks": "A release can run inside a rescue of the splitter",
+    "file": "src/RevenueSplitter.sol",
+    "find": "function rescue(address token, uint256 amount) external nonReentrant {",
+    "replace": "function rescue(address token, uint256 amount) external {"
   }
 ]

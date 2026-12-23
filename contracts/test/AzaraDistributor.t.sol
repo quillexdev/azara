@@ -5,6 +5,7 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {AzaraDistributor} from "../src/AzaraDistributor.sol";
+import {AzaraFactory} from "../src/AzaraFactory.sol";
 import {AzaraTest} from "./helpers/AzaraTest.sol";
 import {Payout, Tree} from "./helpers/Tree.sol";
 import {FreezingToken, HookToken, NoReturnToken, StagingUSD, TwoFacedToken} from "./mocks/Tokens.sol";
@@ -404,6 +405,95 @@ contract PolicyTest is AzaraTest {
         vm.prank(owner);
         vm.expectRevert(AzaraDistributor.InvalidPolicy.selector);
         distributor.schedulePolicy(0);
+    }
+
+    /// Announces the new policy for the second period, and pays the first one.
+    function startSecondPeriod() internal {
+        schedule(START);
+        uint256 id = propose(distributor, ROOT, 1 ether);
+        attest(distributor, id);
+        vm.warp(block.timestamp + REVIEW);
+        assertEq(distributor.nextPeriodStart(), START + ROLE_DELAY);
+    }
+
+    /// Otherwise the owner could wait for the end of a period and then choose who gets its money.
+    function test_cannotBeTakenBackOnceItsFirstPeriodHasBegun() public {
+        startSecondPeriod();
+        vm.warp(START + 2 * PERIOD);
+        vm.prank(owner);
+        vm.expectRevert(AzaraDistributor.NothingScheduled.selector);
+        distributor.cancelScheduledPolicy();
+        uint256 id = propose(distributor, ROOT, 1 ether);
+        assertEq(distributor.epoch(id).periodStart, START + PERIOD);
+        assertEq(distributor.epoch(id).policyHash, NEW_POLICY);
+    }
+
+    function test_aLaterScheduleLeavesTheRunningPeriodAlone() public {
+        startSecondPeriod();
+        bytes32 third = keccak256("third policy");
+        vm.warp(START + 9 days);
+        vm.expectEmit(address(distributor));
+        emit AzaraDistributor.PolicyApplied(NEW_POLICY);
+        vm.expectEmit(address(distributor));
+        emit AzaraDistributor.PolicyScheduled(third, START + 16 days);
+        vm.prank(owner);
+        distributor.schedulePolicy(third);
+        assertEq(distributor.policyHash(), NEW_POLICY);
+
+        bytes32[3] memory wanted = [NEW_POLICY, NEW_POLICY, third]; // from day 7, from day 14, from day 21
+        for (uint256 i = 0; i < wanted.length; i++) {
+            uint256 id = propose(distributor, ROOT, 1 ether);
+            assertEq(distributor.epoch(id).policyHash, wanted[i]);
+            attest(distributor, id);
+            vm.warp(block.timestamp + REVIEW);
+        }
+    }
+
+    /// An epoch that can still be cancelled may give its period back, and that one belongs to the old policy.
+    function test_waitsUntilThePeriodBeforeIsSettled() public {
+        schedule(START);
+        uint256 id = propose(distributor, ROOT, 1 ether);
+        bytes[2] memory calls = [
+            abi.encodeCall(distributor.cancelScheduledPolicy, ()),
+            abi.encodeCall(distributor.schedulePolicy, (keccak256("third policy")))
+        ];
+        uint256 proposed = vm.snapshotState();
+        for (uint256 i = 0; i < 3; i++) {
+            vm.warp(START + PERIOD + (i == 1 ? STALE_AFTER + 1 : 0));
+            if (i == 2) attest(distributor, id);
+            for (uint256 j = 0; j < calls.length; j++) {
+                vm.prank(owner);
+                (bool ok, bytes memory reason) = address(distributor).call(calls[j]);
+                assertFalse(ok);
+                assertEq(reason, abi.encodeWithSelector(AzaraDistributor.EpochPending.selector, id));
+            }
+            vm.revertToState(proposed);
+        }
+
+        vm.prank(owner);
+        distributor.cancel(id);
+        vm.prank(owner);
+        distributor.cancelScheduledPolicy();
+        id = propose(distributor, ROOT, 1 ether);
+        assertEq(distributor.epoch(id).policyHash, POLICY);
+    }
+
+    function test_canBeTakenBackUntilItsFirstPeriodBegins() public {
+        AzaraFactory.CreateParams memory p = params(ETH);
+        p.startAt = START + 20 days;
+        distributor = AzaraDistributor(payable(factory.createDistributor(p)));
+        schedule(START);
+        uint256 waiting = vm.snapshotState();
+        vm.warp(START + 20 days - 1);
+        vm.prank(owner);
+        distributor.cancelScheduledPolicy();
+        assertEq(distributor.policyHash(), POLICY);
+
+        vm.revertToState(waiting);
+        vm.warp(START + 20 days);
+        vm.prank(owner);
+        vm.expectRevert(AzaraDistributor.NothingScheduled.selector);
+        distributor.cancelScheduledPolicy();
     }
 }
 

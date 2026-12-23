@@ -6,7 +6,7 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 import {AzaraDistributor} from "../src/AzaraDistributor.sol";
 import {RevenueSplitter} from "../src/RevenueSplitter.sol";
 import {AzaraTest} from "./helpers/AzaraTest.sol";
-import {StagingUSD, TwoFacedToken} from "./mocks/Tokens.sol";
+import {FreezingToken, HookToken, StagingUSD, TwoFacedToken} from "./mocks/Tokens.sol";
 import {CallbackWallet, LegacyPayer, RejectingWallet} from "./mocks/Wallets.sol";
 
 contract SplitterTest is AzaraTest {
@@ -115,6 +115,80 @@ contract SplitterTest is AzaraTest {
         assertEq(address(distributor).balance, 2 ether);
     }
 
+    /// The other way round: the asset has frozen the distributor, and the beneficiary still gets its part.
+    function test_aFrozenDistributorDoesNotBlockTheBeneficiary() public {
+        FreezingToken token = new FreezingToken();
+        address d = address(create(address(token)));
+        RevenueSplitter s = split(d, alice, 2_000);
+        token.mint(address(s), 10_000);
+        token.freeze(d);
+        vm.expectEmit(address(s));
+        emit RevenueSplitter.Released(10_000, 0);
+        s.release();
+        assertEq(s.owed(), 8_000);
+        assertEq(s.pending(), 2_000, "the distributor's part waits");
+        assertEq(s.totalReceived(), 10_000);
+        assertEq(s.totalShared(), 0);
+        s.withdraw();
+        assertEq(token.balanceOf(alice), 8_000);
+
+        // Another attempt changes nothing, and what waits is never split again.
+        vm.expectRevert(RevenueSplitter.TransferFailed.selector);
+        s.release();
+        token.mint(address(s), 1_000);
+        s.release();
+        assertEq(s.owed(), 800);
+        assertEq(s.pending(), 2_200);
+
+        token.thaw(d);
+        vm.expectEmit(address(s));
+        emit RevenueSplitter.Released(0, 2_200);
+        s.release();
+        assertEq(token.balanceOf(d), 2_200);
+        assertEq(s.totalShared(), 2_200);
+        assertEq(s.totalReceived(), 11_000);
+        assertEq(s.owed(), 800);
+        vm.expectRevert(RevenueSplitter.NothingToRelease.selector);
+        s.release();
+    }
+
+    /// Most dollar tokens revert for a frozen account instead of returning false.
+    function test_theBeneficiaryGetsItsPartHoweverTheTransferFails() public {
+        usd.mint(address(usdSplitter), 10_000);
+        bytes memory transfer = abi.encodeCall(usd.transfer, (address(usdDistributor), 3_333));
+        vm.mockCallRevert(address(usd), transfer, "frozen");
+        usdSplitter.release();
+        assertEq(usdSplitter.owed(), 6_667);
+        vm.clearMockedCalls();
+        usdSplitter.release();
+        assertEq(usd.balanceOf(address(usdDistributor)), 3_333);
+
+        RevenueSplitter s = new RevenueSplitter(address(new RejectingWallet(bob)), ETH, alice, 5_000);
+        vm.deal(address(s), 2 ether);
+        s.release();
+        s.withdraw();
+        assertEq(alice.balance, 1 ether);
+        assertEq(s.pending(), 1 ether);
+    }
+
+    /// Some issuers can wipe a frozen balance. What is owed to the beneficiary is never sent to the distributor.
+    function test_sendsNoMoreThanWhatIsLeft() public {
+        FreezingToken token = new FreezingToken();
+        address d = address(create(address(token)));
+        RevenueSplitter s = split(d, alice, 2_000);
+        token.mint(address(s), 10_000);
+        token.freeze(d);
+        s.release();
+        deal(address(token), address(s), 8_500);
+        assertEq(s.pending(), 500);
+        token.thaw(d);
+        s.release();
+        assertEq(token.balanceOf(d), 500);
+        assertEq(s.pending(), 0);
+        s.withdraw();
+        assertEq(token.balanceOf(alice), 8_000);
+    }
+
     function test_theBeneficiaryMovesInTwoSteps() public {
         vm.expectRevert(RevenueSplitter.NotBeneficiary.selector);
         splitter.transferBeneficiary(bob);
@@ -173,6 +247,20 @@ contract SplitterTest is AzaraTest {
         vm.expectRevert(RevenueSplitter.CannotRescueAsset.selector);
         s.rescue(secondFace, 1);
         assertEq(token.balanceOf(address(s)), 100);
+    }
+
+    /// Funds that leave through a release during a rescue would look like a rescued shared asset.
+    function test_rescueCannotBeReentered() public {
+        HookToken foreign = new HookToken();
+        CallbackWallet wallet = new CallbackWallet();
+        RevenueSplitter s = split(address(distributor), address(wallet), 5_000);
+        vm.deal(address(s), 2 ether);
+        foreign.mint(address(s), 1);
+        wallet.prepare(address(s), abi.encodeCall(s.release, ()));
+        assertTrue(wallet.execute(address(s), abi.encodeCall(s.rescue, (address(foreign), 1))));
+        assertTrue(wallet.called());
+        assertFalse(wallet.succeeded());
+        assertEq(address(s).balance, 2 ether);
     }
 
     function test_reenteringPaysNothingMore() public {

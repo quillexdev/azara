@@ -40,6 +40,8 @@ contract AzaraFactory {
 
     mapping(address account => bool) public isDistributor;
     mapping(address account => bool) public isSplitter;
+    /// @dev How many splitters an account has created. It makes the address of the next one unique.
+    mapping(address creator => uint256) private _splittersOf;
 
     event DistributorCreated(
         address indexed distributor,
@@ -108,13 +110,17 @@ contract AzaraFactory {
     }
 
     /// @notice Creates a splitter that feeds one of this factory's distributors.
+    /// @dev The address depends on the creator and every parameter, so nobody else can take one that a
+    ///      simulation has shown.
     function createSplitter(address distributor, address beneficiary, uint16 shareBps)
         public
         returns (address splitter)
     {
         if (!isDistributor[distributor]) revert UnknownDistributor();
         splitter = address(
-            new RevenueSplitter(distributor, AzaraDistributor(payable(distributor)).asset(), beneficiary, shareBps)
+            new RevenueSplitter{salt: keccak256(abi.encode(msg.sender, _splittersOf[msg.sender]++))}(
+                distributor, AzaraDistributor(payable(distributor)).asset(), beneficiary, shareBps
+            )
         );
         isSplitter[splitter] = true;
         // forge-lint: disable-next-line(reentrancy-events)

@@ -218,8 +218,7 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
     function propose(Proposal calldata p) external nonReentrant {
         if (msg.sender != publisher) revert NotPublisher();
         uint256 last = epochCount;
-        Status s = statusOf(last); // None before the first epoch
-        if (s == Status.Proposed || s == Status.Stale || s == Status.Review) revert EpochPending(last);
+        _requireSettled(last);
         if (
             p.epochId != last + 1 || p.root == bytes32(0) || p.dataHash == bytes32(0) || p.total == 0
                 || p.total > p.pool || p.recipients == 0 || p.startBlock >= p.endBlock
@@ -349,16 +348,21 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
         emit RolesApplied(next.publisher, next.attester);
     }
 
-    /// @notice Announces a new policy. It applies to the first period that starts after `roleDelay`.
+    /// @notice Announces a new policy. It applies to the first period that starts after `roleDelay`, and
+    ///         replaces an announced one whose first period hasn't begun.
     function schedulePolicy(bytes32 newPolicyHash) external onlyOwner {
         if (newPolicyHash == bytes32(0)) revert InvalidPolicy();
+        _applyDuePolicy();
         uint64 effectiveAt = _now() + roleDelay;
         pendingPolicy = PendingPolicy(newPolicyHash, effectiveAt);
         emit PolicyScheduled(newPolicyHash, effectiveAt);
     }
 
+    /// @notice Takes an announced policy back, as long as its first period hasn't begun.
     function cancelScheduledPolicy() external onlyOwner {
-        if (pendingPolicy.effectiveAt == 0) revert NothingScheduled();
+        _applyDuePolicy();
+        // slither-disable-next-line incorrect-equality
+        if (pendingPolicy.effectiveAt == 0) revert NothingScheduled(); // zero marks that nothing is scheduled
         delete pendingPolicy;
         emit PolicyScheduleCancelled();
     }
@@ -370,8 +374,8 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
         uint256 held = _held();
         emit ForeignAssetRescued(token, to, amount);
         _send(token, to, amount);
-        // Some tokens have a second address that moves the same balances. Paying the difference back
-        // during the call would pass this check, but then nothing has been taken.
+        // Some tokens have a second address that moves the same balances. The check stops that, unless
+        // such a token also calls its receiver: revenue that is let in during the call hides the loss.
         // slither-disable-next-line reentrancy-balance
         if (_held() < held) revert CannotRescueAsset();
     }
@@ -382,6 +386,23 @@ contract AzaraDistributor is Ownable2Step, ReentrancyGuard {
     }
 
     // ---------------------------------------------------------------- internal
+
+    /// @dev Until claims open, an epoch can be cancelled, and the next one would start where it did.
+    function _requireSettled(uint256 id) private view {
+        Status s = statusOf(id); // None before the first epoch
+        if (s == Status.Proposed || s == Status.Stale || s == Status.Review) revert EpochPending(id);
+    }
+
+    /// @dev Once a period has begun, the owner can't change its policy any more. Without this, the owner
+    ///      could wait for the end of a period and then choose between the old and the announced policy.
+    function _applyDuePolicy() private {
+        uint64 start = nextPeriodStart;
+        uint64 effectiveAt = pendingPolicy.effectiveAt;
+        // slither-disable-next-line incorrect-equality
+        if (effectiveAt == 0 || start < effectiveAt || block.timestamp < start) return; // zero: nothing is scheduled
+        _requireSettled(epochCount); // a cancellation would move `start` back into the old policy's time
+        _applyPolicy(start);
+    }
 
     /// @dev Switches to the scheduled policy when the period starts late enough. Cancelling the epoch
     ///      doesn't switch back.

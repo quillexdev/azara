@@ -26,6 +26,8 @@ contract DistributorHandler is Test {
     uint256 public paid;
     string public violation;
 
+    /// @dev The policy of every period whose beginning is certain.
+    mapping(uint64 periodStart => bytes32) private _rulesOf;
     mapping(uint256 id => address) public proposer;
     mapping(uint256 id => address) public confirmedBy;
     mapping(uint256 id => mapping(address account => uint256)) public timesPaid;
@@ -55,6 +57,21 @@ contract DistributorHandler is Test {
 
     function held() public view returns (uint256) {
         return asset == address(0) ? address(d).balance : IERC20(asset).balanceOf(address(d));
+    }
+
+    /// @dev The policy that the next epoch gets if it is proposed now. Once its period has begun and the
+    ///      epoch before it is settled, this may never change again.
+    function _checkRules() private {
+        uint256 last = d.epochCount();
+        AzaraDistributor.Status s = d.statusOf(last);
+        uint64 start = d.nextPeriodStart();
+        bool isSettled = s != AzaraDistributor.Status.Proposed && s != AzaraDistributor.Status.Stale
+            && s != AzaraDistributor.Status.Review;
+        if (!isSettled || block.timestamp < start) return;
+        (bytes32 announced, uint64 effectiveAt) = d.pendingPolicy();
+        bytes32 rules = effectiveAt != 0 && start >= effectiveAt ? announced : d.policyHash();
+        if (_rulesOf[start] == 0) _rulesOf[start] = rules;
+        else if (_rulesOf[start] != rules) violation = "the rules of a running period changed";
     }
 
     // ------------------------------------------------------------- everyone
@@ -104,6 +121,8 @@ contract DistributorHandler is Test {
         uint256 id = d.epochCount() + 1;
         uint64 start = d.nextPeriodStart();
         if (block.timestamp < start + PERIOD) vm.warp(start + PERIOD);
+        // Most of the time an epoch covers every period that is over.
+        uint64 covered = seed % 3 == 0 ? 1 : (uint64(block.timestamp) - start) / PERIOD;
         uint256 pool = d.available();
         if (pool == 0) return;
 
@@ -122,6 +141,7 @@ contract DistributorHandler is Test {
         if (total == 0) total = 1;
         _nodes[id] = Tree.build(leaves);
 
+        _checkRules();
         address caller = d.publisher();
         vm.prank(caller);
         d.propose(
@@ -132,13 +152,14 @@ contract DistributorHandler is Test {
                 total: uint128(total),
                 pool: pool,
                 periodStart: start,
-                periodEnd: start + PERIOD,
+                periodEnd: start + covered * PERIOD,
                 startBlock: 1,
                 endBlock: 2,
                 recipients: uint32(count),
                 dataURI: ""
             })
         );
+        if (_rulesOf[start] != 0 && d.epoch(id).policyHash != _rulesOf[start]) violation = "an epoch got other rules";
         proposer[id] = caller;
         successes["propose"]++;
     }
@@ -241,9 +262,22 @@ contract DistributorHandler is Test {
         successes["applyRoles"]++;
     }
 
-    function schedulePolicy(uint256 seed) external {
+    function schedulePolicy(uint256 seed) public {
+        _checkRules();
         vm.prank(_owner);
-        d.schedulePolicy(keccak256(abi.encode(seed)));
+        try d.schedulePolicy(keccak256(abi.encode(seed))) {
+            successes["schedulePolicy"]++;
+        } catch {}
+        _checkRules();
+    }
+
+    function cancelScheduledPolicy() public {
+        _checkRules();
+        vm.prank(_owner);
+        try d.cancelScheduledPolicy() {
+            successes["cancelScheduledPolicy"]++;
+        } catch {}
+        _checkRules();
     }
 
     function rescue(uint256 seed, uint256 amount) external {

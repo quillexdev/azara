@@ -79,7 +79,7 @@ abstract contract DistributorInvariants is Test {
         }
     }
 
-    /// Covers I7 and everything else the handler watches while it acts.
+    /// Covers I7, I9 and everything else the handler watches while it acts.
     function invariant_I7_nothingForbiddenHappened() public view {
         assertEq(handler.violation(), "");
     }
@@ -93,7 +93,10 @@ abstract contract DistributorInvariants is Test {
         }
         handler.propose(1, 0);
         handler.cancel(4);
-        string[5] memory actions = ["propose", "attest", "claim", "close", "cancel"];
+        handler.schedulePolicy(1);
+        handler.cancelScheduledPolicy();
+        string[7] memory actions =
+            ["propose", "attest", "claim", "close", "cancel", "schedulePolicy", "cancelScheduledPolicy"];
         for (uint256 i = 0; i < actions.length; i++) {
             assertGt(handler.successes(actions[i]), 0, actions[i]);
         }

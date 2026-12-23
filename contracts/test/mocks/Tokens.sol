@@ -129,6 +129,10 @@ contract FreezingToken is ERC20 {
         frozen[account] = true;
     }
 
+    function thaw(address account) external {
+        frozen[account] = false;
+    }
+
     function transfer(address to, uint256 amount) public override returns (bool) {
         if (frozen[to] || frozen[msg.sender]) return false;
         return super.transfer(to, amount);
