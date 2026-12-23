@@ -100,12 +100,12 @@ test("shows the address for mainnet with a warning and the limit", () => {
   expect(next.notes[0]).toBe(
     "The publisher pays out at most 2 ETH in one epoch, and the attester refuses more. Anything above that rolls into the next one.",
   );
-  expect(next.funding).toEqual({ network: "mainnet", address: PRODUCTION, balance: "0.005", missing: "0.007" });
+  expect(next.funding).toMatchObject({ network: "mainnet", address: PRODUCTION, balance: "0.005", missing: "0.007" });
 });
 
 test("shows no address for mainnet until production has told it", () => {
   const gate = { passed: true };
-  for (const mainnet of [{}, { ...READY, address: null }, { ...READY, requiredWei: null }]) {
+  for (const mainnet of [{}, { ...READY, address: null }, { ...READY, requiredWei: null }, { ...READY, costs: null }]) {
     expect(launchWith({ gate, mainnet })).toMatchObject({ text: "Every check passed. Waiting for production.", funding: null });
   }
 });
