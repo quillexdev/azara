@@ -100,7 +100,7 @@ Tidak ada sesi. Setiap tulisan berupa data beralamat-isi atau pesan bertanda tan
 
 | Endpoint | Isi | Pemeriksaan |
 |---|---|---|
-| `POST /v1/policies` | Policy JSON | Skema `04` §1, bentuk kanonik, token lolos preflight. Mengembalikan `policyHash`. Idempoten |
+| `POST /v1/policies` | Policy JSON | Skema `04` §1, bentuk kanonik, token lolos preflight. `minPool` paling banyak batas per epoch, dan `minAmount` paling banyak yang bisa didapat satu alamat dari pool terbesar (`16` D-100). Mengembalikan `policyHash`. Idempoten |
 | `POST /v1/distributors/:address/profile` | Profil + tanda tangan EIP-712 | Penanda tangan = owner di chain, nonce naik, `deadline` ≤ 10 menit, dengan kelonggaran 1 menit untuk jam yang meleset |
 | `POST /v1/distributors/:address/retry` | `Retry { periodStart, nonce, deadline }` + tanda tangan | Owner, dan job berstatus `CANCELLED_BY_ISSUER`. Setelah pembatalan kedua untuk periode yang sama, publisher menunggu 1 menit, lalu dua kali lebih lama setiap kali, paling lama 1 hari |
 

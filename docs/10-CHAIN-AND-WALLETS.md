@@ -40,7 +40,7 @@ Bila USDG testnet resmi tidak ada, agent mendeploy `StagingUSD` (ERC-20, 6 desim
 - `RPC_URLS_A` (api, indexer, publisher) dan `RPC_URLS_B` (attester): daftar URL dipisah koma, dipakai lewat `fallback` viem. `RPC_URL_PRIMARY` dan `RPC_URL_SECONDARY` dari `owner.env` menjadi yang pertama di daftar masing-masing.
 - Calon tanpa API key untuk mainnet: RPC resmi dan `https://rpc.ordofi.network` (bawaan viem). Penyedia yang disarankan dokumentasi resmi adalah Alchemy, dan yang lain mencakup Chainstack, QuickNode, dan dRPC. Semuanya butuh akun pemilik.
 - **S1:** ukur tiap calon dengan `ops preflight-rpc`: `getLogs` 1.000, 10.000, 100.000 blok; log berumur 30 hari; tag `safe`; `eth_call` di blok 1 jam lalu; 5 permintaan per detik selama 60 detik. Tulis tabelnya di `reports/run-1/S1.md`.
-- Bila tidak ada RPC B independen yang memadai untuk mainnet, **jangan bertanya dan jangan berhenti**. Siapkan production seperti biasa. Butir RPC di gerbang mainnet akan gagal, dan `/launch` menampilkan: `Add a second mainnet RPC as RPC_URLS_B in Railway.`
+- Bila tidak ada RPC B independen yang memadai untuk mainnet, **jangan bertanya dan jangan berhenti**. Siapkan production seperti biasa. Butir RPC di gerbang mainnet akan gagal, dan `/launch` menampilkan: `Mainnet needs a second RPC from another provider. Put its address into owner.env as RPC_URL_SECONDARY.`
 - Browser memakai RPC publik (`NEXT_PUBLIC_RPC_URL`), tidak pernah URL yang berisi API key.
 
 ## 5. Dompet
