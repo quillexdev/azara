@@ -14,12 +14,12 @@ export function Figures({ distributor: { totals, asset } }: { distributor: Distr
       <h2 className="sr-only" id="funds">
         Funds
       </h2>
-      <dl className="grid grid-cols-1 gap-x-12 gap-y-6 border-y border-line py-6 sm:grid-cols-2 lg:grid-cols-4 lg:gap-0 lg:divide-x lg:divide-line">
+      <dl className="grid grid-cols-1 gap-x-12 gap-y-6 border-y border-line py-6 sm:grid-cols-2 xl:grid-cols-4 xl:gap-0 xl:divide-x xl:divide-line">
         {figures.map(({ label, value }) => (
-          <div className="flex min-w-0 flex-col-reverse justify-end gap-1 lg:px-6 lg:first:pl-0 lg:last:pr-0" key={label}>
+          <div className="flex min-w-0 flex-col-reverse justify-end gap-1 xl:px-6 xl:first:pl-0 xl:last:pr-0" key={label}>
             <dt className="text-15 text-muted">{label}</dt>
             <dd className="text-28 font-bold">
-              <Amount asset={asset} value={value} />
+              <Amount asset={asset} className="whitespace-normal!" value={value} />
             </dd>
           </div>
         ))}
