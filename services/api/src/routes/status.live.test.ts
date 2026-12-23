@@ -107,7 +107,7 @@ describe("the attester's engine", () => {
   it("gets no praise for a verdict that cannot be read", async () => {
     await beat("attester", 0, { engine: { engineSha256: "ef".repeat(32) }, rpcIndependent: "yes" });
     expect(await read()).toMatchObject({
-      engine: { level: "rust", engineSha256: "ef".repeat(32), rattleCommit: null, provedAt: null, properties: [] }, attesterRpcIndependent: false,
+      engine: { level: "unknown", engineSha256: "ef".repeat(32), rattleCommit: null, provedAt: null, properties: [] }, attesterRpcIndependent: false,
     });
   });
 });

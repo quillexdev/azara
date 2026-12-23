@@ -10,6 +10,7 @@ import { distributorAbi, EPOCH_STATUSES } from "@azara/protocol/abi";
 import { accountPayoutsResponse, epochResponse, epochsResponse, payoutsResponse, proofResponse } from "@azara/protocol/api";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import lastBuild from "../../../../engine/verdict.json" with { type: "json" };
 import { createWorld, ETHER, fixed, get, getPages, PERIOD, readError, send, shares } from "../testing/world.ts";
 import type { World } from "../testing/world.ts";
 
@@ -157,7 +158,12 @@ describe("an epoch", () => {
     await world.database.attester.db.insert(reviews).values({ ...row, dataHash: `0x${"00".repeat(32)}` });
     expect((await readEpoch(world, address, 1)).review).toBeNull();
     await world.database.attester.db.update(reviews).set({ dataHash });
-    expect((await readEpoch(world, address, 1)).review).toEqual({ verdict: "attested", checks, checkedAt: 1_800_000_000 });
+    // Nobody has published a verdict about an engine with this hash, so nothing is said about it.
+    expect(await readEpoch(world, address, 1)).toMatchObject({
+      review: { verdict: "attested", checks, checkedAt: 1_800_000_000 }, engines: { publisher: "TypeScript", attester: null, attesterLevel: "unknown" },
+    });
+    await world.database.attester.db.update(reviews).set({ engineSha256: lastBuild.engineSha256 });
+    expect((await readEpoch(world, address, 1)).engines).toEqual({ publisher: "TypeScript", attester: "Rust", attesterLevel: "rust" });
   });
 
   it("covers several periods when its length says so, and one when nobody knows the rules", async () => {

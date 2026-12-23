@@ -9,7 +9,7 @@ import lastBuild from "../../../engine/verdict.json" with { type: "json" };
 const BUNDLED = verdictSchema.parse(lastBuild);
 /** Nothing is claimed about an engine that came without a verdict. */
 const NO_VERDICT: Verdict = {
-  level: "rust", engineSha256: "unknown", sourceCommit: "unknown", rattleCommit: null, axioms: [], provedAt: null, properties: [],
+  level: "unknown", engineSha256: "unknown", sourceCommit: "unknown", rattleCommit: null, axioms: [], provedAt: null, properties: [],
 };
 const hashOnly = z.object({ engineSha256: z.string() }).catch({ engineSha256: NO_VERDICT.engineSha256 });
 
@@ -26,7 +26,13 @@ export async function readEngine(db: Db): Promise<{ engine: Verdict; rpcIndepend
   return { engine: verdict.success ? verdict.data : { ...NO_VERDICT, ...hashOnly.parse(reported) }, rpcIndependent };
 }
 
-/** The names of the two engines. The publisher's is the first. */
-export function enginesOf(attesterLevel: EngineLevel) {
-  return { publisher: "TypeScript", attester: attesterLevel === "rust" ? "Rust" : "Rattle", attesterLevel };
+const LANGUAGES: Record<EngineLevel, string | null> = { rust: "Rust", "rattle-safe": "Rattle", "rattle-proved": "Rattle", unknown: null };
+
+/**
+ * The two engines of one epoch. What is proved about the engine of today says nothing about the
+ * one that has checked an older epoch. Null when the attester hasn't checked it yet.
+ */
+export function enginesOf(checkedBy: string | null, today: Verdict) {
+  const verdict = [today, BUNDLED].find(({ engineSha256 }) => engineSha256 === (checkedBy ?? today.engineSha256)) ?? NO_VERDICT;
+  return { publisher: "TypeScript", attester: LANGUAGES[verdict.level], attesterLevel: verdict.level };
 }

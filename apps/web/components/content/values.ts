@@ -34,6 +34,7 @@ export const ENGINE_TEXT: Record<Verdict["level"], string> = {
   "rattle-safe": "Second engine: Rattle. Its build proves memory safety.",
   "rattle-proved":
     "Second engine: Rattle. Its build proves that payouts never exceed the pool and follow the published formula.",
+  unknown: "Second engine: a program that nobody has described yet.",
 };
 
 export type Factory =

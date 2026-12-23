@@ -206,7 +206,8 @@ const epochCommon = {
 
 export const epochsResponse = pageOf(z.object(epochCommon));
 
-export const engineLevelSchema = z.enum(["rust", "rattle-safe", "rattle-proved"]);
+/** `unknown` when an operator has installed an engine whose build nobody has described. */
+export const engineLevelSchema = z.enum(["rust", "rattle-safe", "rattle-proved", "unknown"]);
 
 export const epochResponse = z.object({
   distributor: address,
@@ -239,7 +240,7 @@ export const epochResponse = z.object({
       checkedAt: seconds,
     })
     .nullable(),
-  engines: z.object({ publisher: z.string(), attester: z.string(), attesterLevel: engineLevelSchema }),
+  engines: z.object({ publisher: z.string(), attester: z.string().nullable(), attesterLevel: engineLevelSchema }),
   ...asOf,
 });
 

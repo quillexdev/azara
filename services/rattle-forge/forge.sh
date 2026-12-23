@@ -12,7 +12,8 @@ set -Eeuo pipefail
 RATTLE_COMMIT=3237c1496bb7566637d2bacf51c67d8c984d4e56
 FORGE_DIR=${FORGE_DIR:-/forge}
 ENGINE_DIR=${ENGINE_DIR:-/opt/azara/engine/rattle}
-MIN_MEMORY_GB=20 # the documentation asks for 32, and from 20 on one attempt is worth it
+ENOUGH_MEMORY_GB=32
+MIN_MEMORY_GB=20 # from here on, one attempt is worth it
 MIN_DISK_GB=40
 TOO_SMALL=3
 
@@ -21,7 +22,8 @@ mkdir -p "$FORGE_DIR"/{logs,done,src,toolchain,artifacts}
 say() { echo "$(date -u +%FT%TZ) $*"; }
 
 # Runs a step once. Its output goes to the log, because a healthy build can be
-# silent for an hour.
+# silent for an hour. The step runs on its own and is waited for, because a step
+# inside of "if" would go on after a command that failed.
 once() {
   local name=$1
   shift
@@ -30,7 +32,8 @@ once() {
     return
   fi
   say "$name: started, log in $FORGE_DIR/logs/$name.log"
-  if ! "$@" >"$FORGE_DIR/logs/$name.log" 2>&1; then
+  ("$@") >"$FORGE_DIR/logs/$name.log" 2>&1 &
+  if ! wait $!; then
     say "$name: failed"
     tail -n 40 "$FORGE_DIR/logs/$name.log"
     exit 1
@@ -58,6 +61,9 @@ check_machine() {
   [ "$memory" -ge "$MIN_MEMORY_GB" ] || problems+=("$memory GB of memory, needs at least $MIN_MEMORY_GB")
   [ "$disk" -ge "$MIN_DISK_GB" ] || [ -e "$FORGE_DIR/done/bootstrap" ] ||
     problems+=("$disk GB of free disk, needs at least $MIN_DISK_GB")
+  if [ "$memory" -lt "$ENOUGH_MEMORY_GB" ] && [ -e "$FORGE_DIR/tried" ] && [ ! -e "$FORGE_DIR/done/bootstrap" ]; then
+    problems+=("$memory GB of memory were not enough the last time, needs $ENOUGH_MEMORY_GB")
+  fi
   for flag in avx2 bmi2 fma; do
     grep -qw "$flag" /proc/cpuinfo || problems+=("the processor has no $flag")
   done
@@ -78,6 +84,7 @@ fetch_source() {
 }
 
 bootstrap() {
+  touch "$FORGE_DIR/tried"
   (cd "$FORGE_DIR/src/rattle/antt" && rustup target add x86_64-unknown-linux-musl)
   cd "$FORGE_DIR/src/rattle/rattle"
   ./bootstrap.sh
@@ -92,10 +99,13 @@ try_compiler() {
 
 # Bazel remembers earlier results, and a verdict only counts from a clean build.
 build_engine() {
+  local target="$FORGE_DIR/artifacts/$1"
   cd "$ENGINE_DIR"
   bazel clean --expunge
   bazel build --spawn_strategy=local //azara_engine
-  cp -rL bazel-bin/azara_engine "$FORGE_DIR/artifacts/"
+  rm -rf "$target"
+  mkdir -p "$target"
+  cp -rL bazel-bin/azara_engine "$target/"
 }
 
 check_machine
@@ -104,7 +114,10 @@ once source fetch_source
 once bootstrap bootstrap
 once compiler try_compiler
 if [ -e "$ENGINE_DIR/MODULE.bazel" ]; then
-  once "engine-$(cd "$ENGINE_DIR" && find . -type f | sort | xargs sha256sum | sha256sum | cut -c1-16)" build_engine
+  # Named after its sources, so that a change is built again and never replaces an older result.
+  # What Bazel itself writes into the folder doesn't count.
+  sources=$(cd "$ENGINE_DIR" && find . -type f ! -path './bazel-*' ! -name MODULE.bazel.lock | sort | xargs sha256sum | sha256sum | cut -c1-16)
+  once "engine-$sources" build_engine "$sources"
 else
   say "there is no Rattle engine in this image yet, only the compiler was built"
 fi

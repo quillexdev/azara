@@ -144,6 +144,11 @@ const PROVED_ENGINE = {
   properties: engine.properties.map((property) => ({ ...property, status: property.id === "P6" ? "tested" : "proved" })),
 };
 
+/** And once somebody has installed an engine of which only the hash is known. */
+const FOREIGN_ENGINE = {
+  level: "unknown", engineSha256: "ef".repeat(32), sourceCommit: "unknown", rattleCommit: null, axioms: [], provedAt: null, properties: [],
+};
+
 function statusOfSystem(scenario, entries, now) {
   const isWaiting = scenario === "waiting" || scenario === "closed";
   const hasTrouble = scenario === "mismatch";
@@ -158,7 +163,7 @@ function statusOfSystem(scenario, entries, now) {
     overall: hasTrouble ? "down" : scenario === "empty" ? "delayed" : "operational", contractsReady: !isWaiting, chainId: CHAIN_ID,
     latestBlock: String(blockAt(now)), safeBlock: String(blockAt(now - 900)), services,
     indexerLagSeconds: hasTrouble ? 640 : 4, heldEpochs: entries.filter(({ of }) => of.hold !== null).length, attesterRpcIndependent: !hasTrouble,
-    engine: scenario === "empty" ? PROVED_ENGINE : engine,
+    engine: scenario === "empty" ? PROVED_ENGINE : hasTrouble ? FOREIGN_ENGINE : engine,
     metrics: entries.length === 0
       ? { recomputeMatches: 0, recomputeChecks: 0, onTimeEpochs: 0, totalEpochs: 0 }
       : { recomputeMatches: 52, recomputeChecks: 53, onTimeEpochs: 50, totalEpochs: 53 },

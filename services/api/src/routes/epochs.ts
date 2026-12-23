@@ -84,8 +84,6 @@ export function addEpochs(app: App, context: ApiContext): void {
       readPolicies(db, [epoch.policyHash]), readAssets(context, [row.asset]), readEngine(db),
     ]);
     const policy = policyOf(epoch.policyHash);
-    // What is proved about the engine of today says nothing about an older one.
-    const level = review === null || review.engineSha256 === engine.engineSha256 ? engine.level : "rust";
 
     const body: EpochResponse = {
       distributor: address,
@@ -107,7 +105,7 @@ export function addEpochs(app: App, context: ApiContext): void {
       review: review === null
         ? null
         : { verdict: review.verdict, checks: review.checks, checkedAt: Math.floor(review.checkedAt.getTime() / 1_000) },
-      engines: enginesOf(level),
+      engines: enginesOf(review?.engineSha256 ?? null, engine),
       ...asOf(head),
     };
     return c.json(body, 200, { "Cache-Control": CACHE.live });

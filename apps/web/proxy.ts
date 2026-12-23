@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { createPublicClient, http } from "viem";
 import { api } from "@/lib/api.ts";
 import { settings } from "@/lib/config.ts";
 import { CLOSED_HEADER, createGate, OPENING_PATH, opensWhileClosed } from "@/lib/gate.ts";
@@ -9,7 +10,14 @@ import { isPreview, PREVIEW_COOKIE } from "@/lib/preview.ts";
 
 const GATE_TIMEOUT_MS = 2_000;
 
-const isSiteClosed = createGate(() => api.config({ signal: AbortSignal.timeout(GATE_TIMEOUT_MS) }));
+const isSiteClosed = createGate({ load: () => api.config({ signal: AbortSignal.timeout(GATE_TIMEOUT_MS) }), guess: lacksContracts });
+
+/** Production opens after its contracts exist, so without them it is closed, whatever the API would say. */
+async function lacksContracts(): Promise<boolean> {
+  if (settings.env !== "production") return false;
+  const client = createPublicClient({ transport: http(settings.rpcUrl, { retryCount: 0, timeout: GATE_TIMEOUT_MS }) });
+  return (await client.getCode({ address: settings.factory })) === undefined;
+}
 
 /** Next finds the nonce in this header and puts it on every script and style it writes. */
 function contentSecurityPolicy(nonce: string): string {

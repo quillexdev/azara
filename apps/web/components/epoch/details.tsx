@@ -53,7 +53,8 @@ export function EpochDetails({ epoch, token }: Props) {
           <Row label="Checks">
             <Text>{VERDICTS[review.verdict]}</Text>
             <Note>
-              Checked on {dateText(review.checkedAt)}. The publisher&apos;s engine is written in {engines.publisher}, the attester&apos;s in {engines.attester}.
+              Checked on {dateText(review.checkedAt)}. The publisher&apos;s engine is written in {engines.publisher}
+              {engines.attester === null ? "" : `, the attester's in ${engines.attester}`}.
             </Note>
             <Disclosure summary="What the attester checked">
               <ul className="grid grid-cols-1 gap-2">

@@ -103,7 +103,7 @@ export const chainVariables = {
 
 function parseAssets(chainId: number, list: string, limits: string): Asset[] {
   const maxPools = new Map(limits.split(",").map((entry) => entry.split("=").map((part) => part.trim()) as [string, string]));
-  return list.split(",").map((entry) => {
+  return list.split(",").map((entry, index) => {
     const [symbol = "", address, decimals, name] = entry.trim().split(":");
     const known = KNOWN_ASSETS[chainId]?.[symbol];
     const custom = address?.toLowerCase();
@@ -113,16 +113,16 @@ function parseAssets(chainId: number, list: string, limits: string): Asset[] {
         : isAddress(custom) && name !== undefined && isDecimal(decimals ?? "")
           ? { address: custom, symbol, name, decimals: Number(decimals) }
           : undefined;
-    if (asset === undefined) throw new Error(`SUPPORTED_ASSETS: "${entry}" is not known on chain ${chainId}`);
+    if (asset === undefined) throw new Error(`SUPPORTED_ASSETS: entry ${index + 1} is not known on this chain`);
     const maxPool = maxPools.get(symbol);
-    if (maxPool === undefined) throw new Error(`MAX_POOL has no limit for ${symbol}`);
+    if (maxPool === undefined) throw new Error(`MAX_POOL has no limit for entry ${index + 1} of SUPPORTED_ASSETS`);
     return { ...asset, maxPool: parseAmount(maxPool, asset.decimals) };
   });
 }
 
 export function readChainConfig(variables: z.infer<z.ZodObject<typeof chainVariables>>): ChainConfig {
   const { APP_ENV: appEnv, CHAIN_ID: chainId } = variables;
-  if (CHAIN_IDS[appEnv] !== chainId) throw new Error(`CHAIN_ID ${chainId} does not belong to ${appEnv}`);
+  if (CHAIN_IDS[appEnv] !== chainId) throw new Error("CHAIN_ID does not belong to APP_ENV");
   if (appEnv === "production" && variables.SUPPORTED_ASSETS.includes(":")) {
     throw new Error("SUPPORTED_ASSETS: production accepts only the assets that were checked on chain");
   }

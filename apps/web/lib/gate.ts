@@ -15,13 +15,22 @@ export function opensWhileClosed(pathname: string): boolean {
   return ALWAYS_OPEN.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
+type Sources = {
+  /** The API, which knows it. */
+  load: () => Promise<Pick<ConfigResponse, "env" | "siteOpen">>;
+  /** Whether the site can't be open yet, asked while the API has never answered. */
+  guess: () => Promise<boolean>;
+  now?: () => number;
+};
+
 /**
  * Remembers the answer for a few seconds, so that a page doesn't wait for it every time. When the
- * API is silent the last answer stays. Before the first answer the site counts as open: a live site
- * must never claim that it isn't, and pages without a configuration refuse every transaction anyway.
+ * API is silent, the last answer stays. While nobody has answered, the site counts as open: a live
+ * site must never claim that it isn't, and pages without a configuration refuse every transaction
+ * anyway.
  */
-export function createGate(load: () => Promise<Pick<ConfigResponse, "env" | "siteOpen">>, now: () => number = Date.now) {
-  let isClosed = false;
+export function createGate({ load, guess, now = Date.now }: Sources) {
+  let isClosed: boolean | null = null;
   let checkedAt = Number.NEGATIVE_INFINITY;
   let pending: Promise<void> | null = null;
 
@@ -30,7 +39,8 @@ export function createGate(load: () => Promise<Pick<ConfigResponse, "env" | "sit
       const { env, siteOpen } = await load();
       isClosed = env === "production" && !siteOpen;
     } catch {
-      // Keep the last answer. The pages show by themselves that the API is down.
+      // The pages show by themselves that the API is down.
+      isClosed ??= await guess().catch(() => null);
     }
     checkedAt = now();
   };
@@ -42,6 +52,6 @@ export function createGate(load: () => Promise<Pick<ConfigResponse, "env" | "sit
       });
       await pending;
     }
-    return isClosed;
+    return isClosed ?? false;
   };
 }
