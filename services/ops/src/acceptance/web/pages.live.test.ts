@@ -26,12 +26,14 @@ afterEach(() => {
 });
 
 async function show(body: string, use: (page: Page) => Promise<void>, head = ""): Promise<void> {
-  const page = await browser.newPage({ viewport: { width: 360, height: 640 } });
-  await page.setContent(`<!DOCTYPE html><html lang="en"><head><title>Azara</title>${head}</head><body><main><h1>Azara</h1>${body}</main></body></html>`);
+  // Axe opens a page of its own next to it, which it only can in a context like this.
+  const context = await browser.newContext({ viewport: { width: 360, height: 640 } });
   try {
+    const page = await context.newPage();
+    await page.setContent(`<!DOCTYPE html><html lang="en"><head><title>Azara</title>${head}</head><body><main><h1>Azara</h1>${body}</main></body></html>`);
     await use(page);
   } finally {
-    await page.close();
+    await context.close();
   }
 }
 
