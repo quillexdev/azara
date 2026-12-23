@@ -58,6 +58,20 @@ export function unopenedText(status: EpochState): "Not open yet" | "Never opened
   }
 }
 
+/** What came of the checks. The attester decides first, and its transaction can still fail or come too late. */
+export function verdictText(status: EpochState, verdict: NonNullable<EpochResponse["review"]>["verdict"]): string {
+  switch (verdict) {
+    case "attested":
+      return "Every check passed.";
+    case "cancelled":
+      return "The attester has refused this epoch.";
+    case "rechecking":
+      return unopenedText(status) === "Never opened"
+        ? "Something didn't match, and the attester never decided."
+        : "Something didn't match. The attester reads everything again before it decides.";
+  }
+}
+
 export function cancelledText({ cancelledBy, review }: Pick<EpochResponse, "cancelledBy" | "review">): string {
   switch (cancelledBy) {
     case "issuer":
@@ -65,8 +79,8 @@ export function cancelledText({ cancelledBy, review }: Pick<EpochResponse, "canc
     case "publisher":
       return "Cancelled by the publisher";
     case "attester":
-      // Azara's attester never cancels for another reason. Nobody knows the reasons of somebody else's.
-      return review === null ? "Cancelled by the attester" : "Cancelled by the attester: results didn't match";
+      // Without a refusal on record nobody knows the reason, for example with the attester of somebody else.
+      return review?.verdict === "cancelled" ? "Cancelled by the attester: results didn't match" : "Cancelled by the attester";
     case "anyone":
       return "Cancelled after it had expired";
     case null:

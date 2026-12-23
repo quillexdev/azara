@@ -1,7 +1,7 @@
 import { epochStatusSchema } from "@azara/protocol/api";
 import type { EpochResponse } from "@azara/protocol/api";
 import { describe, expect, test } from "vitest";
-import { cancelledText, timelineOf, unopenedText } from "./timeline.ts";
+import { cancelledText, timelineOf, unopenedText, verdictText } from "./timeline.ts";
 
 const TX = { propose: "0x01", attest: "0x02", cancel: "0x03", close: "0x04" } as const;
 const TIMES = { reviewPeriod: 100, staleAfter: 1_000 };
@@ -58,9 +58,18 @@ test("promises claims only for an epoch that can still open", () => {
   expect(saying(null)).toEqual(["open", "ended", "closed"]);
 });
 
+test("says what came of the checks, also when the attester was too late to decide", () => {
+  expect(verdictText("review", "attested")).toBe("Every check passed.");
+  expect(verdictText("cancelled", "cancelled")).toBe("The attester has refused this epoch.");
+  expect(verdictText("proposed", "rechecking")).toBe("Something didn't match. The attester reads everything again before it decides.");
+  expect(verdictText("stale", "rechecking")).toBe("Something didn't match, and the attester never decided.");
+  expect(verdictText("cancelled", "rechecking")).toBe("Something didn't match, and the attester never decided.");
+});
+
 test("says who cancelled an epoch, and why only when that is known", () => {
-  const review = { verdict: "cancelled", checks: [], checkedAt: 6_100 } as const;
-  expect(cancelledText({ cancelledBy: "attester", review: { ...review, checks: [] } })).toBe("Cancelled by the attester: results didn't match");
+  const review = { checks: [], checkedAt: 6_100 };
+  expect(cancelledText({ cancelledBy: "attester", review: { ...review, verdict: "cancelled" } })).toBe("Cancelled by the attester: results didn't match");
+  expect(cancelledText({ cancelledBy: "attester", review: { ...review, verdict: "attested" } })).toBe("Cancelled by the attester");
   expect(cancelledText({ cancelledBy: "attester", review: null })).toBe("Cancelled by the attester");
   expect(cancelledText({ cancelledBy: "publisher", review: null })).toBe("Cancelled by the publisher");
   expect(cancelledText({ cancelledBy: "anyone", review: null })).toBe("Cancelled after it had expired");

@@ -68,7 +68,8 @@ function StatusText({ epoch: { status, claimableAt, expiresAt, review }, times, 
       return (
         <>
           {/* Nobody can tell what the attester of a stranger has compared. */}
-          {review === null ? "The attester has confirmed it." : "The attester reached the same result."} The issuer can still stop the epoch.
+          {review?.verdict === "attested" ? "The attester reached the same result." : "The attester has confirmed it."} The issuer can still stop the
+          epoch.
           {claimableAt !== null && (
             <>
               {" "}

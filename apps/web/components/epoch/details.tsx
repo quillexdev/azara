@@ -7,6 +7,7 @@ import { HashChip } from "@/components/ui/hash-chip.tsx";
 import { CheckIcon, CrossIcon } from "@/components/ui/icons.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
 import { bytesText, countText } from "@/lib/format.ts";
+import { unopenedText, verdictText } from "./timeline.ts";
 
 type Props = {
   epoch: EpochResponse;
@@ -43,7 +44,7 @@ export function EpochDetails({ epoch, token }: Props) {
           <HashChip hash={policyHash} label="Policy hash" />
           {policy === null && <Note>Nobody has published the rules behind this hash.</Note>}
         </Row>
-        {epoch.status !== "cancelled" && (
+        {unopenedText(epoch.status) !== "Never opened" && (
           <Row label="Dust">
             <Text>
               <Dust epoch={epoch} />
@@ -61,11 +62,11 @@ export function EpochDetails({ epoch, token }: Props) {
 }
 
 /** Azara only knows what its own attester has compared. */
-function Checks({ epoch: { review, engines } }: { epoch: EpochResponse }) {
+function Checks({ epoch: { status, review, engines } }: { epoch: EpochResponse }) {
   if (review === null) return <Text>The attester has confirmed this epoch. Azara has no record of what it checked.</Text>;
   return (
     <>
-      <Text>{VERDICTS[review.verdict]}</Text>
+      <Text>{verdictText(status, review.verdict)}</Text>
       <Note>
         Checked on <Moment at={review.checkedAt} />. The publisher&apos;s engine is written in {engines.publisher}
         {engines.attester === null ? "" : `, the attester's in ${engines.attester}`}.
@@ -86,12 +87,6 @@ function Checks({ epoch: { review, engines } }: { epoch: EpochResponse }) {
     </>
   );
 }
-
-const VERDICTS: Record<NonNullable<EpochResponse["review"]>["verdict"], string> = {
-  attested: "The attester has confirmed this epoch.",
-  cancelled: "The attester has refused this epoch.",
-  rechecking: "Something didn't match. The attester reads everything again before it decides.",
-};
 
 /** Whose rules these are can only be said in full while the token is still the one of the distributor. */
 function recipientsOf({ policy, recipients }: EpochResponse, token: Asset | null): Recipients {
