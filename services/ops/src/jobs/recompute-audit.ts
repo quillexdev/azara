@@ -59,8 +59,9 @@ export function createRecomputeAudit({ db, client, env, config, operators, alert
       for (const epoch of chosen) {
         const problem = await audit(epoch, signal);
         if (problem === null) continue;
-        problems.push(`epoch ${epoch.id} of ${epoch.distributor}: ${problem}`);
-        alert("RECOMPUTE_MISMATCH", `epoch ${epoch.id} of ${epoch.distributor} can't be recomputed: ${problem}`);
+        const what = `epoch ${epoch.id} of ${epoch.distributor}`;
+        problems.push(`${what}: ${problem}`);
+        alert("RECOMPUTE_MISMATCH", `${what} can't be recomputed: ${problem}`, {}, what);
       }
       // The status page adds these two numbers up over all runs.
       return {

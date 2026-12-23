@@ -111,7 +111,8 @@ export function createDriftCheck(ops: Source & Pick<Ops, "alert">): Job {
       const [first] = differences;
       if (first !== undefined) {
         const { field, distributor, database, chain } = first;
-        ops.alert("DRIFT", `${field} of ${distributor} is ${database} in the database and ${chain} on chain`, { differences: differences.length });
+        const what = `${field} of ${distributor}`;
+        ops.alert("DRIFT", `${what} is ${database} in the database and ${chain} on chain`, { differences: differences.length }, what);
       }
       const summary = { block, distributors: compared, epochs: known, differences: differences.slice(0, SHOWN) };
       return { passed: differences.length === 0, summary };

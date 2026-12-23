@@ -1,4 +1,6 @@
 import { freePort } from "@azara/chain/testing/ports";
+import { DrizzleQueryError } from "drizzle-orm";
+import { InvalidParamsRpcError, RpcRequestError } from "viem";
 import type { PublicClient } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -8,7 +10,7 @@ import { readEnv } from "./env.ts";
 import { startHealthServer } from "./health.ts";
 import { censor, createLogger, reasonOf } from "./log.ts";
 import { isSignedRequest, signRequest } from "./peer.ts";
-import { repeat } from "./repeat.ts";
+import { pauseAfter, repeat } from "./repeat.ts";
 import { noteTransactions } from "./transactions.ts";
 
 const log = createLogger("test", "test", "0000000");
@@ -62,6 +64,18 @@ describe("censor", () => {
   it("keeps it out of a reason, whatever was thrown", () => {
     expect(reasonOf(broken)).toBe("HTTP request failed. URL: https://rpc.example/…");
     expect(reasonOf("no answer from https://rpc.example/v2/my-api-key")).toBe("no answer from https://rpc.example/…");
+  });
+
+  it("gives the words of the other side, and not the long request that it has refused", () => {
+    const body = { method: "eth_call", params: [{ data: `0x${"00".repeat(100_000)}` }] };
+    const answer = { code: -32_602, message: "historical state 88bbaec0 is not available" };
+    const refused = new InvalidParamsRpcError(new RpcRequestError({ body, error: answer, url: "https://rpc.example/v2/my-api-key" }));
+    expect(refused.message.length).toBeGreaterThan(100_000);
+    expect(reasonOf(refused)).toBe(
+      "Invalid parameters were provided to the RPC method. Double check you have provided the correct parameters. historical state 88bbaec0 is not available",
+    );
+    const lost = new DrizzleQueryError("insert into payouts", Array.from({ length: 10_000 }, () => "0x00"), new Error("Connection terminated unexpectedly"));
+    expect(reasonOf(lost)).toBe("the database: Connection terminated unexpectedly");
   });
 });
 
@@ -125,6 +139,23 @@ describe("repeat", () => {
     expect(alert.mock.calls.map(([code, message]) => [code, message])).toEqual([["TASK_FAILING", 'the task "test" has not worked for minutes']]);
   });
 
+  it("raises no alarm about a single failure, however long ago the last success was", async () => {
+    const stop = new AbortController();
+    const alert = vi.fn();
+    let rounds = 0;
+    await repeat({ name: "prune", everyMs: 300, limitMs: 1_000, signal: stop.signal, log, alert, alarmAfterMs: 100 }, () => {
+      rounds += 1;
+      if (rounds === 3) stop.abort();
+      return rounds === 2 ? Promise.reject(new Error("no answer")) : Promise.resolve();
+    });
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it("tries again after a minute at most, also when the turn of a task comes once an hour", () => {
+    expect([0, 1, 9].map((failures) => pauseAfter(failures, 3_600_000))).toEqual([3_600_000, 60_000, 60_000]);
+    expect([0, 1, 2, 9].map((failures) => pauseAfter(failures, 5_000))).toEqual([5_000, 10_000, 20_000, 60_000]);
+  });
+
   it("tells a slow round to stop", async () => {
     const stop = new AbortController();
     let reason: unknown;
@@ -185,10 +216,15 @@ describe("noteTransactions", () => {
     note({ type: "sent", purpose, hash });
     note({ type: "failed", purpose, error: "TooEarly" });
     note({ type: "late", purpose, hash });
+    note({ type: "held", purpose, error: "it could cost 0.2 ETH" });
     expect(info.mock.calls).toEqual([
       [{ purpose, txHash: hash }, "transaction sent"], [{ purpose, error: "TooEarly" }, "transaction failed"], [{ purpose, txHash: hash }, "transaction late"],
+      [{ purpose, error: "it could cost 0.2 ETH" }, "transaction held"],
     ]);
-    expect(alert.mock.calls).toEqual([["TASK_FAILING", "a transaction has been waiting to be mined for minutes", { purpose, txHash: hash }]]);
+    expect(alert.mock.calls).toEqual([
+      ["TASK_FAILING", "a transaction has been waiting to be mined for minutes", { purpose, txHash: hash }],
+      ["FEE_TOO_HIGH", "transactions wait, because one could cost more than MAX_TX_FEE_WEI", { purpose, reason: "it could cost 0.2 ETH" }],
+    ]);
   });
 });
 
@@ -204,25 +240,64 @@ describe("Alerts", () => {
     expect(alerts.recent.map(({ code }) => code)).toEqual(["LOW_GAS", "EPOCH_HELD"]);
   });
 
-  it("tries again when the webhook refuses, and sends the same alarm anew when nobody got it", async () => {
-    vi.useFakeTimers();
-    const send = vi.fn(() => Promise.resolve(new Response(null, { status: 429 })));
+  const HOUR = 3_600_000;
+  /** Alarms for a webhook that refuses everything until `heal` is called. */
+  function refusing() {
+    vi.useFakeTimers({ now: new Date("2026-12-23T06:00:00.000Z") });
+    const send = vi.fn((_url: string, _init: { body: string }) => Promise.resolve(new Response(null, { status: 429 })));
     vi.stubGlobal("fetch", send);
     const alerts = new Alerts({ log, webhook: "https://hooks.example/abc", origin: "test publisher" });
-    const raise = () => { alerts.raise("LOW_GAS", "the publisher needs gas"); };
-    raise();
+    return { alerts, send, heal: () => void send.mockImplementation(() => Promise.resolve(new Response())) };
+  }
+
+  it("tries again until the webhook takes an alarm, because many are raised only once", async () => {
+    const { alerts, send, heal } = refusing();
+    alerts.raise("UNEXPECTED_PROPOSAL", "epoch 7 was proposed with our key");
     await vi.advanceTimersByTimeAsync(5_000);
     expect(send).toHaveBeenCalledTimes(2);
-    raise(); // the first one is still on its way
-    await vi.advanceTimersByTimeAsync(3_600_000);
+    await vi.advanceTimersByTimeAsync(HOUR);
     expect(send).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(9 * HOUR);
+    expect(send).toHaveBeenCalledTimes(14);
+    alerts.raise("UNEXPECTED_PROPOSAL", "epoch 7 was proposed with our key"); // the first one is still on its way
+    expect(send).toHaveBeenCalledTimes(14);
 
-    send.mockResolvedValue(new Response());
-    raise();
-    await vi.advanceTimersByTimeAsync(3_600_000);
-    expect(send).toHaveBeenCalledTimes(6);
-    raise();
-    expect(send).toHaveBeenCalledTimes(6);
+    heal();
+    await vi.advanceTimersByTimeAsync(3 * HOUR);
+    expect(send).toHaveBeenCalledTimes(15);
+    const { content } = JSON.parse(send.mock.calls.at(-1)?.[1].body ?? "") as { content: string };
+    expect(content).toBe("[test publisher] critical: UNEXPECTED_PROPOSAL (since 2026-12-23T06:00:00.000Z). epoch 7 was proposed with our key");
+  });
+
+  it("knows an alarm again whose text names another amount each time, also after a restart", async () => {
+    const { alerts, send, heal } = refusing();
+    heal();
+    const lack = (amount: string) => {
+      alerts.raise("LOW_GAS", `publisher will run out of gas. Send ${amount} ETH`, {}, "publisher");
+    };
+    for (const amount of ["0.1", "0.2", "0.3"]) lack(amount);
+    expect(send).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(6 * HOUR);
+    lack("0.4");
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(alerts.recent.map(({ message }) => message)).toEqual(["publisher will run out of gas. Send 0.4 ETH"]);
+
+    const next = new Alerts({ log, webhook: null, origin: "test publisher" });
+    next.restore(alerts.recent);
+    next.raise("LOW_GAS", "publisher will run out of gas. Send 0.5 ETH", {}, "publisher");
+    expect(next.recent.map(({ message }) => message)).toEqual(["publisher will run out of gas. Send 0.5 ETH"]);
+  });
+
+  it("gives up an alarm that newer ones have replaced, and raises it anew after that", async () => {
+    const { alerts, send, heal } = refusing();
+    alerts.raise("EPOCH_HELD", "epoch 3 is on hold");
+    for (let i = 0; i < 20; i++) alerts.raise("EPOCH_HELD", `the next epoch of distributor ${i} waits`);
+    await vi.advanceTimersByTimeAsync(0);
+    heal();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(send).toHaveBeenCalledTimes(21 + 20);
+    alerts.raise("EPOCH_HELD", "epoch 3 is on hold");
+    expect(send).toHaveBeenCalledTimes(42);
   });
 
   it("keeps what an earlier process has raised", () => {

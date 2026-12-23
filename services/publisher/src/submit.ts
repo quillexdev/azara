@@ -247,7 +247,8 @@ function reportHold(
   { code, reason }: { code: HoldCode | null; reason: string },
 ): void {
   if (weighAmount(config, asset, funds) < WORTH_A_LOOK) return;
-  alert("EPOCH_HELD", `the next epoch of ${address} waits: ${reason}`, { distributor: address, code });
+  // The reason can name amounts and blocks, which are others at every attempt.
+  alert("EPOCH_HELD", `the next epoch of ${address} waits: ${reason}`, { distributor: address, code }, `${address} ${code ?? "failed"}`);
 }
 
 type Build = {

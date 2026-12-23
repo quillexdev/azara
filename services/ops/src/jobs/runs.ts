@@ -5,7 +5,7 @@ import type { Db } from "@azara/db";
 import { opsRuns } from "@azara/db/schema";
 import { toJson } from "@azara/protocol";
 import { reasonOf, repeat } from "@azara/shared";
-import type { AlertCode, Logger } from "@azara/shared";
+import type { AlertCode, Logger, Raise } from "@azara/shared";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import type { Outcome } from "../command.ts";
 
@@ -27,7 +27,7 @@ export type Job = {
 /** How long to wait after a run that passed, and after one that didn't. */
 export type Schedule = { everyMs: number; retryMs: number };
 
-export type Place = { db: Db; commit: string; log: Logger; alert: (code: AlertCode, message: string, context?: Record<string, unknown>) => void };
+export type Place = { db: Db; commit: string; log: Logger; alert: Raise };
 
 /** The newest run of a command that has ended, of one version or of any. */
 export async function lastRun(db: Db, command: string, commit?: string): Promise<typeof opsRuns.$inferSelect | null> {

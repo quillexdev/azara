@@ -1,7 +1,11 @@
+import { DrizzleQueryError } from "drizzle-orm";
 import { pino, stdSerializers } from "pino";
 import type { Logger } from "pino";
+import { BaseError } from "viem";
 
 export type { Logger } from "pino";
+
+const LONGEST_REASON = 500;
 
 /** Hides what a URL may carry besides its host: a password, or an API key in the path. */
 export function censor(text: string): string {
@@ -22,8 +26,14 @@ function isPlain(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && [Object.prototype, null].includes(Object.getPrototypeOf(value) as object | null);
 }
 
-/** What went wrong, in words that may leave the service: errors of viem and pg quote the address they were talking to. */
+/**
+ * What went wrong, in words that may leave the service: errors of viem and pg quote the address they were
+ * talking to. Those of viem and drizzle also repeat the whole request, which can have hundreds of thousands
+ * of characters, and what the other side has answered comes after that or not at all.
+ */
 export function reasonOf(error: unknown): string {
+  if (error instanceof BaseError) return censor(`${error.shortMessage} ${error.details}`.replace(/\s+/g, " ").trim()).slice(0, LONGEST_REASON);
+  if (error instanceof DrizzleQueryError && error.cause !== undefined) return censor(`the database: ${error.cause.message}`).slice(0, LONGEST_REASON);
   return censor(error instanceof Error ? error.message : String(error));
 }
 

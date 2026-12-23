@@ -6,7 +6,7 @@ import { heartbeats } from "@azara/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { Alerts } from "./alerts.ts";
-import type { AlertCode } from "./alerts.ts";
+import type { Raise } from "./alerts.ts";
 import { readEnv } from "./env.ts";
 import { startHealthServer } from "./health.ts";
 import { createLogger } from "./log.ts";
@@ -34,7 +34,7 @@ export type Service<Env> = {
   signal: AbortSignal;
   /** Changes what the next heartbeat says. */
   report: (detail: Partial<HeartbeatDetail>) => void;
-  alert: (code: AlertCode, message: string, context?: Record<string, unknown>) => void;
+  alert: Raise;
 };
 
 export type ServiceOptions<Shape extends z.ZodRawShape, Prepared> = {
@@ -145,8 +145,8 @@ export async function startService<Shape extends z.ZodRawShape, Prepared>(
         log.info("started");
         await options.run({
           env, log, database, signal, report,
-          alert: (code, message, context) => {
-            alerts.raise(code, message, context);
+          alert: (...alarm) => {
+            alerts.raise(...alarm);
           },
         }, prepared);
       } finally {

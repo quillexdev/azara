@@ -36,7 +36,7 @@ export type HeartbeatDetail = {
   /** When it began to work. Tells a service that was started anew from one that kept running. */
   startedAt?: string;
   /** The last alarms, newest first. */
-  alerts?: { code: string; message: string; at: string }[];
+  alerts?: { code: string; message: string; at: string; about?: string }[];
   [key: string]: unknown;
 };
 /** What /launch shows of a step, and whatever else the step has to remember. */

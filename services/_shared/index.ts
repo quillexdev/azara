@@ -1,4 +1,4 @@
-export type { AlertCode } from "./alerts.ts";
+export type { AlertCode, Raise } from "./alerts.ts";
 export { connect, waitForFactory } from "./contracts.ts";
 export { readEnv } from "./env.ts";
 export { startHealthServer } from "./health.ts";
