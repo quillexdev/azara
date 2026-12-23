@@ -585,6 +585,27 @@ describe("a crash", () => {
   });
 });
 
+it("raises an alarm when a proposal fails again and again", async () => {
+  const azara = await deployAzara(chain);
+  const call = () => Promise.reject(new Error("the connection broke"));
+  const { db, index, publish, jobs, alerts } = await start(azara, { client: { ...chain.reader, call } as PublicClient });
+  const { address } = await open(azara, db, fixed());
+  await chain.wait(PERIOD);
+  await index();
+  const failAgain = async (attempt: number) => {
+    await publish().catch(() => undefined); // computes the epoch, but can't send its transaction
+    await db.update(outboxTxs).set({ status: "failed", error: "NotPublisher" });
+    await db.update(epochJobs).set({ attempt });
+    await publish().catch(() => undefined);
+    expect(await jobs(address)).toMatchObject([{ state: "building", attempt: attempt + 1, lastError: "NotPublisher" }]);
+    await hurry(db);
+  };
+  await failAgain(6);
+  expect(alerts).toEqual([]);
+  await failAgain(7);
+  expect(alerts).toEqual(["EPOCH_HELD"]);
+});
+
 describe("a round with much to do", () => {
   it("begins with those that hold the most", async () => {
     const azara = await deployAzara(chain);

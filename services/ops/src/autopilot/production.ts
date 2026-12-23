@@ -42,7 +42,7 @@ export async function checkRpcs(ops: Ops): Promise<Finding> {
   const problem = whyNotAlive(beats, "attester", commit);
   if (problem !== null) return failed(`Not checked yet, because ${problem}.`);
   if (beats.get("attester")?.detail.rpcIndependent !== true) {
-    return failed("The attester doesn't count its RPC as independent. Set ATTESTER_RPC_INDEPENDENT to true in Railway.");
+    return failed("The attester shares an RPC provider with the publisher. Put one from another provider into owner.env as RPC_URL_SECONDARY.");
   }
 
   const rpcs = openEach(ops, [...first, ...second]);

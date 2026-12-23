@@ -226,7 +226,7 @@ describe("production", () => {
     expect(await check(open(""))).toEqual(add);
     expect(await check(open(`${chain.url}/`))).toEqual(add);
     await beat("attester", { state: "working", maxPools: LIMITS, rpcIndependent: false });
-    expect(await check()).toEqual({ rpc: "The attester doesn't count its RPC as independent. Set ATTESTER_RPC_INDEPENDENT to true in Railway." });
+    expect(await check()).toEqual({ rpc: "The attester shares an RPC provider with the publisher. Put one from another provider into owner.env as RPC_URL_SECONDARY." });
   });
 
   it("notices an RPC that leaves an event out", async () => {
