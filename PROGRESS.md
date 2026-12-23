@@ -6,19 +6,24 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 
 ## Now
 
-- **Active step:** S8, the pages of the web app. S7 is written and runs in rehearsal, its
-  report is open. S5 and S6 have passed their gates
-- **Rehearsal:** contracts deployed. All services run at `908063c`. Passed there: `acceptance`
-  `chain`, `api`, `engine`, `contracts`, and the faults F1 and F3 to F9. F2 needs the website
-- **Next action:** when the pages are there, deploy the website to `azara-rehearsal` and play
-  `acceptance web`, `content`, `pre-contract`, F2, F10, LARGE and `launch`. Then S9
+- **Active step:** S8, the pages of the web app. S0 to S7 have passed their gates
+- **Rehearsal:** contracts deployed. All services run at `3106f36`. Passed there: `acceptance`
+  `chain` and `api`, and the faults F1, F3, F4 and F5. F6 to F9 are being played.
+  F8 failed because its test money was below the amount that is worth an alarm, repaired in
+  `34f11bc`. `engine` and `contracts` passed at `e9c81e0`. F2 needs the website
+- **Next action:** when the pages are there, deploy the newest commit and the website to
+  `azara-rehearsal` and play `acceptance web`, `content`, `pre-contract`, F2, F10, LARGE and
+  `launch`. Then S9
 - **In parallel**, all on this branch, each in a folder of its own:
-  1. Workflow `wf_b85c0161-1ed`: the acceptance suites and the autopilot in `services/ops`
-     are being finished. API, texts and the base of the web app are done
-  2. Workflow `wf_5a59441e-728`: review of the engine services. The lenses "crashes" and
-     "reality" are done and everything they found is repaired. "money" and "rules" still run
-  3. Workflow `wf_ad7c660d-07d`: the pages of the web app, the browser suite, then two visual
+  1. Workflow `wf_b85c0161-1ed`: the acceptance suites in `services/ops` are being finished.
+     API, texts, the base of the web app and the autopilot are done
+  2. Workflow `wf_ad7c660d-07d`: the pages of the web app, the browser suite, then two visual
      reviews and a look at the speed
+  3. Workflow `wf_205ef764-225`: first round of S11 for everything except the pages. Four
+     readers write the matrix into `.run/trace/`, one attacks the contracts, two verify
+- The review of the engine services (`wf_5a59441e-728`) has ended. Everything it found is
+  repaired, see D-65 to D-75, except one point about the page of a distributor: splitters of
+  strangers have to be listed apart from the issuer's own. The API already sorts them
 
 ## Steps
 
@@ -31,7 +36,7 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | S4 Second engine | done, Rust | [S4](reports/run-1/S4.md), release [`engine-v1`](https://github.com/quillexdev/azara/releases/tag/engine-v1) |
 | S5 Database and indexer | done | [S5](reports/run-1/S5.md) |
 | S6 Publisher and attester | done | [S6](reports/run-1/S6.md) |
-| S7 API | code done, report open | `acceptance api` in rehearsal, 11 of 11 |
+| S7 API | done | [S7](reports/run-1/S7.md) |
 | S8 Web app | in progress | |
 | S9 Full rehearsal | not started | |
 | S10 Faults and load | not started | |
@@ -56,7 +61,8 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | Railway service `indexer` | `2c1785d9-5291-476b-8b9a-ca86f797620f` |
 | Railway service `publisher` | `f6b43d8c-e207-479a-85d1-2289b65fe226`, two replicas in rehearsal (D-48) |
 | Railway service `attester` | `bd46350a-76ac-4281-af42-8c9b55379bb9` |
-| Railway service `ops` | `1995299d-ad77-463c-87f5-c4b7e6276dd7` |
+| Railway service `ops` | `1995299d-ad77-463c-87f5-c4b7e6276dd7`, in staging volume `1949e1e1-6116-40e9-b870-8940fbaafe89` at `/backups` |
+| Railway API of staging | `api-staging-806b6c11.up.railway.app`, nothing deployed yet |
 | Vercel project `azara` | `prj_8uwWru8jebHnyE4UpU1CyQsea47e`, `azara-psi.vercel.app` |
 | Vercel project `azara-staging` | `prj_tCMFMZUyMkyRLGRjNhxEARDYXAcB` |
 | Vercel project `azara-rehearsal` | `prj_uHv9HqkQP1DcJHT9Cyu0MTpyoTkF` |
