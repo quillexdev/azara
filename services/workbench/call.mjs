@@ -12,7 +12,8 @@
 //
 // Commands given together run at the same time. The pushed HEAD commit is used
 // unless --commit is given. Full output goes to .run/workbench/, and only the end
-// of each command's output is printed here.
+// of each command's output is printed here. While .run/notice.md exists, every call
+// points to it, so that everybody who works at the same time learns what has changed.
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -69,6 +70,13 @@ if (isDownload) {
   }
 }
 
+function sayNotice() {
+  const file = path.join(ROOT, ".run", "notice.md");
+  if (!fs.existsSync(file)) return;
+  const at = fs.statSync(file).mtime.toISOString().slice(11, 16);
+  console.log(`Notice to everybody who works in this folder, changed at ${at} UTC: ${file}`);
+}
+
 const logDir = path.join(ROOT, ".run", "workbench");
 fs.mkdirSync(logDir, { recursive: true });
 const logFile = path.join(logDir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}.log`);
@@ -117,6 +125,7 @@ child.on("close", () => {
     if (group.length > tail) console.log(`… ${group.length - tail} earlier lines in ${path.relative(ROOT, logFile)}`);
     console.log(group.slice(-tail).join("\n"));
   }
+  sayNotice();
   if (exitLine === undefined) {
     console.log("The connection ended before the result arrived. Run `call.mjs jobs` to find the job.");
     process.exitCode = LOST_CONNECTION;
