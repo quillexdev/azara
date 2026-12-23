@@ -254,7 +254,7 @@ they are due again after a restart.
 
 | Job | How often | What it does | Alarm |
 |---|---|---|---|
-| `gas-watch` | 5 minutes | Fills up an operator that has gas for less than 7 days, up to 30 days. Begins after T4 or M4 | `LOW_GAS` with the address and the amount to send |
+| `gas-watch` | 5 minutes | Fills up an operator that has gas for less than 7 days, up to 30 days. Begins after T4 or M4. While a factory is being replaced, it only raises the alarm until then | `LOW_GAS` with the address, and with the amount when the Treasury needs it |
 | `drift-check` | 1 hour | Compares every distributor and epoch in the database with the contracts | `DRIFT` |
 | `recompute-audit` | 1 day | Downloads up to five random ledgers, computes them again, and compares them with the contracts. `/status` adds up `summary.checks` and `summary.matches` | `RECOMPUTE_MISMATCH` |
 | `backup` | 1 day | Writes a copy of the database | `BACKUP_FAILED` |
