@@ -23,7 +23,8 @@ const PAGES: Record<string, string> = {
 const SCRIPT = 'document.getElementById("p").textContent = "Written later"; const kept = ["static/chunks/0a-click.js"];';
 /** What the browser would load after a click. They name each other. */
 const LATER: Record<string, string> = {
-  "/_next/static/chunks/0a-click.js": 'load("static/chunks/1b_worker.js")', "/_next/static/chunks/1b_worker.js": 'load("static/chunks/0a-click.js")',
+  "/_next/static/chunks/0a-click.js": 'load("static/immutable/chunks/1b_worker.js")',
+  "/_next/static/immutable/chunks/1b_worker.js": 'load("static/chunks/0a-click.js")',
 };
 
 let server: TestServer;

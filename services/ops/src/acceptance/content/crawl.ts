@@ -14,8 +14,8 @@ const PER_KIND = 3;
 /** Some pages never fall silent, so this is how long to wait for it. */
 const SETTLE_MS = 10_000;
 const LOAD_WITHIN_MS = 60_000;
-/** How a script names another one that the browser only loads once somebody needs it, for example to connect a wallet. */
-const LATER_SCRIPTS = /static\/chunks\/[\w.~-]+\.js/g;
+/** How a script names another one that the browser only loads once somebody needs it. On Vercel, they are in a folder of their own. */
+const LATER_SCRIPTS = /static\/(?:immutable\/)?chunks\/[\w.~-]+\.js/g;
 
 export type SitePage = {
   path: string;
