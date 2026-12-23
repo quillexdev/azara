@@ -7,6 +7,7 @@ const NOW = 1_800_000_000;
 const HOUR = 3_600;
 const TREASURY = "0x7ea5000000000000000000000000000000000001";
 const PRODUCTION = "0x7ea5000000000000000000000000000000000002";
+const COSTS = { deployWei: "1200000000000000", testsWei: "20000000000000000", canaryWei: "3000000000000000", reserveWei: "25800000000000000" };
 
 type Testnet = LaunchResponse["testnet"];
 type Mainnet = LaunchResponse["mainnet"];
@@ -23,21 +24,26 @@ function launchWith({ testnet = {}, gate = {}, mainnet = {} }: { testnet?: Parti
   return nextStepOf({
     commit: "908063c",
     testnet: {
-      state: "done", chainId: 46630, address: TREASURY, requiredWei: "50000000000000000", balanceWei: "0", soakEndsAt: null,
+      state: "done", chainId: 46630, address: TREASURY, requiredWei: "50000000000000000", costs: COSTS, balanceWei: "0", soakEndsAt: null,
       steps: stepsWith(TESTNET_STEPS, {}), ...testnet,
     },
     gate: { passed: false, checkedAt: null, items: [], ...gate },
-    mainnet: { state: "locked", address: null, requiredWei: null, balanceWei: null, siteUrl: null, steps: stepsWith(MAINNET_STEPS, {}), ...mainnet },
+    mainnet: {
+      state: "locked", address: null, requiredWei: null, costs: null, balanceWei: null, siteUrl: null, steps: stepsWith(MAINNET_STEPS, {}), ...mainnet,
+    },
   }, NOW);
 }
 
 const item = (id: string, passed: boolean, detail = "") => ({ id, label: `About ${id}`, passed, detail });
-const READY = { state: "waiting_for_funds", address: PRODUCTION, requiredWei: "12000000000000000", balanceWei: "0" } as const;
+const READY = { state: "waiting_for_funds", address: PRODUCTION, requiredWei: "12000000000000000", costs: COSTS, balanceWei: "0" } as const;
 
 test("asks for testnet ETH, and says what is still missing", () => {
   const next = launchWith({ testnet: { state: "waiting_for_funds" } });
   expect(next.text).toBe("Send 0.05 testnet ETH to deploy the contracts.");
-  expect(next.funding).toEqual({ network: "testnet", address: TREASURY, balance: "0", missing: "0.05" });
+  expect(next.funding).toMatchObject({ network: "testnet", address: TREASURY, balance: "0", missing: "0.05" });
+  expect(next.funding?.costs.map(({ label, amount }) => `${label}: ${amount}`)).toEqual([
+    "Creating the contracts: 0.0012", "Tests: 0.02", "First payout: 0.003", "Gas for 90 days: 0.0258",
+  ]);
   expect(next.warning).toBeNull();
 
   const partly = launchWith({ testnet: { state: "waiting_for_funds", balanceWei: "20000000000000001" } });

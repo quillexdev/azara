@@ -54,7 +54,11 @@ const gateWith = (now, failures) => ({
 
 const TESTED = { state: "done", done: 8 };
 const LOCKED = { state: "locked", done: 0, open: { M1: ["waiting", "Waiting for the test network to pass every check."] } };
-const FUNDED = { address: address("mainnet treasury"), requiredWei: "12000000000000000", balanceWei: "13100000000000000" };
+const TESTNET_COSTS = { deployWei: "1200000000000000", testsWei: "20000000000000000", canaryWei: "3000000000000000", reserveWei: "25800000000000000" };
+const FUNDED = {
+  address: address("mainnet treasury"), requiredWei: "12000000000000000", balanceWei: "13100000000000000",
+  costs: { deployWei: "410000000000000", testsWei: "2300000000000000", canaryWei: "3000000000000000", reserveWei: "6290000000000000" },
+};
 
 /** `done` counts the steps that are over, and `open` has those that say something else. */
 const LAUNCHES = {
@@ -119,12 +123,13 @@ export function launchOf(scenario, now, commit) {
   return {
     commit,
     testnet: {
-      state: testnet.state, chainId: CHAIN_ID, address: address("treasury"), requiredWei: "50000000000000000", balanceWei,
+      state: testnet.state, chainId: CHAIN_ID, address: address("treasury"), requiredWei: "50000000000000000", costs: TESTNET_COSTS, balanceWei,
       soakEndsAt: hoursLeft === null ? null : now + hoursLeft * HOUR, steps: stepsOf(TESTNET_STEPS, now, testnet),
     },
     gate: failures === undefined ? NOT_CHECKED : gateWith(now, failures),
     mainnet: {
-      state: mainnet.state, address: mainnet.address ?? null, requiredWei: mainnet.requiredWei ?? null, balanceWei: mainnet.balanceWei ?? null,
+      state: mainnet.state, address: mainnet.address ?? null, requiredWei: mainnet.requiredWei ?? null, costs: mainnet.costs ?? null,
+      balanceWei: mainnet.balanceWei ?? null,
       siteUrl: mainnet.siteUrl ?? null, steps: stepsOf(MAINNET_STEPS, now, mainnet),
     },
   };

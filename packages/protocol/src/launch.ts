@@ -48,6 +48,17 @@ export const gateSchema = z.object({
   items: z.array(z.object({ id: z.string(), label: z.string(), passed: z.boolean(), detail: z.string() })),
 });
 
+/** What an amount is for. The parts add up to it. */
+export const costsSchema = z.object({
+  /** Creating the contracts. */
+  deployWei: amount,
+  testsWei: amount,
+  /** The first small payout, which shows that everything works. */
+  canaryWei: amount,
+  /** Gas for 90 days of payouts. */
+  reserveWei: amount,
+});
+
 export const launchResponse = z.object({
   commit: z.string(),
   testnet: z.object({
@@ -55,6 +66,7 @@ export const launchResponse = z.object({
     chainId: z.number().int(),
     address,
     requiredWei: amount,
+    costs: costsSchema,
     balanceWei: amount,
     /** When the 72 hours of watching end. */
     soakEndsAt: seconds.nullable(),
@@ -66,6 +78,7 @@ export const launchResponse = z.object({
     /** The address and the amount stay hidden until the gate has passed. */
     address: address.nullable(),
     requiredWei: amount.nullable(),
+    costs: costsSchema.nullable(),
     balanceWei: amount.nullable(),
     siteUrl: z.url().nullable(),
     steps: z.array(launchStepSchema),
@@ -77,13 +90,14 @@ export const peerLaunchResponse = z.object({
   env: z.enum(["rehearsal", "staging", "production"]),
   commit: z.string(),
   gate: gateSchema,
-  funding: z.object({ address, requiredWei: amount, balanceWei: amount }).nullable(),
+  funding: z.object({ address, requiredWei: amount, costs: costsSchema, balanceWei: amount }).nullable(),
   siteOpen: z.boolean(),
   /** The address of the website. */
   siteUrl: z.url().optional(),
   steps: z.array(launchStepSchema),
 });
 
+export type Costs = z.infer<typeof costsSchema>;
 export type LaunchStep = z.infer<typeof launchStepSchema>;
 export type Gate = z.infer<typeof gateSchema>;
 export type LaunchResponse = z.infer<typeof launchResponse>;

@@ -1,5 +1,5 @@
 // Values that one service writes and another one reads, by name.
-import type { Gate, PeerLaunchResponse } from "@azara/protocol/api";
+import type { Costs, Gate, PeerLaunchResponse } from "@azara/protocol/api";
 import type { Address } from "@azara/protocol";
 import { eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "./client.ts";
@@ -13,7 +13,7 @@ export type Settings = {
   /** The last check of everything that mainnet requires. It counts only for `commit`. Written by `ops`. */
   gate: Gate & { commit: string };
   /** What the Treasury has and needs. Written by `ops` every minute until the contracts exist. */
-  funding: { address: Address; requiredWei: string; balanceWei: string; checkedAt: number };
+  funding: { address: Address; requiredWei: string; costs: Costs; balanceWei: string; checkedAt: number };
   /** What the other environment said last. Written by `ops`. */
   peer: PeerLaunchResponse & { receivedAt: number };
 };

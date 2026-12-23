@@ -104,13 +104,12 @@ export function operatorNeeds(prices: GasPrices): { publisher: bigint; attester:
 
 export type Funding = {
   prices: GasPrices;
-  /** Everything below is in wei. */
+  /** Everything below is in wei, and the first four add up to the last one. */
   deploy: bigint;
   tests: bigint;
-  /** The operators' gas for 90 days. */
-  reserve: bigint;
   canary: bigint;
-  /** All of it, rounded up. */
+  /** The operators' gas for 90 days, and a little more from rounding up. */
+  reserve: bigint;
   required: bigint;
 };
 
@@ -122,11 +121,12 @@ function roundUp(value: bigint): bigint {
 
 /** `deployGas` is what the target network estimates for creating the contracts, L1 share included. */
 export function fundingFor(prices: GasPrices, deployGas: bigint, appEnv: AppEnv): Funding {
-  const deploy = RUNS * deployGas * prices.price;
+  const deploy = roundUp(RUNS * deployGas * prices.price);
   const pools = appEnv === "production" ? 0n : POOLS_OF_LAUNCH;
   const run = Object.entries(ACCEPTANCE).reduce((sum, [action, times]) => sum + times * costOf(action as Action, prices), pools);
   const { publisher, attester } = operatorNeeds(prices);
-  const reserve = RESERVE_DAYS * (publisher + attester);
-  const tests = RUNS * run;
-  return { prices, deploy, tests, reserve, canary: CANARY_VALUE, required: roundUp(deploy + tests + reserve + CANARY_VALUE) };
+  const tests = roundUp(RUNS * run);
+  const others = deploy + tests + CANARY_VALUE;
+  const required = roundUp(others + RESERVE_DAYS * (publisher + attester));
+  return { prices, deploy, tests, canary: CANARY_VALUE, reserve: required - others, required };
 }

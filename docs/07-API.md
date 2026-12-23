@@ -78,11 +78,15 @@ type Status = {
 type Launch = {
   commit: string;
   testnet: { state: "waiting_for_funds" | "running" | "soaking" | "done" | "needs_agent";
-             address: Address; requiredWei: string; balanceWei: string; steps: LaunchStep[] };
+             address: Address; requiredWei: string; costs: Costs; balanceWei: string;
+             soakEndsAt: number | null; steps: LaunchStep[] };
   gate: { passed: boolean; checkedAt: number | null; items: { id: string; label: string; passed: boolean; detail: string }[] };
   mainnet: { state: "locked" | "waiting_for_funds" | "running" | "done" | "needs_agent";
-             address: Address | null; requiredWei: string | null };
+             address: Address | null; requiredWei: string | null; costs: Costs | null; balanceWei: string | null;
+             siteUrl: string | null; steps: LaunchStep[] };
 };
+// Rincian `requiredWei`. Keempatnya berjumlah tepat sebesar itu.
+type Costs = { deployWei: string; testsWei: string; canaryWei: string; reserveWei: string };
 ```
 
 `mainnet.address` dan `requiredWei` bernilai `null` sampai gerbang lulus. Kedua environment bertukar keadaan lewat `GET /v1/internal/launch`, yang menuntut header `X-Azara-Signature` (HMAC-SHA256 atas metode, jalur, dan waktu, dengan `INTERNAL_HMAC_SECRET`, berlaku 60 detik). Tanpa tanda tangan yang benar, jawabannya 404.

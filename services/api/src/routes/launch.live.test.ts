@@ -14,11 +14,12 @@ import type { World } from "../testing/world.ts";
 const SECRET = "a secret of this test only";
 const INTERNAL = "/v1/internal/launch";
 const OTHER_COMMIT = "f".repeat(40);
-const funding = { address: `0x${"7e".repeat(20)}` as const, requiredWei: "5000", balanceWei: "12", checkedAt: 1_800_000_000 };
+const costs = { deployWei: "1000", testsWei: "2000", canaryWei: "500", reserveWei: "1500" };
+const funding = { address: `0x${"7e".repeat(20)}` as const, requiredWei: "5000", costs, balanceWei: "12", checkedAt: 1_800_000_000 };
 const gate: Settings["gate"] = {
   commit: COMMIT, passed: true, checkedAt: 1_800_000_000, items: [{ id: "soak", label: "72 hours without an error", passed: true, detail: "Nothing went wrong." }],
 };
-const mainnetFunding = { address: `0x${"4e".repeat(20)}` as const, requiredWei: "9000", balanceWei: "1" };
+const mainnetFunding = { address: `0x${"4e".repeat(20)}` as const, requiredWei: "9000", costs: { ...costs, reserveWei: "5500" }, balanceWei: "1" };
 const peer = (change: Partial<Settings["peer"]> = {}): Settings["peer"] => ({
   env: "production", commit: COMMIT, gate: { passed: false, checkedAt: null, items: [] }, funding: mainnetFunding, siteOpen: false, siteUrl: "https://azara.example",
   steps: [{ id: "M2", label: "Wait for mainnet funds", state: "waiting", startedAt: 5, finishedAt: null, transactions: [], detail: "Still waiting." }],
@@ -49,9 +50,9 @@ describe("the launch page", () => {
     const launch = await get(staging, launchResponse, "/v1/launch");
     expect(launch).toMatchObject({
       commit: COMMIT,
-      testnet: { state: "waiting_for_funds", chainId: 46_630, address: funding.address, requiredWei: "5000", balanceWei: "12", soakEndsAt: null },
+      testnet: { state: "waiting_for_funds", chainId: 46_630, address: funding.address, requiredWei: "5000", costs, balanceWei: "12", soakEndsAt: null },
       gate: { passed: false, checkedAt: null, items: [] },
-      mainnet: { state: "locked", address: null, requiredWei: null, balanceWei: null, siteUrl: null },
+      mainnet: { state: "locked", address: null, requiredWei: null, costs: null, balanceWei: null, siteUrl: null },
     });
     expect(launch.testnet.steps.map(({ id, label, state }) => [id, label, state])).toEqual(TESTNET_STEPS.map(({ id, label }) => [id, label, "pending"]));
     expect(launch.mainnet.steps.map(({ id, state }) => [id, state])).toEqual(MAINNET_STEPS.map(({ id }) => [id, "pending"]));
@@ -77,7 +78,7 @@ describe("the launch page", () => {
       await writeSetting(world.db, "peer", other);
       return (await get(staging, launchResponse, "/v1/launch")).mainnet;
     };
-    const locked = { state: "locked", address: null, requiredWei: null, balanceWei: null };
+    const locked = { state: "locked", address: null, requiredWei: null, costs: null, balanceWei: null };
     expect(await mainnet({ ...gate, passed: false }, peer())).toMatchObject(locked);
     expect(await mainnet({ ...gate, commit: OTHER_COMMIT }, peer())).toMatchObject(locked);
     expect(await mainnet(gate, peer({ commit: OTHER_COMMIT }))).toMatchObject(locked);
@@ -105,7 +106,7 @@ describe("what staging and production tell each other", () => {
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     const told = await read(peerLaunchResponse, response);
     expect(told).toMatchObject({ env: "staging", commit: COMMIT, gate: { passed: true }, siteOpen: true, siteUrl: WEB_ORIGIN });
-    expect(told.funding).toEqual({ address: funding.address, requiredWei: "5000", balanceWei: "12" });
+    expect(told.funding).toEqual({ address: funding.address, requiredWei: "5000", costs, balanceWei: "12" });
     expect(told.steps.map(({ id }) => id)).toEqual(TESTNET_STEPS.map(({ id }) => id));
 
     const production = await read(peerLaunchResponse, ask(as("production"), sign()));

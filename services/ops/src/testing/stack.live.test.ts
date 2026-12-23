@@ -143,7 +143,8 @@ it("pays exactly what /launch asks for, however the price of gas has moved since
   const { address, balance: before } = treasury;
   // No estimate ever ends in such a number.
   const asked = 1_234_567_890_123_456_789n;
-  await writeSetting(database.db, "funding", { address, requiredWei: String(asked), balanceWei: before, checkedAt: 0 });
+  const costs = { deployWei: String(asked), testsWei: "0", canaryWei: "0", reserveWei: "0" };
+  await writeSetting(database.db, "funding", { address, requiredWei: String(asked), costs, balanceWei: before, checkedAt: 0 });
   expect((await run("rehearsal-fund")).summary).toEqual({ address, before, after: String(BigInt(before) + asked) });
 }, LONG);
 

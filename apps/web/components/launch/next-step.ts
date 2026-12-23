@@ -2,7 +2,7 @@
 // the texts, docs/15 section 5 the rules behind the states.
 import { formatAmount } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
-import type { LaunchResponse, LaunchStep } from "@azara/protocol/api";
+import type { Costs, LaunchResponse, LaunchStep } from "@azara/protocol/api";
 import type { Look } from "@/components/status/headline.tsx";
 import { dateText } from "@/lib/format.ts";
 import type { NetworkName } from "./networks.ts";
@@ -15,6 +15,8 @@ export type Funding = {
   /** In ETH, with every digit. */
   balance: string;
   missing: string;
+  /** What the whole amount is for. */
+  costs: readonly { label: string; amount: string }[];
 };
 
 export type NextStep = Look & {
@@ -82,8 +84,8 @@ function stopped(steps: readonly LaunchStep[]): NextStep {
   return { ...NOTHING_ELSE, text: "This step needs attention.", tone: "danger", glyph: "cross", notes: [ASK_AGENT], step: currentOf(steps) };
 }
 
-function fundTestnet({ address, requiredWei, balanceWei, steps }: LaunchResponse["testnet"]): NextStep {
-  const funding = fundingOf("testnet", address, requiredWei, balanceWei);
+function fundTestnet({ address, requiredWei, costs, balanceWei, steps }: LaunchResponse["testnet"]): NextStep {
+  const funding = fundingOf("testnet", address, requiredWei, costs, balanceWei);
   if (funding === null) return { ...NOTHING_ELSE, ...WORKING, notes: [ARRIVED], step: currentOf(steps) };
   return {
     ...NOTHING_ELSE, text: `Send ${ether(requiredWei)} testnet ETH to deploy the contracts.`, tone: "neutral", glyph: "dashed",
@@ -91,10 +93,10 @@ function fundTestnet({ address, requiredWei, balanceWei, steps }: LaunchResponse
   };
 }
 
-function fundMainnet({ address, requiredWei, balanceWei, steps }: LaunchResponse["mainnet"], gate: LaunchResponse["gate"]): NextStep {
+function fundMainnet({ address, requiredWei, costs, balanceWei, steps }: LaunchResponse["mainnet"], gate: LaunchResponse["gate"]): NextStep {
   // Production has passed too, but it hasn't told its address yet.
-  if (address === null || requiredWei === null || balanceWei === null) return waitingForProduction();
-  const funding = fundingOf("mainnet", address, requiredWei, balanceWei);
+  if (address === null || requiredWei === null || costs === null || balanceWei === null) return waitingForProduction();
+  const funding = fundingOf("mainnet", address, requiredWei, costs, balanceWei);
   if (funding === null) return { ...NOTHING_ELSE, ...WORKING, notes: [ARRIVED], step: currentOf(steps) };
   const limit = gate.items.find(({ id }) => id === "limits")?.detail;
   return {
@@ -143,9 +145,16 @@ function currentOf(steps: readonly LaunchStep[]): LaunchStep | null {
 }
 
 /** Null when enough has arrived. */
-function fundingOf(network: NetworkName, address: Address, requiredWei: string, balanceWei: string): Funding | null {
+function fundingOf(network: NetworkName, address: Address, requiredWei: string, parts: Costs, balanceWei: string): Funding | null {
   const missing = BigInt(requiredWei) - BigInt(balanceWei);
-  return missing <= 0n ? null : { network, address, balance: ether(balanceWei), missing: ether(missing) };
+  if (missing <= 0n) return null;
+  const costs = [
+    { label: "Creating the contracts", amount: ether(parts.deployWei) },
+    { label: "Tests", amount: ether(parts.testsWei) },
+    { label: "First payout", amount: ether(parts.canaryWei) },
+    { label: "Gas for 90 days", amount: ether(parts.reserveWei) },
+  ];
+  return { network, address, balance: ether(balanceWei), missing: ether(missing), costs };
 }
 
 /** Every digit, because people copy these amounts into their wallet. */

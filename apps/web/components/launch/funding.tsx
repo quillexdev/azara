@@ -12,7 +12,7 @@ import type { Funding } from "./next-step.ts";
 type Props = { funding: Funding; network: Network };
 
 /** The address that the launch waits for, big enough to compare with what a wallet shows. */
-export function FundingAddress({ funding: { address, balance, missing }, network: { name, chainId, unit, explorerUrl, faucetUrl } }: Props) {
+export function FundingAddress({ funding: { address, balance, missing, costs }, network: { name, chainId, unit, explorerUrl, faucetUrl } }: Props) {
   const { copied, copy } = useCopy(address);
   return (
     <div className="mt-4 grid gap-8 border-t border-line pt-8 lg:grid-cols-[1fr_auto] lg:gap-12">
@@ -44,6 +44,17 @@ export function FundingAddress({ funding: { address, balance, missing }, network
         </Facts>
       </div>
       <QrCode className="size-52" label="Funding address as a QR code" text={address} />
+      <div className="grid gap-4 lg:col-span-2">
+        <h2 className="text-17 font-medium">What it pays for</h2>
+        <dl className="grid gap-x-8 gap-y-6 border-t border-line pt-4 text-15 sm:grid-cols-2 lg:grid-cols-4">
+          {costs.map(({ label, amount }) => (
+            <div className="grid gap-1" key={label}>
+              <dt className="text-muted">{label}</dt>
+              <dd>{`${amount} ${unit}`}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
     </div>
   );
 }

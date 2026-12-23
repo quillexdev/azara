@@ -61,6 +61,7 @@ const wait = (options: Partial<FundsOptions> = {}) => {
 };
 const funding = () => readSetting(ops.db, "funding");
 const required = async () => BigInt((await funding())?.requiredWei ?? 0);
+const sumOfCosts = async () => Object.values((await funding())?.costs ?? {}).reduce((sum, part) => sum + BigInt(part), 0n);
 /** Until it has looked again. The time in the setting is the only thing that always changes. */
 const untilSeen = async () => {
   vi.setSystemTime(Date.now() + 1_000);
@@ -76,6 +77,7 @@ it("follows the price of gas every hour, until the first money arrives", async (
   await untilSeen();
   const first = await required();
   expect(await funding()).toMatchObject({ address: ops.treasury, balanceWei: "0" });
+  expect(await sumOfCosts()).toBe(first);
   expect(messages).toEqual([expect.stringMatching(/^Waiting for [\d.]+ testnet ETH\.$/)]);
 
   await setPrice(4n);
@@ -85,6 +87,7 @@ it("follows the price of gas every hour, until the first money arrives", async (
   await untilSeen();
   const second = await required();
   expect(second).toBeGreaterThan(first);
+  expect(await sumOfCosts()).toBe(second);
 
   // Whoever has read an amount and sends it in two parts must not find another one afterwards.
   await pay(second - 1n);

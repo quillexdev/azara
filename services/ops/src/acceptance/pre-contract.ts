@@ -126,16 +126,20 @@ async function fillInForm({ run, treasury }: Early, { evidence }: Notes): Promis
 
 /** The address is derived once more from the key itself, because nobody gets back what is sent to a wrong one. */
 async function askOwner({ run, api, treasury }: Early, { evidence }: Notes): Promise<void> {
-  const { testnet: { address, requiredWei, balanceWei, state, chainId } } = await api.get("/v1/launch", launchResponse);
+  const { testnet: { address, requiredWei, costs, balanceWei, state, chainId } } = await api.get("/v1/launch", launchResponse);
   mustEqual("the address that the owner is asked to pay", address, treasury);
   mustEqual("the chain and the state of the launch", [chainId, state], [run.env.CHAIN_ID, "waiting_for_funds"]);
   must(BigInt(requiredWei) > 0n, "the owner is asked for nothing");
+  const parts = Object.values(costs).map(BigInt);
+  mustEqual("what the parts of the amount add up to", String(parts.reduce((sum, part) => sum + part, 0n)), requiredWei);
   const amount = formatAmount(BigInt(requiredWei), 18);
   await withBrowser(siteOf(run), async (context) => {
     const page = await context.newPage();
     await page.goto("/launch", { timeout: PAGE_WITHIN_MS });
     await page.getByText(`Send ${amount} testnet ETH to deploy the contracts.`).first().waitFor();
-    must(lowercase(await page.innerText("main")).includes(treasury), "the page doesn't show the whole address");
+    const text = lowercase(await page.innerText("main"));
+    must(text.includes(treasury), "the page doesn't show the whole address");
+    for (const part of parts) must(text.includes(`${formatAmount(part, 18)} testnet eth`), `the page doesn't say what ${part} wei of the amount are for`);
   });
   evidence({ address, amount: `${amount} testnet ETH`, balanceWei });
 }

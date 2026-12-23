@@ -6,6 +6,7 @@ import { formatAmount } from "@azara/protocol";
 import { pause } from "@azara/shared";
 import { eq } from "drizzle-orm";
 import { estimateFunding } from "../funding.ts";
+import type { Funding } from "../gas.ts";
 import type { Ops } from "./context.ts";
 import type { Progress } from "./steps.ts";
 
@@ -19,6 +20,11 @@ export const hasFactory = async ({ client, config }: Pick<Ops, "client" | "confi
 export async function hideFunding({ db }: Pick<Ops, "db">): Promise<void> {
   await db.delete(settings).where(eq(settings.key, "funding"));
 }
+
+const askFor = ({ required, deploy, tests, canary, reserve }: Funding) => ({
+  requiredWei: String(required),
+  costs: { deployWei: String(deploy), testsWei: String(tests), canaryWei: String(canary), reserveWei: String(reserve) },
+});
 
 export type FundsOptions = {
   everyMs: number;
@@ -44,15 +50,14 @@ export async function waitForFunds(
     const reason = isThere ? null : await whyNot();
     if (reason === null) {
       const [balance, known] = await Promise.all([client.getBalance({ address }), readSetting(db, "funding")]);
-      let required = known?.address === address ? BigInt(known.requiredWei) : null;
+      let asked = known?.address === address ? { requiredWei: known.requiredWei, costs: known.costs } : null;
       const isOutdated = Date.now() - estimatedAt >= ESTIMATE_EVERY_MS;
-      if (required === null || (balance === 0n && !isThere && isOutdated)) {
-        ({ required } = await estimateFunding(ops));
+      if (asked === null || (balance === 0n && !isThere && isOutdated)) {
+        asked = askFor(await estimateFunding(ops));
         estimatedAt = Date.now();
       }
-      await writeSetting(db, "funding", {
-        address, requiredWei: String(required), balanceWei: String(balance), checkedAt: Math.floor(Date.now() / 1_000),
-      });
+      const required = BigInt(asked.requiredWei);
+      await writeSetting(db, "funding", { address, ...asked, balanceWei: String(balance), checkedAt: Math.floor(Date.now() / 1_000) });
       if (isThere) return "The contracts exist already.";
       if (balance >= required) return `${show(balance)} arrived.`;
       const message = balance === 0n
