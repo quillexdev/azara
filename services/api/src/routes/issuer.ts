@@ -1,6 +1,6 @@
 // What the owner of a distributor can change with a signature, without a transaction.
 import { cleanText } from "@azara/chain/token";
-import { epochJobs, profiles } from "@azara/db/schema";
+import { epochJobs, epochs, profiles } from "@azara/db/schema";
 import { AzaraError } from "@azara/protocol";
 import { acceptedResponse, profileRequest, retryRequest, SIGNATURE_TYPES, signatureDomain } from "@azara/protocol/api";
 import { createRoute } from "@hono/zod-openapi";
@@ -15,6 +15,9 @@ import { checkDeadline, checkOwner } from "../signatures.ts";
 const LONGEST_NAME = 40;
 const LONGEST_DESCRIPTION = 280;
 const LONGEST_WEBSITE = 200;
+/** Azara pays for every proposal, so an issuer who keeps stopping the same period waits longer each time. */
+const FIRST_PAUSE_SECONDS = 60;
+const LONGEST_PAUSE_SECONDS = 86_400;
 const HOW_TO_SIGN =
   "Signed by the owner as EIP-712 typed data, with the domain `{ name: \"Azara\", version: \"1\", chainId, verifyingContract }`, " +
   "where `verifyingContract` is the distributor. Contract wallets sign as ERC-1271 describes.";
@@ -30,7 +33,9 @@ const profileRoute = createRoute({
 
 const retryRoute = createRoute({
   method: "post", path: "/v1/distributors/{address}/retry", tags: ["Distributors"], summary: "Propose a stopped period again",
-  description: `For a period whose epoch the owner cancelled. ${HOW_TO_SIGN} The type is \`Retry(uint256 periodStart,uint256 nonce,uint256 deadline)\`. \`nonce\` is the number of the cancelled epoch.`,
+  description:
+    `For a period whose epoch the owner cancelled. ${HOW_TO_SIGN} The type is \`Retry(uint256 periodStart,uint256 nonce,uint256 deadline)\`. \`nonce\` is the number of the cancelled epoch. ` +
+    "The first time, the period is computed at once. After that, every further cancellation doubles the pause, from a minute to a day.",
   request: { params: distributorParams, body: { required: true, content: { "application/json": { schema: retryRequest } } } },
   responses: bodyAnswers("The publisher computes the period again.", acceptedResponse, [
     "DISTRIBUTOR_NOT_FOUND", "SIGNATURE_INVALID", "SIGNATURE_EXPIRED", "NOT_OWNER", "RETRY_NOT_ALLOWED",
@@ -86,15 +91,24 @@ export function addIssuer(app: App, context: ApiContext): void {
       message: { periodStart: nextPeriodStart, nonce: BigInt(epochId), deadline: BigInt(deadline) },
     }), signature);
 
+    const stops = await db.$count(epochs, and(
+      eq(epochs.distributor, address), eq(epochs.periodStart, nextPeriodStart), eq(epochs.cancelledAs, "issuer"),
+    ));
+    const nextRunAt = sql`now() + make_interval(secs => ${pauseAfter(stops)})`;
     // The ID stays, because it tells the publisher which cancelled epoch it may replace.
     const released = await db
       .update(epochJobs)
-      .set({ state: "building", lastErrorCode: null, lastError: null, nextRunAt: sql`now()`, updatedAt: sql`now()` })
+      .set({ state: "building", lastErrorCode: null, lastError: null, nextRunAt, updatedAt: sql`now()` })
       .where(and(stopped, eq(epochJobs.epochId, epochId)))
       .returning({ epochId: epochJobs.epochId });
     if (released.length === 0) throw new AzaraError("RETRY_NOT_ALLOWED");
     return c.json({ ok: true as const }, 200, { "Cache-Control": CACHE.never });
   });
+}
+
+/** How many seconds to wait before a period is computed again that its issuer has stopped so many times. */
+function pauseAfter(stops: number): number {
+  return stops < 2 ? 0 : Math.min(FIRST_PAUSE_SECONDS * 2 ** (stops - 2), LONGEST_PAUSE_SECONDS);
 }
 
 /** What pages show. The signature covers the texts as they came, only what is stored gets cleaned. */

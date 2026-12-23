@@ -222,6 +222,22 @@ describe("proposing a stopped period again", () => {
     expect(await readError(retryAs(ISSUER, address, { periodStart }))).toMatchObject(notAllowed);
   });
 
+  it("takes longer each time that the same period is stopped", async () => {
+    const { address, periodStart } = await stop();
+    const pauses: number[] = [];
+    for (let id = 1; id <= 4; id++) {
+      if (id > 1) {
+        await world.propose(address, policy, { id, start: BigInt(periodStart), pool: ETHER });
+        await world.azara.call(ISSUER, address, distributorAbi, "cancel", [BigInt(id)]);
+        await world.index();
+        await world.db.update(epochJobs).set({ state: "held", lastErrorCode: "CANCELLED_BY_ISSUER", epochId: id }).where(eq(epochJobs.distributor, address));
+      }
+      await read(acceptedResponse, retryAs(ISSUER, address, { periodStart, nonce: String(id) }));
+      pauses.push(((await jobOf(address))?.nextRunAt.getTime() ?? 0) - Date.now());
+    }
+    expect(pauses.map((pause) => Math.round(pause / 60_000))).toEqual([0, 1, 2, 4]);
+  });
+
   it("is only for the period and the epoch that were stopped", async () => {
     const { address, periodStart } = await stop();
     expect(await readError(retryAs(ISSUER, address, { periodStart: periodStart + 3_600 }))).toMatchObject(notAllowed);
