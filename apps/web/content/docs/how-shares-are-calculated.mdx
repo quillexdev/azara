@@ -76,7 +76,7 @@ end,5`}</CodeBlock>
 
 - **Excluded addresses.** The issuer can exclude up to 200 addresses, such as liquidity pools or its own treasury. The list is part of the rules, and everyone can read it on the distributor's page.
 - **The distributor itself and the zero address.** They never count, whatever the rules say.
-- **Payouts below the minimum.** The rules of a token always set a minimum payout, and those of a fixed list can. Smaller amounts are left out. The others don't get more because of it: what is left out stays in the distributor and joins a later epoch.
+- **Payouts below the minimum.** The rules of a token always set a minimum payout, and those of a fixed list can. Smaller amounts are left out. The others don't get more because of it: what is left out stays in the distributor and joins a later epoch. It isn't saved up for the address that was left out, so somebody whose share is below the minimum every time never gets a payout.
 
 ## Tokens inside contracts and exchanges
 

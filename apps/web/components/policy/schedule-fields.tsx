@@ -47,9 +47,9 @@ export function MinimumFields({ entries, onChange, problems, context }: Props) {
       </Field>
       <Field
         error={problems.minAmount}
-        help={entries.mode === "holders-twab"
-          ? "Smaller payouts are skipped and stay in the pool. Without a minimum, anybody could send a few tokens to thousands of addresses, and the payouts of everybody else would have to wait."
-          : "Smaller payouts are skipped and stay in the pool. With 0, none are."}
+        help={`Whoever would get less gets nothing for that epoch. It isn't saved up for them, it stays in the pool. ${entries.mode === "holders-twab"
+          ? "Without a minimum, anybody could send a few tokens to thousands of addresses, and the payouts of everybody else would have to wait."
+          : "With 0, nobody is left out."}`}
         label="Minimum payout"
       >
         {(control) => (
