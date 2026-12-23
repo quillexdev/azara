@@ -2,10 +2,11 @@
 // answers, so the description can't differ from what the routes do.
 import type { Address, Hex } from "@azara/protocol";
 import {
-  acceptedResponse, accountPayoutsResponse, assetSchema, configResponse, distributorResponse, distributorsResponse,
-  distributorSummarySchema, engineLevelSchema, epochResponse, epochsResponse, epochStatusSchema, errorResponse,
-  fundingsResponse, gateSchema, launchResponse, launchStepSchema, payoutsResponse, payoutStatusSchema, policyCreatedResponse,
-  preflightResponse, profileRequest, proofResponse, recipientsSchema, retryRequest, statsResponse, statusResponse, verdictSchema,
+  acceptedResponse, accountPayoutsResponse, assetSchema, configResponse, costsSchema, distributorResponse,
+  distributorsResponse, distributorSummarySchema, engineLevelSchema, epochResponse, epochsResponse, epochStatusSchema,
+  errorResponse, fundingsResponse, gateSchema, launchResponse, launchStepSchema, payoutsResponse, payoutStatusSchema,
+  policyCreatedResponse, preflightResponse, profileRequest, proofResponse, recipientsSchema, retryRequest, statsResponse,
+  statusResponse, verdictSchema,
 } from "@azara/protocol/api";
 import type { ApiCode } from "@azara/protocol/errors";
 import { createRoute } from "@hono/zod-openapi";
@@ -48,6 +49,7 @@ const NAMED: Record<string, z.ZodType> = {
   Verdict: verdictSchema,
   Status: statusResponse,
   LaunchStep: launchStepSchema,
+  Costs: costsSchema,
   Gate: gateSchema,
   Launch: launchResponse,
   PolicyCreated: policyCreatedResponse,

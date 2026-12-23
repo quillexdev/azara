@@ -105,15 +105,19 @@ describe("a token that was sent by mistake", () => {
   });
 });
 
+const abi = distributorAbi;
 test.each([
-  [onChain.cancelEpoch(DISTRIBUTOR, 7), "cancel", [7n]], [onChain.schedulePolicy(DISTRIBUTOR, HASH), "schedulePolicy", [HASH]],
-  [onChain.cancelPolicy(DISTRIBUTOR), "cancelScheduledPolicy", undefined],
-  [onChain.scheduleOperators(DISTRIBUTOR, PUBLISHER, ATTESTER), "scheduleRoles", [PUBLISHER, ATTESTER]],
-  [onChain.cancelOperators(DISTRIBUTOR), "cancelScheduledRoles", undefined], [onChain.applyOperators(DISTRIBUTOR), "applyRoles", undefined],
-  [onChain.offerOwnership(DISTRIBUTOR, NEXT), "transferOwnership", [NEXT]], [onChain.offerOwnership(DISTRIBUTOR, null), "transferOwnership", [ZERO_ADDRESS]],
-  [onChain.acceptOwnership(DISTRIBUTOR), "acceptOwnership", undefined],
-  [onChain.returnToken(DISTRIBUTOR, TOKEN, OWNER, 5n), "rescue", [TOKEN, OWNER, 5n]],
-])("transaction %# goes to the distributor and says what it should", (call, functionName, args) => {
+  [onChain.cancelEpoch(DISTRIBUTOR, 7), encodeFunctionData({ abi, functionName: "cancel", args: [7n] })],
+  [onChain.schedulePolicy(DISTRIBUTOR, HASH), encodeFunctionData({ abi, functionName: "schedulePolicy", args: [HASH] })],
+  [onChain.cancelPolicy(DISTRIBUTOR), encodeFunctionData({ abi, functionName: "cancelScheduledPolicy" })],
+  [onChain.scheduleOperators(DISTRIBUTOR, PUBLISHER, ATTESTER), encodeFunctionData({ abi, functionName: "scheduleRoles", args: [PUBLISHER, ATTESTER] })],
+  [onChain.cancelOperators(DISTRIBUTOR), encodeFunctionData({ abi, functionName: "cancelScheduledRoles" })],
+  [onChain.applyOperators(DISTRIBUTOR), encodeFunctionData({ abi, functionName: "applyRoles" })],
+  [onChain.offerOwnership(DISTRIBUTOR, NEXT), encodeFunctionData({ abi, functionName: "transferOwnership", args: [NEXT] })],
+  [onChain.offerOwnership(DISTRIBUTOR, null), encodeFunctionData({ abi, functionName: "transferOwnership", args: [ZERO_ADDRESS] })],
+  [onChain.acceptOwnership(DISTRIBUTOR), encodeFunctionData({ abi, functionName: "acceptOwnership" })],
+  [onChain.returnToken(DISTRIBUTOR, TOKEN, OWNER, 5n), encodeFunctionData({ abi, functionName: "rescue", args: [TOKEN, OWNER, 5n] })],
+])("transaction %# goes to the distributor and says what it should", (call, data) => {
   expect(call.to).toBe(DISTRIBUTOR);
-  expect(encodeFunctionData(call)).toBe(encodeFunctionData({ abi: distributorAbi, functionName, args }));
+  expect(encodeFunctionData(call)).toBe(data);
 });

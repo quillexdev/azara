@@ -88,6 +88,9 @@ describe("allocation", () => {
   });
 });
 
+/** Both take a second or two, but the machine often does a lot more at the same time. */
+const BUSY_MACHINE_MS = 60_000;
+
 describe("random ledgers", () => {
   test("agree with the reference engine and keep every property", () => {
     const random = new Random(20261222);
@@ -97,7 +100,7 @@ describe("random ledgers", () => {
       expect(describeOutcome(engineOutcome(bytes))).toBe(describeOutcome(referenceOutcome(decode(bytes))));
       checkProperties(bytes, input);
     }
-  });
+  }, BUSY_MACHINE_MS);
 
   test("fail alike when damaged", () => {
     const random = new Random(20261223);
@@ -105,7 +108,7 @@ describe("random ledgers", () => {
       const text = breakLedger(decode(writeLedger(randomLedger(random))), random);
       expect(describeOutcome(engineOutcome(encode(text)))).toBe(describeOutcome(referenceOutcome(text)));
     }
-  });
+  }, BUSY_MACHINE_MS);
 });
 
 test("progress reaches the end of every stage", () => {

@@ -332,7 +332,7 @@ export const statusResponse = z.object({
 
 // ------------------------------------------------------------- launch
 
-export { gateSchema, launchResponse, launchStepSchema, peerLaunchResponse } from "./launch.ts";
+export { costsSchema, gateSchema, launchResponse, launchStepSchema, peerLaunchResponse } from "./launch.ts";
 export type { Costs, Gate, LaunchResponse, LaunchStep, PeerLaunchResponse } from "./launch.ts";
 
 // ----------------------------------------------------------- requests
