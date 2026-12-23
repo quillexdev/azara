@@ -17,10 +17,15 @@
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const LOST_CONNECTION = 255;
+/** Railway answers with this, before anything has run, while it can't check the SSH key. */
+const UNAVAILABLE = '"status":"unavailable"';
+const TRIES = 12;
+const TRY_AGAIN_MS = 20_000;
 
 function takeValue(args, name) {
   const at = args.indexOf(name);
@@ -82,22 +87,34 @@ fs.mkdirSync(logDir, { recursive: true });
 const logFile = path.join(logDir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}.log`);
 const log = fs.createWriteStream(logFile);
 
-const child = spawn(
-  "railway",
-  ["ssh", "--service", machine, "--environment", "rehearsal", "--", "node", "/opt/run.mjs", ...remote],
-  { cwd: ROOT, shell: process.platform === "win32", stdio: ["ignore", "pipe", "pipe"] },
-);
+/** Runs it on the machine once, and returns everything that was printed. */
+function connect() {
+  const child = spawn(
+    "railway",
+    ["ssh", "--service", machine, "--environment", "rehearsal", "--", "node", "/opt/run.mjs", ...remote],
+    { cwd: ROOT, shell: process.platform === "win32", stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let output = "";
+  const receive = (chunk) => {
+    log.write(chunk);
+    output += chunk.toString("utf8");
+  };
+  child.stdout.on("data", receive);
+  child.stderr.on("data", receive);
+  child.on("error", (error) => receive(Buffer.from(`${error.message}\n`)));
+  return new Promise((resolve) => child.on("close", () => resolve(output)));
+}
 
-let output = "";
-const receive = (chunk) => {
-  log.write(chunk);
-  output += chunk.toString("utf8");
-};
-child.stdout.on("data", receive);
-child.stderr.on("data", receive);
-child.on("error", (error) => receive(Buffer.from(`${error.message}\n`)));
-child.on("close", () => {
-  log.end();
+let output = await connect();
+for (let attempt = 1; attempt < TRIES && output.includes(UNAVAILABLE); attempt++) {
+  if (attempt === 1) console.log("Railway can't check the SSH key right now, so this tries again for some minutes.");
+  await sleep(TRY_AGAIN_MS);
+  output = await connect();
+}
+log.end();
+show(output);
+
+function show(output) {
   const lines = output.replaceAll("\r", "").split("\n").filter((line) => line !== "");
   const exitLine = lines.findLast((line) => line.startsWith("EXIT:"));
   if (isDownload && exitLine === "EXIT:0") {
@@ -133,4 +150,4 @@ child.on("close", () => {
   }
   console.log(exitLine);
   process.exitCode = Number(exitLine.slice("EXIT:".length));
-});
+}
