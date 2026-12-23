@@ -5,7 +5,7 @@ import { Rounds } from "@azara/chain/turns";
 import { checkLag } from "@azara/shared";
 import { publishRound } from "./submit.ts";
 import type { Publisher } from "./submit.ts";
-import { checkProposals, closeEnded, releaseSplitters, removeReplaced } from "./upkeep.ts";
+import { checkCancellations, checkProposals, closeEnded, releaseSplitters, removeReplaced } from "./upkeep.ts";
 import type { Strangers } from "./upkeep.ts";
 
 /**
@@ -27,6 +27,7 @@ export function createRound(
     await closeEnded(context, latest.timestamp);
     await removeReplaced(context);
     await checkProposals(context, strangers, latest, signal);
+    await checkCancellations(context, latest.timestamp);
     const slot = latest.timestamp / slotSeconds;
     if (slot !== lastSlot) {
       await space.look(alert);

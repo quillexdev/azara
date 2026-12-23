@@ -23,6 +23,10 @@ export type Cancellation = {
   /** How many proposals for the same period the attester has cancelled so far only for the money, and for anything else. */
   forMoney: number;
   rejections: number;
+  /** How many of those the attester has no record of. Either somebody else has its key, or it isn't Azara's. */
+  unexplained: number;
+  /** How many our own key has cancelled without us. */
+  strange: number;
 };
 
 export type PlanInput = {
@@ -86,13 +90,16 @@ export function plan(input: PlanInput): Plan {
     if (cancellation.by === "issuer") {
       return { action: "hold", code: "CANCELLED_BY_ISSUER", reason: `the issuer cancelled epoch ${last.id}` };
     }
+    // Whoever else has our key can do that to every epoch, and each new one costs gas. So they come later and later.
+    if (cancellation.by === "publisher" && cancellation.strange > 0) return { action: "try again", readAgain: false, pauses: cancellation.strange - 1 };
     if (cancellation.by === "attester") {
-      const { about, forMoney, rejections } = cancellation;
+      const { about, forMoney, rejections, unexplained } = cancellation;
       // Anybody can force ether into a distributor around a proposal. It costs them half a percent of
       // the pool each time, and the next proposal pays it out, so nobody has to allow another one.
       if (about === "money") return { action: "try again", readAgain: false, pauses: forMoney - 1 };
       if (rejections < 2) return { action: "try again", readAgain: about === "transfers", pauses: 0 };
-      return { action: "hold", code: "ATTESTER_REJECTED", reason: `the attester rejected ${rejections} proposals for this period` };
+      const reason = `the attester rejected ${rejections} proposals for this period${unexplained === 0 ? "" : `, ${unexplained} of them without a record of its checks`}`;
+      return { action: "hold", code: "ATTESTER_REJECTED", reason };
     }
   }
 

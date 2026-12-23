@@ -148,7 +148,8 @@ describe("plan", () => {
 
   describe("after a cancelled epoch", () => {
     const cancelled = { last: epoch("Cancelled") };
-    const cancelledBy = (by: Cancellation["by"], change: Partial<Cancellation> = {}): Cancellation => ({ by, about: "other", forMoney: 0, rejections: 0, ...change });
+    const cancelledBy = (by: Cancellation["by"], change: Partial<Cancellation> = {}): Cancellation =>
+      ({ by, about: "other", forMoney: 0, rejections: 0, unexplained: 0, strange: 0, ...change });
 
     it("waits until the indexer knows who did it", () => {
       expect(plan(input({ state: cancelled, job: job({ state: "proposed", epochId: 7 }) }))).toEqual({ action: "wait" });
@@ -189,6 +190,21 @@ describe("plan", () => {
       expect(plan(input({ ...rejected(2), job: job({ state: "proposed", epochId: 7 }) }))).toMatchObject({ code: "ATTESTER_REJECTED" });
       expect(plan(input({ ...rejected(2), job: job({ state: "held", epochId: 7, lastErrorCode: "ATTESTER_REJECTED" }) }))).toMatchObject({ code: "ATTESTER_REJECTED" });
       expect(plan(input({ ...rejected(2), job: job({ epochId: 7 }) }))).toMatchObject({ action: "build" });
+    });
+
+    it("says so when the attester has no record of a rejection", () => {
+      const by = cancelledBy("attester", { rejections: 3, unexplained: 2 });
+      expect(plan(input({ state: cancelled, cancellation: by, job: job({ state: "proposed", epochId: 7 }) }))).toMatchObject({
+        reason: "the attester rejected 3 proposals for this period, 2 of them without a record of its checks",
+      });
+    });
+
+    it("tries again when somebody else has our key, a little later each time", () => {
+      const strange = (count: number, change: Partial<Job> = {}) =>
+        plan(input({ state: cancelled, cancellation: cancelledBy("publisher", { strange: count }), job: job({ state: "proposed", epochId: 7, ...change }) }));
+      expect(strange(1)).toEqual({ action: "try again", readAgain: false, pauses: 0 });
+      expect(strange(6)).toEqual({ action: "try again", readAgain: false, pauses: 5 });
+      expect(strange(6, { state: "building" })).toMatchObject({ action: "build", order: { epochId: 8n } });
     });
 
     it("tries again as often as somebody forces ether into the distributor, a little later each time", () => {

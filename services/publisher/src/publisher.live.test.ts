@@ -824,6 +824,59 @@ describe("the database", () => {
     }
   });
 
+  it("knows a cancellation that somebody else made with our key, and proposes again a little later each time", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { db, round, jobs, epochs, alerts } = services;
+    await addOldRecord(services, azara);
+    const { address } = await open(azara, db, fixed());
+    await chain.wait(PERIOD);
+    await round();
+    for (const [i, pause] of [0, 60_000, 120_000].entries()) {
+      await azara.call(PUBLISHER, address, distributorAbi, "cancel", [BigInt(i + 1)]);
+      const before = Date.now();
+      await round();
+      expect(new Set(alerts)).toEqual(new Set(["UNEXPECTED_CANCELLATION"]));
+      const [job] = await jobs(address);
+      expect(job).toMatchObject({ state: "building", epochId: i + 1 });
+      const waits = (job?.nextRunAt.getTime() ?? 0) - before;
+      expect(waits).toBeGreaterThanOrEqual(pause - 1_000);
+      expect(waits).toBeLessThan(pause + 15_000);
+      await hurry(db);
+      await round();
+      expect(await epochs(address)).toHaveLength(i + 2);
+    }
+    // A day later, somebody has seen it, or it has stopped.
+    alerts.length = 0;
+    await chain.wait(86_401);
+    await round();
+    expect(alerts).not.toContain("UNEXPECTED_CANCELLATION");
+  });
+
+  it("knows a cancellation that somebody else made with the key of the attester", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { database, db, round, jobs, alerts } = services;
+    const { address } = await open(azara, db, fixed());
+    await chain.wait(PERIOD);
+    await round();
+    await reject(azara, services, address, null);
+    await round();
+    // The attester has no records at all, so they may be what was lost.
+    expect(alerts).toEqual([]);
+    await database.attester.db.insert(reviews).values({
+      distributor: azara.factory, epochId: 1, dataHash: "0x01", proposal: "0x01", attempt: 1, verdict: "attested", engineSha256: "0".repeat(64), checks: [],
+      checkedAt: new Date(0),
+    });
+    await hurry(db);
+    await round();
+    expect(alerts).toEqual(["UNEXPECTED_CANCELLATION"]);
+    await reject(azara, services, address, null);
+    await round();
+    expect(new Set(alerts)).toEqual(new Set(["UNEXPECTED_CANCELLATION", "EPOCH_HELD"]));
+    expect((await jobs(address))[0]?.lastError).toBe("the attester rejected 2 proposals for this period, 2 of them without a record of its checks");
+  });
+
   it("stops a confirmed epoch that it can't check before people can claim from it", async () => {
     const azara = await deployAzara(chain);
     const { db, index, epochs, alerts, context, store } = await start(azara);

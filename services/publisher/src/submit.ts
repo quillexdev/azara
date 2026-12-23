@@ -224,7 +224,7 @@ async function take(context: Publisher, { state, key, job, epochId, next }: Step
       return;
     case "try again": {
       const { readAgain, pauses } = next;
-      log.warn({ distributor: state.address, epochId, readAgain, pauses }, "the attester rejected an epoch, computing it again");
+      log.warn({ distributor: state.address, epochId, readAgain, pauses }, "somebody stopped an epoch, computing it again");
       context.finder.forget();
       if (readAgain) {
         const policy = await readPolicy(db, state.last?.policyHash ?? state.policyHash);

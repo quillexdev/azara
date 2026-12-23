@@ -8,21 +8,23 @@ import { reconcileLedger } from "@azara/chain/reconcile";
 import type { Rounds } from "@azara/chain/turns";
 import { createTransferStore } from "@azara/db";
 import type { Db } from "@azara/db";
-import { distributors, epochs, outboxTxs, payouts, splitters } from "@azara/db/schema";
+import { distributors, epochs, factories, outboxTxs, payouts, reviews, splitters } from "@azara/db/schema";
 import { AzaraError, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { distributorAbi, splitterAbi } from "@azara/protocol/abi";
-import { and, asc, eq, exists, gt, lt, lte, ne, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, inArray, lt, lte, ne, notExists, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { encodeFunctionData } from "viem";
 import { computeOrder } from "./build.ts";
 import type { BuiltEpoch } from "./build.ts";
-import { packLedger, readPolicy, removeLedger, saveJob, servedBy, storeLedger } from "./jobs.ts";
+import { isCancelledWithout, packLedger, readPolicy, removeLedger, saveJob, servedBy, storeLedger } from "./jobs.ts";
 import type { EpochOrder } from "./plan.ts";
 import { cancelEpoch, proposalOf } from "./submit.ts";
 import type { Publisher } from "./submit.ts";
 
 const HOUR = 3_600_000;
+const DAY_SECONDS = 86_400n;
 const CLOSED_PER_ROUND = 20;
 /** More than a release has ever used, with room for the cost of its data. */
 const RELEASE_GAS = 200_000n;
@@ -118,6 +120,34 @@ export async function removeReplaced({ db, log }: Pick<Publisher, "db" | "log">)
     await db.transaction((tx) => removeLedger(tx, epoch));
     log.info({ distributor: epoch.distributor, epochId: epoch.epochId }, "removed the ledger of a cancelled epoch that has a successor");
   }
+}
+
+/**
+ * Raises an alarm about epochs of the last day that somebody else has cancelled with one of Azara's keys. That
+ * takes nothing from anybody, but it holds up every payout. Without a record from before such a cancellation, the
+ * records themselves may be what was lost.
+ */
+export async function checkCancellations({ db, outbox, alert }: Publisher, now: bigint): Promise<void> {
+  const [one, cancelledAt] = [{ one: sql`1` }, sql`to_timestamp(${epochs.cancelledAt})`];
+  const olderSent = db.select(one).from(outboxTxs).where(and(eq(outboxTxs.sender, outbox.sender), lt(outboxTxs.createdAt, cancelledAt)));
+  const olderReview = db.select(one).from(reviews).where(lt(reviews.checkedAt, cancelledAt));
+  const rejected = db.select(one).from(reviews).where(and(
+    eq(reviews.distributor, epochs.distributor), eq(reviews.epochId, epochs.id), eq(reviews.verdict, "cancelled"),
+  ));
+  const isByAttester = and(eq(epochs.cancelledAs, "attester"), inArray(epochs.cancelledBy, db.select({ address: factories.attester }).from(factories)));
+  const look = async (whose: string, isStrange: SQL | undefined) => {
+    const found = await db
+      .select({ distributor: epochs.distributor, epochId: epochs.id, txHash: epochs.cancelTx })
+      .from(epochs)
+      .where(and(eq(epochs.publisher, outbox.sender), gt(epochs.cancelledAt, now - DAY_SECONDS), isStrange))
+      .orderBy(asc(epochs.cancelledAt));
+    // One for each distributor, or a thief could fill the channel with them.
+    for (const [distributor, cancelled] of Map.groupBy(found, (epoch) => epoch.distributor)) {
+      alert("UNEXPECTED_CANCELLATION", `somebody else has cancelled epochs of ${distributor} with the key of the ${whose}`, { distributor, cancelled });
+    }
+  };
+  await look("publisher", and(isCancelledWithout(db, outbox.sender), exists(olderSent)));
+  await look("attester", and(isByAttester, notExists(rejected), exists(olderReview)));
 }
 
 export type Strangers = {

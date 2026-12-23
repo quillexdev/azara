@@ -4,10 +4,10 @@ import { gzip as gzipCallback } from "node:zlib";
 import type { DistributorState } from "@azara/chain/distributor";
 import { chunk, faultOf } from "@azara/db";
 import type { Db, Tx } from "@azara/db";
-import { distributors, epochJobs, epochs, ledgers, payouts, policies, reviews } from "@azara/db/schema";
+import { distributors, epochJobs, epochs, ledgers, outboxTxs, payouts, policies, reviews } from "@azara/db/schema";
 import { writeResult } from "@azara/protocol";
 import type { Address, Hex, Policy } from "@azara/protocol";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, notExists, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BuiltEpoch } from "./build.ts";
 import type { Cancellation } from "./plan.ts";
@@ -71,11 +71,21 @@ export async function readPolicy(db: Db, hash: Hex): Promise<Policy | null> {
   return row?.body ?? null;
 }
 
+/**
+ * Whether `sender`, which is our key, has cancelled an epoch without us. The outbox knows each of our
+ * cancellations by its name before anything is sent.
+ */
+export function isCancelledWithout(db: Db, sender: Address): SQL | undefined {
+  const purpose = sql`'cancel:' || ${epochs.distributor} || ':' || ${epochs.id}`;
+  const ours = db.select({ one: sql`1` }).from(outboxTxs).where(and(eq(outboxTxs.purpose, purpose), eq(outboxTxs.sender, sender)));
+  return and(eq(epochs.status, "cancelled"), eq(epochs.cancelledBy, sender), notExists(ours));
+}
+
 /** Who cancelled the newest epoch, and why. Null when nobody did, or while the indexer has not seen it. */
-export async function readCancellation(db: Db, { address, last }: DistributorState): Promise<Cancellation | null> {
+export async function readCancellation(db: Db, { address, publisher, last }: DistributorState): Promise<Cancellation | null> {
   if (last?.status !== "Cancelled") return null;
   const cancelled = await db
-    .select({ id: epochs.id, by: epochs.cancelledAs, checks: reviews.checks })
+    .select({ id: epochs.id, by: epochs.cancelledAs, checks: reviews.checks, isStrange: sql<boolean>`${isCancelledWithout(db, publisher)}` })
     .from(epochs)
     .leftJoin(reviews, and(eq(reviews.distributor, epochs.distributor), eq(reviews.epochId, epochs.id), eq(reviews.dataHash, epochs.dataHash)))
     .where(and(eq(epochs.distributor, address), eq(epochs.periodStart, last.periodStart), eq(epochs.status, "cancelled")));
@@ -83,7 +93,10 @@ export async function readCancellation(db: Db, { address, last }: DistributorSta
   if (newest === undefined || newest.by === null) return null;
   const rejected = cancelled.filter(({ by }) => by === "attester");
   const forMoney = rejected.filter(({ checks }) => faultOf(checks) === "money").length;
-  return { by: newest.by, forMoney, rejections: rejected.length - forMoney, about: faultOf(newest.checks) };
+  return {
+    by: newest.by, about: faultOf(newest.checks), forMoney, rejections: rejected.length - forMoney,
+    unexplained: rejected.filter(({ checks }) => checks === null).length, strange: cancelled.filter(({ isStrange }) => isStrange).length,
+  };
 }
 
 /** Compresses a ledger and its result. Slow for a large one, so it happens before the transaction. */
