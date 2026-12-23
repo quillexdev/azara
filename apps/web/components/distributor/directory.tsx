@@ -2,6 +2,7 @@ import { isAddress } from "@azara/protocol";
 import type { Asset, DistributorSummary } from "@azara/protocol/api";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { DistributorLink } from "@/components/domain/distributor-link.tsx";
 import { recipientsText } from "@/components/domain/policy-text.ts";
 import { EpochStatus } from "@/components/domain/statuses.tsx";
 import { Amount } from "@/components/ui/amount.tsx";
@@ -12,8 +13,6 @@ import { ErrorState } from "@/components/ui/error-state.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
 import { Pager } from "@/components/ui/pager.tsx";
 import { api } from "@/lib/api.ts";
-import { cx } from "@/lib/classes.ts";
-import { shortHex } from "@/lib/format.ts";
 import { loadFrom, loadPart } from "@/lib/page-data.ts";
 import { distributorPage, epochPage, PAGES } from "@/lib/pages.ts";
 import { directoryPage } from "./directory-query.ts";
@@ -40,7 +39,11 @@ export async function Directory({ query, assets }: Props) {
       <DataTable
         caption="Distributors"
         columns={[
-          { header: "Distributor", isTitle: true, cell: (item) => <Name {...item} /> },
+          {
+            header: "Distributor",
+            isTitle: true,
+            cell: ({ address, name }) => <DistributorLink address={address} href={distributorPage(address)} name={name} />,
+          },
           { header: "Asset", cell: (item) => <span className="whitespace-nowrap">{item.asset.symbol}</span> },
           { header: "Recipients", cell: ({ recipients }) => recipientsText(recipients) },
           { header: "Claimed", isNumber: true, cell: ({ claimed, asset: paid }) => <Amount asset={paid} isCompact value={claimed} /> },
@@ -58,18 +61,6 @@ export async function Directory({ query, assets }: Props) {
         next={nextCursor === null ? null : directoryPage(query, nextCursor)}
       />
     </div>
-  );
-}
-
-/** Anybody can use any name, so the address always stands next to it. */
-function Name({ address, name }: DistributorSummary) {
-  return (
-    <Link className="group/name flex min-h-11 flex-col justify-center as-list:pb-1" href={distributorPage(address)} prefetch={false}>
-      {name !== null && <span className="font-medium group-hover/name:text-leaf group-hover/name:underline">{name}</span>}
-      <span className={cx("font-mono whitespace-nowrap", name === null ? "group-hover/name:text-leaf group-hover/name:underline" : "text-13 text-muted")}>
-        {shortHex(address)}
-      </span>
-    </Link>
   );
 }
 

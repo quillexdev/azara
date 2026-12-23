@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { nextPeriod, runByAzara, servedBy } from "./next-epoch.ts";
+import { laterText, nextPeriod, runByAzara, servedBy } from "./next-epoch.ts";
 
 const DAY = 86_400;
 const START = 1_800_000_000;
@@ -53,8 +53,23 @@ describe("the operators", () => {
   test("that take over later can be Azara's as well", () => {
     expect(runByAzara(AZARA, { operators: AZARA })).toEqual({ publisher: true, attester: true });
     expect(runByAzara({ ...AZARA, attester: OTHER }, { operators: AZARA })).toEqual({ publisher: true, attester: false });
+    expect(runByAzara({ publisher: null, attester: AZARA.attester }, { operators: AZARA })).toEqual({ publisher: false, attester: true });
     expect(runByAzara(AZARA, { operators: null })).toBeNull();
     expect(runByAzara(AZARA, null)).toBeNull();
+  });
+
+  test.each([
+    [{ publisher: true, attester: true }, "Azara runs both of the new ones."],
+    [{ publisher: true, attester: false }, "After that Azara proposes the epochs, but somebody else confirms them."],
+    [{ publisher: false, attester: true }, "After that somebody else computes and proposes the epochs. Azara only confirms them."],
+    [{ publisher: false, attester: false }, "Azara's services stop serving the distributor after that."],
+  ])("%j later: %s", (later, text) => {
+    expect(laterText({ publisher: true, attester: true }, later)).toBe(text);
+  });
+
+  test("of which none ever was Azara's have nothing to lose", () => {
+    const none = { publisher: false, attester: false };
+    expect(laterText(none, none)).toBe("Azara runs neither of the new ones.");
   });
 
   test("are strangers as long as nobody knows Azara's own", () => {

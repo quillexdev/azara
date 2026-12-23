@@ -84,7 +84,7 @@ export function Splitters({ caption, distributor, asset, splitters }: Props) {
         rowKey={({ address }) => address}
         rows={newest}
       />
-      <TransactionStatus className="empty:hidden" state={state} />
+      <TransactionStatus state={state} />
     </div>
   );
 }

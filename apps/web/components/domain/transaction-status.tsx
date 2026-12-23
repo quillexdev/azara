@@ -6,28 +6,23 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { AlertIcon, CheckIcon, Spinner } from "@/components/ui/icons.tsx";
-import { cx } from "@/lib/classes.ts";
 import { explorer } from "@/lib/config.ts";
 import { explainError } from "@/lib/errors.ts";
 import type { TransactionState } from "@/lib/transaction.ts";
 import { switchNetwork } from "@/lib/wallet.ts";
 
-type Props = {
-  state: TransactionState;
-  /** More help after a failure, for example `Claim to another address`. */
-  children?: ReactNode;
-  className?: string;
-};
-
-/** Says where a transaction is, next to the button that started it, and reads every change out. */
-export function TransactionStatus({ state, children, className }: Props) {
+/**
+ * Says where a transaction is, next to the button that started it, and reads every change out. While
+ * there is nothing to say it takes no room. It must not be hidden then, or screen readers would miss
+ * the first words.
+ */
+export function TransactionStatus({ state }: { state: TransactionState }) {
   return (
-    <div aria-live="polite" className={cx("grid justify-items-start gap-3", className)}>
+    <div aria-live="polite" className="grid justify-items-start gap-3 empty:absolute">
       <StatusLine state={state} />
-      {state.step === "failed" && (
-        <div className="grid justify-items-start gap-3 pl-7 empty:hidden">
-          {state.explanation.action === "switch-network" && <SwitchNetworkButton />}
-          {children}
+      {state.step === "failed" && state.explanation.action === "switch-network" && (
+        <div className="pl-7">
+          <SwitchNetworkButton />
         </div>
       )}
     </div>
@@ -97,7 +92,7 @@ export function SwitchNetworkButton() {
       <Button isLoading={isSwitching} onClick={() => void change()} variant="secondary">
         Switch network
       </Button>
-      <p aria-live="polite" className="text-15 text-danger empty:hidden">
+      <p aria-live="polite" className="text-15 text-danger empty:absolute">
         {problem}
       </p>
     </div>

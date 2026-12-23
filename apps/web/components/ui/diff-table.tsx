@@ -5,19 +5,21 @@ export type DiffRow = { label: string; before: ReactNode; after: ReactNode; hasC
 
 type Props = {
   caption: string;
+  /** What each row is about. */
+  itemLabel?: string;
   beforeLabel?: string;
   afterLabel?: string;
   rows: readonly DiffRow[];
 };
 
 /** Old and new side by side. What changes carries the word `Changed`, not only a colour. */
-export function DiffTable({ caption, beforeLabel = "Now", afterLabel = "After the change", rows }: Props) {
+export function DiffTable({ caption, itemLabel = "Rule", beforeLabel = "Now", afterLabel = "After the change", rows }: Props) {
   return (
     <table className="w-full border-collapse text-15 max-sm:block" role="table">
       <caption className="sr-only">{caption}</caption>
       <thead className="max-sm:sr-only" role="rowgroup">
         <tr className="border-b border-line-strong text-left text-muted" role="row">
-          {["Rule", beforeLabel, afterLabel].map((header) => (
+          {[itemLabel, beforeLabel, afterLabel].map((header) => (
             <th className="py-2 pr-6 font-medium last:pr-0" key={header} role="columnheader" scope="col">
               {header}
             </th>

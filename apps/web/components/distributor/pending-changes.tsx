@@ -1,14 +1,15 @@
 import type { DistributorResponse } from "@azara/protocol/api";
 import Link from "next/link";
 import { Notice } from "@/components/domain/notice.tsx";
+import { OperatorsDiff } from "@/components/domain/operators-diff.tsx";
 import { PolicyDiff } from "@/components/domain/policy-diff.tsx";
 import { PolicySentence } from "@/components/domain/policy-sentence.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
-import { DiffTable } from "@/components/ui/diff-table.tsx";
 import { Disclosure } from "@/components/ui/disclosure.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
 import { dateText } from "@/lib/format.ts";
 import { to } from "@/lib/pages.ts";
+import { laterText } from "./next-epoch.ts";
 import type { Served } from "./next-epoch.ts";
 
 type Props = {
@@ -69,29 +70,10 @@ function NewOperators({ change: { publisher, attester, effectiveAt }, current, s
         </Link>
       </p>
       <Disclosure summary="See what changes">
-        <DiffTable
-          caption="Operators now and after the change"
-          rows={[
-            { label: "Publisher", before: current.publisher, after: publisher },
-            { label: "Attester", before: current.attester, after: attester },
-          ].map(({ label, before, after }) => ({
-            label,
-            before: <AddressChip address={before} label={`${label} now`} />,
-            after: <AddressChip address={after} label={`${label} after the change`} />,
-            hasChanged: before !== after,
-          }))}
-        />
+        <OperatorsDiff after={{ publisher, attester }} before={current} />
       </Disclosure>
     </Notice>
   );
-}
-
-/** What Azara does for the distributor from then on. */
-function laterText(before: Served, { publisher, attester }: Served): string {
-  if (publisher && attester) return "Azara runs both of the new ones.";
-  if (publisher) return "After that Azara proposes the epochs, but somebody else confirms them.";
-  if (attester) return "After that somebody else computes and proposes the epochs. Azara only confirms them.";
-  return before.publisher || before.attester ? "Azara's services stop serving the distributor after that." : "Azara runs neither of the new ones.";
 }
 
 /** A date in two halves is hard to read. */

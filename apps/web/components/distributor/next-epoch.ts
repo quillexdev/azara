@@ -5,8 +5,8 @@ import type { ConfigResponse, DistributorResponse } from "@azara/protocol/api";
 export type Served = { publisher: boolean; attester: boolean };
 type Config = Pick<ConfigResponse, "operators"> | null;
 
-/** Which of two operators are Azara's. Null while nobody knows Azara's own. */
-export function runByAzara({ publisher, attester }: { publisher: Address; attester: Address }, config: Config): Served | null {
+/** Which of two operators are Azara's. Null while nobody knows Azara's own. A missing address is nobody's. */
+export function runByAzara({ publisher, attester }: { publisher: Address | null; attester: Address | null }, config: Config): Served | null {
   const own = config?.operators ?? null;
   return own === null ? null : { publisher: own.publisher === publisher, attester: own.attester === attester };
 }
@@ -15,6 +15,14 @@ export function runByAzara({ publisher, attester }: { publisher: Address; attest
 export function servedBy({ operators }: Pick<DistributorResponse, "operators">, config: Config): Served {
   if (operators.azara) return { publisher: true, attester: true };
   return runByAzara(operators, config) ?? { publisher: false, attester: false };
+}
+
+/** What Azara does for the distributor once new operators are in effect. */
+export function laterText(before: Served, { publisher, attester }: Served): string {
+  if (publisher && attester) return "Azara runs both of the new ones.";
+  if (publisher) return "After that Azara proposes the epochs, but somebody else confirms them.";
+  if (attester) return "After that somebody else computes and proposes the epochs. Azara only confirms them.";
+  return before.publisher || before.attester ? "Azara's services stop serving the distributor after that." : "Azara runs neither of the new ones.";
 }
 
 type Forecast = NonNullable<DistributorResponse["nextEpoch"]>;

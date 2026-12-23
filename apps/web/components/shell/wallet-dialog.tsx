@@ -108,7 +108,7 @@ function Choices({ wallets }: { wallets: Wallets }) {
           </li>
         ))}
       </ul>
-      <p aria-live="polite" className="text-15 empty:hidden">
+      <p aria-live="polite" className="text-15 empty:absolute">
         {waitingFor === null ? problem : "Confirm in your wallet"}
       </p>
     </>
@@ -166,7 +166,7 @@ function ConnectedWallet({ address, name, isWrongNetwork }: Wallet & { address: 
       <Button className="-ml-4 justify-self-start" onClick={() => void leave()} variant="quiet">
         Disconnect
       </Button>
-      <p aria-live="polite" className="text-15 text-danger empty:hidden">
+      <p aria-live="polite" className="text-15 text-danger empty:absolute">
         {problem}
       </p>
     </div>

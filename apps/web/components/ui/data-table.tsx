@@ -18,6 +18,8 @@ type Props<Row> = {
   rowKey: (row: Row) => string | number;
   /** For rows that need more than the 592 px of the smallest tablet: they stay a list up to 768 px. */
   isWide?: boolean;
+  /** For titles with notes below them: the other cells stand next to the title, and not in the middle of the row. */
+  hasNotes?: boolean;
 };
 
 /**
@@ -25,7 +27,7 @@ type Props<Row> = {
  * out because browsers forget them once a table is no longer laid out as one. A long name breaks
  * anywhere, or it would make the table wider than the page. Cells can use `as-list:` too.
  */
-export function DataTable<Row>({ caption, columns, rows, rowKey, isWide = false }: Props<Row>) {
+export function DataTable<Row>({ caption, columns, rows, rowKey, isWide = false, hasNotes = false }: Props<Row>) {
   return (
     <table className="w-full border-collapse text-15 as-list:block" data-wide={isWide || undefined} role="table">
       <caption className="sr-only">{caption}</caption>
@@ -45,7 +47,11 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, isWide = false 
       </thead>
       <tbody className="as-list:block" role="rowgroup">
         {rows.map((row) => (
-          <tr className="border-b border-line as-list:block as-list:py-3 as-list:first:border-t" key={rowKey(row)} role="row">
+          <tr
+            className={cx("border-b border-line as-list:block as-list:py-3 as-list:first:border-t", hasNotes && "align-top")}
+            key={rowKey(row)}
+            role="row"
+          >
             {columns.map(({ header, cell, isNumber = false, isTitle = false }) => (
               <td
                 className={cx(
@@ -60,7 +66,16 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, isWide = false 
                     {header}
                   </span>
                 )}
-                <div className={cx("min-w-0", !isTitle && "as-list:text-right")}>{cell(row)}</div>
+                <div
+                  className={cx(
+                    "min-w-0",
+                    !isTitle && "as-list:text-right",
+                    !isTitle && hasNotes && "grid min-h-11 content-center as-list:block as-list:min-h-0",
+                    !isTitle && hasNotes && (isNumber ? "justify-items-end" : "justify-items-start"),
+                  )}
+                >
+                  {cell(row)}
+                </div>
               </td>
             ))}
           </tr>

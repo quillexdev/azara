@@ -7,8 +7,7 @@
 //     { to: distributor, abi: distributorAbi, functionName: "claim", args: [id, account, amount, proof] },
 //     { done: "Claimed 1 payout" },
 //   );
-//   <Button isLoading={isBusy} disabledReason={transactionsOff} onClick={claim}>Claim 1 payout</Button>
-//   <TransactionStatus state={state} />
+//   <SendButton isLoading={isBusy} onClick={() => void claim()} state={state}>Claim 1 payout</SendButton>
 import { useRef, useState } from "react";
 import type { Abi, ContractFunctionName, TransactionReceipt } from "viem";
 import { explorer } from "./config.ts";

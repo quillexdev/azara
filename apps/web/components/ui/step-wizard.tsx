@@ -18,7 +18,10 @@ type Props = {
   children: ReactNode;
 };
 
-/** A form in steps. The heading of a step gets the focus when the step opens. */
+/**
+ * A form in steps, the last of which shows everything once more. The heading of a step gets the focus
+ * when the step opens.
+ */
 export function StepWizard({ steps, current, onGoTo, summary, children }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const shown = useRef(current);
@@ -69,7 +72,11 @@ export function StepWizard({ steps, current, onGoTo, summary, children }: Props)
         </h2>
         {children}
       </div>
-      <aside aria-label="Summary" className="border-line max-lg:border-t max-lg:pt-6 lg:border-l lg:pl-8">
+      {/* Below the last step it would only repeat what stands above. */}
+      <aside
+        aria-label="Summary"
+        className={cx("border-line max-lg:border-t max-lg:pt-6 lg:border-l lg:pl-8", current === steps.length - 1 && "max-lg:hidden")}
+      >
         {summary}
       </aside>
     </div>

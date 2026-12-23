@@ -124,6 +124,10 @@ checks one after the other.
 - **Every `<svg>` is in a file with `"use client"`.** React may send a server component in pieces, and hides a late piece
   of an SVG with a `style` attribute. eslint checks this as well.
 - Whatever can be pressed is at least 44 px high.
+- **Words that appear later are read out only where a screen reader already knows the place.** An element with `aria-live`
+  is there from the start, and `empty:absolute` keeps it from taking room. With `empty:hidden` its first words get lost.
+- **A button that goes away once it has done its work takes the focus along.** `useKeptFocus` (`lib/use-kept-focus.ts`)
+  hands it to the heading of its section.
 
 | For | There is |
 |---|---|
@@ -131,9 +135,10 @@ checks one after the other.
 | A transaction or a signature | `SendButton` instead of `Button`. It connects the wallet or switches its network first, and says why nothing can be sent |
 | Money | `Amount`, never a bare number. It shortens to six digits and shows all of them on focus |
 | An address | `AddressChip`. `isFull` where the address is the subject of the page |
+| The name of a distributor | `DistributorLink` in tables. Anybody can use any name, so the address always stands next to it |
 | A hash | `HashChip` for a whole one, `HashCompare` for two |
 | Something for the camera of a phone | `QrCode`, dark on light in both themes |
-| Rows | `DataTable`, a list on phones. Numbers get `isNumber` and stay on one line, `Moment` is a date that takes two when it has to. `DiffTable` and `PolicyDiff` for before and after |
+| Rows | `DataTable`, a list on phones. Numbers get `isNumber` and stay on one line, `Moment` is a date that takes two when it has to. `isWide` for more columns than a small tablet has room for, `hasNotes` for titles with notes below them. `DiffTable`, `PolicyDiff` and `OperatorsDiff` for before and after |
 | A long list from the server | `Pager` with links to its first and next page, `SearchForm` for a search that has a link of its own. Both work without JavaScript |
 | Steps in time | `Timeline`, `Countdown`, `Progress` for work that moves on |
 | A state | `EpochStatus`, `PayoutStatusTag`, both made of `StatusTag` |
@@ -173,12 +178,13 @@ const claim = () => send(
   { done: "Claimed 1 payout" },
 );
 
-<SendButton isLoading={isBusy} onClick={() => void claim()}>Claim 1 payout</SendButton>
-<TransactionStatus state={state} />
+<SendButton isLoading={isBusy} onClick={() => void claim()} state={state}>Claim 1 payout</SendButton>
 ```
 
-`send` simulates the call, asks the wallet, waits for the receipt and returns it, or null after a failure that
-`TransactionStatus` explains. A contract error becomes the text in `REVERT_TEXT`, or a better one from `texts`.
+`send` simulates the call, asks the wallet, waits for the receipt and returns it, or null after a failure that the button
+explains. A contract error becomes the text in `REVERT_TEXT`, or a better one from `texts`. Where something else stands
+next to the button, leave out its `state` and put `<TransactionStatus state={state} />` below both. The wallet asks about
+what stood in the fields at the click, so they are `readOnly={isBusy}` until it is over.
 
 `transactionsOff` of `useSite()` is the reason why nothing may be sent: there are no contracts yet, the API is silent, or
 it names another factory than this build. `SendButton` shows it, and `send` refuses by itself. Whatever else could lead
