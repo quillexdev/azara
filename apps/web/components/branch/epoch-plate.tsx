@@ -7,7 +7,10 @@ import type { Branch } from "./branch.ts";
 import { BranchView } from "./branch-view.tsx";
 import { Plate } from "./plate.tsx";
 
-/** An epoch for pages that lead to it. The page of the epoch itself uses BranchView directly. */
+/**
+ * An epoch for pages that lead to it. The page of the epoch itself uses BranchView directly. Anybody
+ * can use any name, so the address always stands next to it.
+ */
 export function EpochPlate({ epoch, branch }: { epoch: EpochResponse; branch: Branch }) {
   const { id, distributor, distributorName, asset, pool, recipients, periodStart, periodEnd } = epoch;
   return (
@@ -15,7 +18,8 @@ export function EpochPlate({ epoch, branch }: { epoch: EpochResponse; branch: Br
       label={
         <>
           <Link className="text-link font-medium wrap-anywhere" href={epochPage(distributor, id)}>
-            {`Epoch ${id} of ${distributorName ?? shortHex(distributor)}`}
+            {`Epoch ${id} of ${distributorName ?? "distributor"} `}
+            <span className="font-mono text-15 font-normal whitespace-nowrap">{shortHex(distributor)}</span>
           </Link>
           <dl className="mt-2 flex flex-wrap gap-x-8 gap-y-2 text-15 [&_dt]:text-muted">
             <div>

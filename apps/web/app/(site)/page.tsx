@@ -173,10 +173,10 @@ function Steps() {
 
 async function Powers() {
   const { config } = await getSite();
-  const delay = config === null ? "a fixed delay" : durationText(config.limits.roleDelay);
+  const delay = config === null ? "a fixed time" : durationText(config.limits.roleDelay);
   const rows = [
     ["Stop an epoch during its review period", "Withdraw the payout asset"],
-    [`Schedule new rules, visible to everyone for ${delay} first`, "Change rules without that delay"],
+    [`Schedule new rules, announced to everyone ${delay} ahead`, "Change rules without that delay"],
     ["Schedule new operators, with the same delay", "Pause or block claims that are open"],
   ];
   return (
