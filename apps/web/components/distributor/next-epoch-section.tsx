@@ -37,7 +37,8 @@ export function NextEpochSection({ distributor, served, last, now }: Props) {
 }
 
 function Outlook({ distributor, served, last, now }: Props) {
-  const { hold, nextEpoch, maxPool } = distributor;
+  const { hold, nextEpoch, maxPool, operators } = distributor;
+  if (operators.retired) return <Text>There will be no next epoch until this distributor has new operators. Its funds stay where they are.</Text>;
   if (!served.publisher) return <Text>Only the publisher of this distributor knows when it will propose the next epoch.</Text>;
   if (maxPool === "0") return <Text>Azara proposes no epochs for assets that it hasn&apos;t checked.</Text>;
   if (hold !== null) return <Hold distributor={distributor} hold={hold} />;

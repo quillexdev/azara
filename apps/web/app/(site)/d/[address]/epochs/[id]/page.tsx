@@ -59,7 +59,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { distributor, id } = readParams(await params);
   const { data } = await load(distributor, id);
   return {
-    title: `Epoch ${id} of ${data?.distributorName ?? shortHex(distributor)}`,
+    title: `Epoch ${id} of ${data?.distributorName ?? "distributor"} ${shortHex(distributor)}`,
     description: data === null ? "One payout round of a distributor on Azara, with every payout and a way to recompute it." : describe(data),
     alternates: { canonical: epochPage(distributor, id) },
   };

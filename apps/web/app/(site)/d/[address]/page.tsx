@@ -88,11 +88,12 @@ export default async function DistributorPage({ params, searchParams }: Props) {
   }
   const [epochs, funding] = await lists;
   const { config } = await getSite();
-  const { asset, policy, recipients, splitters } = distributor;
+  const { asset, policy, recipients, splitters, operators } = distributor;
   const served = servedBy(distributor, config);
   const now = chainTime(distributor.asOfTime);
   // Otherwise the section about the next epoch says what stands in the way.
-  const isOnItsWay = served.publisher && distributor.maxPool !== "0" && distributor.hold === null && distributor.nextEpoch !== null;
+  const isOnItsWay =
+    served.publisher && !operators.retired && distributor.maxPool !== "0" && distributor.hold === null && distributor.nextEpoch !== null;
 
   /** The link to another page of one list, while the other list stays where it is. */
   const pageOf = (list: keyof typeof cursors, cursor?: string): Route => {
