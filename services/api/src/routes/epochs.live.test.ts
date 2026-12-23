@@ -172,13 +172,17 @@ describe("an epoch", () => {
   it("names no engine of operators that belong to somebody else", async () => {
     const world = await start();
     const { address, startAt } = await startPeriod(world);
-    await world.propose(address, policy, { id: 1, start: startAt, pool: ETHER });
+    const { root, dataHash } = await world.propose(address, policy, { id: 1, start: startAt, pool: ETHER });
     const engines = async () => (await readEpoch(world, address, 1)).engines;
     expect(await engines()).toEqual({ publisher: "TypeScript", attester: "Rust", attesterLevel: "rust" });
     const stranger = chain.address(STRANGER);
     await world.db.update(distributors).set({ attester: stranger });
     expect(await engines()).toEqual({ publisher: "TypeScript", attester: null, attesterLevel: "unknown" });
     await world.db.update(epochs).set({ publisher: stranger });
+    expect(await engines()).toEqual({ publisher: null, attester: null, attesterLevel: "unknown" });
+    // The issuer goes over to Azara's operators. That says nothing about who had confirmed this epoch.
+    await world.db.update(distributors).set({ attester: chain.address(ATTESTER) });
+    await world.azara.attest(address, 1n, { root, dataHash });
     expect(await engines()).toEqual({ publisher: null, attester: null, attesterLevel: "unknown" });
   });
 

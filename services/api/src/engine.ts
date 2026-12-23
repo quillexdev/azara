@@ -29,14 +29,14 @@ export async function readEngine(db: Db): Promise<{ engine: Verdict; rpcIndepend
 const LANGUAGES: Record<EngineLevel, string | null> = { rust: "Rust", "rattle-safe": "Rattle", "rattle-proved": "Rattle", unknown: null };
 
 /** Who works on an epoch, and the hash of the engine that has checked it, as far as Azara knows. */
-type Workers = { isOurPublisher: boolean; isOurAttester: boolean; checkedBy: string | null };
+type Workers = { isOurPublisher: boolean; /** Azara's attester still has to look at it. */ waitsForUs: boolean; checkedBy: string | null };
 
 /**
  * The two engines of one epoch. What is proved about the engine of today says nothing about the
  * one that has checked an older epoch, and nobody knows what the operators of other people run.
  */
-export function enginesOf({ isOurPublisher, isOurAttester, checkedBy }: Workers, today: Verdict) {
-  const hash = checkedBy ?? (isOurAttester ? today.engineSha256 : null);
+export function enginesOf({ isOurPublisher, waitsForUs, checkedBy }: Workers, today: Verdict) {
+  const hash = checkedBy ?? (waitsForUs ? today.engineSha256 : null);
   const verdict = [today, BUNDLED].find(({ engineSha256 }) => engineSha256 === hash) ?? NO_VERDICT;
   return { publisher: isOurPublisher ? "TypeScript" : null, attester: LANGUAGES[verdict.level], attesterLevel: verdict.level };
 }

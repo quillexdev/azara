@@ -108,7 +108,7 @@ export function addEpochs(app: App, context: ApiContext): void {
         : { verdict: review.verdict, checks: review.checks, checkedAt: Math.floor(review.checkedAt.getTime() / 1_000) },
       engines: enginesOf({
         isOurPublisher: ours.some(({ publisher }) => publisher === epoch.publisher),
-        isOurAttester: ours.some(({ attester }) => attester === row.attester),
+        waitsForUs: epoch.status === "proposed" && ours.some(({ attester }) => attester === row.attester),
         checkedBy: review?.engineSha256 ?? null,
       }, engine),
       ...asOf(head),

@@ -191,7 +191,8 @@ function makeEpoch(now, of, {
 function withoutLedger({ summary, detail }, changes = {}) {
   return { summary, detail: { ...detail, ledgerBytes: null, ...changes }, payouts: [], ledger: null };
 }
-const madeByOthers = (epoch, changes) => withoutLedger(epoch, { review: null, ...changes });
+const madeByOthers = (epoch, changes) =>
+  withoutLedger(epoch, { review: null, engines: { publisher: null, attester: null, attesterLevel: "unknown" }, ...changes });
 
 /** Azara deletes the ledger of a cancelled epoch once its period has a newer one, unless the attester refused it. */
 function isReplaced({ summary, detail }, epochs) {
