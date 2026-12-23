@@ -105,7 +105,7 @@ Kerjakan sebagai peninjau yang belum pernah melihat kodenya. Pakai subagent baru
 
 1. **Kontrak** terhadap `03`, `04`, `13`: baris demi baris, cari cara mencuri, mengunci, atau menggandakan dana.
 2. **Kesesuaian:** untuk setiap pernyataan di `01`–`14`, cari buktinya di kode atau di layar. Tulis matriks `reports/run-1/TRACE.md`: pernyataan, bukti, status.
-3. **Isi:** `12` §5.
+3. **Isi:** `12` §6.
 4. **Pengalaman pertama:** jalani fitur F1–F10 di `01` §4 sebagai issuer, penerima, dan pemeriksa baru di ponsel dan desktop.
 5. **Rahasia:** pindai riwayat git, log, dan bundel.
 
@@ -160,7 +160,7 @@ Mesin keadaan di `ops`, perintah `autopilot`. Setiap langkah idempoten, disimpan
 | T5 | Verifikasi sumber di explorer | Ulangi 10× dalam 24 jam, tidak menahan T6 |
 | T6 | `acceptance chain`, `acceptance web` terhadap testnet | Ulangi 2×, lalu `needs_agent` |
 | T7 | Jalan 72 jam dengan 3 distributor uji, `drift-check` tiap jam | `needs_agent` |
-| T8 | Jalankan gerbang mainnet (`12` §6), tampilkan hasilnya | Tampilkan butir yang gagal |
+| T8 | Jalankan gerbang mainnet (`12` §7), tampilkan hasilnya | Tampilkan butir yang gagal |
 
 **Mainnet**
 
