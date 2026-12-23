@@ -72,7 +72,7 @@ function Line({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   );
 }
 
-function TransactionLink({ hash }: { hash: Hex | null }) {
+export function TransactionLink({ hash }: { hash: Hex | null }) {
   const url = hash === null ? null : explorer.transaction(hash);
   return url === null ? null : <ExternalLink href={url}>View transaction</ExternalLink>;
 }

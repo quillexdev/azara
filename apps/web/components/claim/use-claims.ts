@@ -7,7 +7,7 @@ import type { Claim } from "@/lib/claims/claims.ts";
 import { CLAIMS_PER_TRANSACTION, payoutKey } from "@/lib/claims/payouts.ts";
 import type { Payout } from "@/lib/claims/payouts.ts";
 import { settings } from "@/lib/config.ts";
-import { WALLET_TEXT, WalletError } from "@/lib/errors.ts";
+import { explainRevert, WALLET_TEXT, WalletError } from "@/lib/errors.ts";
 import type { Explanation } from "@/lib/errors.ts";
 import { countOf } from "@/lib/format.ts";
 import type { TransactionState } from "@/lib/transaction.ts";
@@ -70,8 +70,11 @@ export function useClaims(account: Address, payouts: readonly Payout[], onClaime
     try {
       const { client, checkClaims, batchesOf, claimAll: allOf, claimedIn } = await loadClaims();
       // Much can happen between the last check and the click.
-      const { ready, claimed } = await checkClaims(client, settings.factory, account, payouts);
+      const { ready, claimed, refused } = await checkClaims(client, settings.factory, account, payouts);
       onClaimed(claimed, null);
+      const known = new Set(check.data?.refused.map(({ payout }) => payoutKey(payout)));
+      const leftOut = [...claimed.map(wasFirst), ...refused.filter(({ payout }) => !known.has(payoutKey(payout)))];
+      setFailed(leftOut);
       const batches = batchesOf(ready);
       const missing: Claim[] = [];
       for (const [index, batch] of batches.entries()) {
@@ -85,9 +88,13 @@ export function useClaims(account: Address, payouts: readonly Payout[], onClaime
         missing.push(...batch.filter((claim) => !paid.has(payoutKey(claim))));
       }
       if (missing.length === 0) return;
-      const now = await checkClaims(client, settings.factory, account, missing);
+      // Without an answer there is no reason to name, but the receipt has shown that they weren't paid.
+      const now = await checkClaims(client, settings.factory, account, missing).catch(() => ({ ready: missing, claimed: [], refused: [] }));
       onClaimed(now.claimed, null);
-      setFailed([...now.refused, ...now.ready.map((payout) => ({ payout, explanation: { text: WALLET_TEXT.notClaimed } }))]);
+      setFailed([
+        ...leftOut, ...now.claimed.map(wasFirst), ...now.refused,
+        ...now.ready.map((payout) => ({ payout, explanation: { text: WALLET_TEXT.notClaimed } })),
+      ]);
     } catch (error) {
       console.error("the claims could not be checked:", error);
       setProblem({ text: WALLET_TEXT.networkDown });
@@ -106,11 +113,14 @@ export function useClaims(account: Address, payouts: readonly Payout[], onClaime
     claimAll,
     isClaiming,
     progress,
-    /** Each claim that didn't work, although its transaction did. */
+    /** Each payout that the last click was meant for and didn't pay. */
     failed,
     state: problem !== null ? failedWith(problem) : isPreparing ? CHECKING : state,
   };
 }
+
+/** The money has arrived, but somebody else has sent the claim. */
+const wasFirst = (payout: Payout): Refusal => ({ payout, explanation: explainRevert("AlreadyClaimed") });
 
 const CHECKING: TransactionState = { step: "checking" };
 const failedWith = (explanation: Explanation): TransactionState => ({ step: "failed", hash: null, explanation });

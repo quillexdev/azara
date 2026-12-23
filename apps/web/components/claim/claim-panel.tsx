@@ -4,7 +4,7 @@ import type { Address } from "@azara/protocol";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { SendButton } from "@/components/domain/send-button.tsx";
-import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
+import { TransactionLink, TransactionStatus } from "@/components/domain/transaction-status.tsx";
 import { Amount } from "@/components/ui/amount.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
@@ -22,6 +22,8 @@ type Props = {
   account: Address;
   /** All that the API says can be claimed. */
   payouts: readonly Payout[];
+  /** What is paid already. */
+  claimed: readonly Payout[];
   /** When the next payout opens. Null when none is on its way. */
   opensNext: number | null;
   onClaimed: Settle;
@@ -31,7 +33,7 @@ const ROWS_AT_FIRST = 10;
 const ETH_DECIMALS = 18;
 
 /** What can be claimed right now, what that costs, and the one button that does it. */
-export function ClaimPanel({ account, payouts, opensNext, onClaimed }: Props) {
+export function ClaimPanel({ account, payouts, claimed, opensNext, onClaimed }: Props) {
   const { address: wallet } = useWallet();
   const { transactionsOff } = useSite();
   const { checked, checkError, checkAgain, claimAll, isClaiming, progress, failed, state } = useClaims(account, payouts, onClaimed);
@@ -44,6 +46,9 @@ export function ClaimPanel({ account, payouts, opensNext, onClaimed }: Props) {
   const rows = [...payouts.filter(isRefused), ...byExpiry(ready)];
   const transactions = Math.ceil(ready.length / CLAIMS_PER_TRANSACTION);
   const isChecking = transactionsOff === null && checked === undefined && checkError === null;
+  const paidBy = new Map(claimed.map((payout) => [payoutKey(payout), payout.claim?.txHash ?? null]));
+  // What the recipient has sent to another address since then is no failure any more.
+  const missed = failed.filter(({ payout, explanation }) => explanation.action !== "claim-to" || !paidBy.has(payoutKey(payout)));
 
   return (
     <section className="grid gap-6">
@@ -83,13 +88,14 @@ export function ClaimPanel({ account, payouts, opensNext, onClaimed }: Props) {
       {checkError !== null && <ErrorState explanation={explainError(checkError)} onRetry={checkAgain} />}
       {isClaiming && progress.of > 1 && <p className="font-medium">Transaction {progress.transaction} of {progress.of}</p>}
       <TransactionStatus className="empty:hidden" state={state} />
-      {failed.length > 0 && (
+      {missed.length > 0 && (
         <div className="grid gap-2" role="alert">
-          <p className="font-medium">{countOf(failed.length, "payout wasn't", "payouts weren't")} claimed:</p>
+          <p className="font-medium">{countOf(missed.length, "payout")} didn&apos;t go through:</p>
           <ul className="grid gap-1">
-            {failed.map(({ payout, explanation }) => (
+            {missed.map(({ payout, explanation }) => (
               <li className="wrap-anywhere" key={payoutKey(payout)}>
-                {payout.distributorName ?? shortHex(payout.distributor)}, epoch {payout.epochId}: {explanation.text}
+                {payout.distributorName ?? shortHex(payout.distributor)}, epoch {payout.epochId}: {explanation.text}{" "}
+                <TransactionLink hash={paidBy.get(payoutKey(payout)) ?? null} />
               </li>
             ))}
           </ul>

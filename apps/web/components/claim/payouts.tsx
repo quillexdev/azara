@@ -41,7 +41,13 @@ export function Payouts({ account }: { account: Address }) {
   }
   return (
     <div className="grid gap-12">
-      <ClaimPanel account={account} onClaimed={settle} opensNext={nextOpening(shown.upcoming)} payouts={shown.claimable} />
+      <ClaimPanel
+        account={account}
+        claimed={shown.claimed}
+        onClaimed={settle}
+        opensNext={nextOpening(shown.upcoming)}
+        payouts={shown.claimable}
+      />
       {OTHER_GROUPS.filter(({ status }) => shown[status].length > 0).map(({ status, title }) => (
         <section className="grid gap-4" key={status}>
           <h2 className="text-21">{title}</h2>

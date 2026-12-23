@@ -35,8 +35,9 @@ const payoutsOf = async (account, status) => (await get(`/accounts/${account}/pa
 async function sendAs(from, distributor, functionName, args = []) {
   const transaction = { from, to: distributor, data: encodeFunctionData({ abi: distributorAbi, functionName, args }) };
   const response = await fetch(`${API}/rpc`, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_sendTransaction", params: [transaction] }) });
-  const { error } = await response.json();
+  const { result, error } = await response.json();
   if (error !== undefined) throw new Error(`${functionName} failed: ${error.message}`);
+  return result;
 }
 
 /** Opens a page in a fresh browser. `storage` is what the test wallet reads its behaviour from. */
@@ -225,16 +226,27 @@ const claims = {
     await says(page, /^The transaction failed on chain, so nothing changed\. The network still charged for gas\./);
     return page;
   },
-  async "names the claim that somebody else has made in the meantime"() {
+  async "names the claims that somebody else has made in the meantime"() {
     const due = await payoutsOf(VISITOR, "claimable");
+    const claimFirst = ({ distributor, epochId, amount, proof }) =>
+      sendAs(address("a rival"), distributor, "claim", [BigInt(epochId), VISITOR, BigInt(amount), proof]);
     const page = await open("/claim", { storage: { fixtureDelay: SLOW_MS } });
     await connect(page);
+    await expect(claimAll(page)).toBeEnabled();
+    let isLate = true;
+    await page.route("**/v1/accounts/*/payouts*", (route) => (isLate ? route.abort() : route.continue()));
+    const hashes = [await claimFirst(due[0])];
     await claimAll(page).click();
     await expect(main(page).getByText(/^Sending/)).toBeVisible();
-    const [{ distributor, epochId, amount, proof }] = due;
-    await sendAs(address("a rival"), distributor, "claim", [BigInt(epochId), VISITOR, BigInt(amount), proof]);
-    await toast(page, `Claimed ${due.length - 1} of ${due.length} payouts`);
+    hashes.push(await claimFirst(due[1]));
+    await toast(page, `Claimed ${due.length - 2} of ${due.length - 1} payouts`);
     await says(page, /^Nothing to claim right now\./);
+    const missed = main(page).getByRole("alert");
+    await says(missed, "2 payouts didn't go through:");
+    await expect(missed.getByRole("listitem").filter({ hasText: "This payout was already claimed." })).toHaveCount(2);
+    await expect(missed.getByRole("link")).toHaveCount(0);
+    isLate = false;
+    for (const hash of hashes) await expect(missed.locator(`a[href$="${hash}"]`)).toHaveText(/^View transaction/);
     return page;
   },
   async "pays a recipient that can't receive ETH at another address"() {
