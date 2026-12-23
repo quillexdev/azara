@@ -6,7 +6,7 @@ import { Amount } from "@/components/ui/amount.tsx";
 import { Countdown } from "@/components/ui/countdown.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
 import { countOf, countText, durationText, percentText, periodText, shortHex } from "@/lib/format.ts";
-import { distributorPage, PAGES } from "@/lib/pages.ts";
+import { distributorPage, PAGES, to } from "@/lib/pages.ts";
 import type { Times } from "./timeline.ts";
 
 type Props = {
@@ -39,6 +39,13 @@ export function EpochHead({ epoch, times, isServed }: Props) {
         <p className="max-w-measure">
           <StatusText epoch={epoch} isServed={isServed} times={times} />
         </p>
+        {status === "cancelled" && (
+          <p>
+            <Link className="text-link" href={to("/docs/lifecycle-of-an-epoch#when-an-epoch-is-stopped")}>
+              What happens when an epoch is stopped
+            </Link>
+          </p>
+        )}
       </div>
       <EpochFigures epoch={epoch} />
     </header>
