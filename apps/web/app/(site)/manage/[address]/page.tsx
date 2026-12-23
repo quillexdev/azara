@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { address } = await params;
   const { data } = await load(address);
   return {
-    title: `Manage ${data?.profile?.name ?? shortHex(address)}`,
+    title: `Manage ${data?.profile?.name ?? "distributor"} ${shortHex(address)}`,
     description: "What the issuer of this distributor can change: its rules, its operators, its profile and its owner.",
     ...(data === null ? {} : { alternates: { canonical: managePage(data.address) } }),
   };

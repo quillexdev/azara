@@ -108,7 +108,7 @@ export async function readForeign(client: ChainClient, distributor: Address, tok
   });
   for (const { error } of [decimals, balance]) if (isSilence(error)) throw error;
   if (decimals.status === "failure" || balance.status === "failure") return null;
-  // Some old tokens answer with something else than a text.
+  // Some old tokens answer with something other than a text.
   return { symbol: symbol.result ?? "tokens", decimals: decimals.result, balance: balance.result };
 }
 

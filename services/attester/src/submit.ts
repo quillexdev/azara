@@ -235,7 +235,7 @@ async function decide(context: Attester, subject: Subject, signal: AbortSignal):
   // proposal, as often as they like. Without the epoch in its text, that alarm comes every six hours at most.
   const isAboutFunds = failed.every(({ id }) => id === "A8");
   alert("ATTESTER_REJECTED", isAboutFunds
-    ? `proposals for ${state.address} pay out something else than its funds (A8)`
+    ? `proposals for ${state.address} pay out something other than its funds (A8)`
     : `epoch ${epoch.id} of ${state.address} failed ${failed.map(({ id }) => id).join(", ")}`, { ...about, failed });
   await conclude(context, subject, { attempt, verdict: "cancelled", checks: result.checks }, signal);
 }

@@ -193,7 +193,7 @@ describe("there is no match", () => {
     // The window decides nothing in a fixed list.
     const { outcome } = await start({}, { served: changed("window,100", "window,101") });
     expect(differing(outcome)).toEqual(["hash"]);
-    expect(verdictOf(computation(outcome), false).text).toMatch(/^Azara's server sent something else/);
+    expect(verdictOf(computation(outcome), false).text).toMatch(/^Azara's server sent something other than the ledger/);
   });
 
   test("for a file that the engine refuses", async () => {
@@ -204,7 +204,7 @@ describe("there is no match", () => {
     expect(verdictOf(computation(outcome), false).text).toMatch(/it can't be computed/);
   });
 
-  test("for something else than a ledger, even if its hash is on chain", async () => {
+  test("for something other than a ledger, even if its hash is on chain", async () => {
     const page = new TextEncoder().encode("<!DOCTYPE html>\n");
     const { outcome } = await start({ dataHash: hashLedger(page) }, { served: page });
     expect(differing(outcome)).toEqual([]);

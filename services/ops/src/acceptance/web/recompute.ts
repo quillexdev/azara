@@ -210,7 +210,7 @@ export async function noticeDamage(web: Web, { evidence }: Notes): Promise<void>
 
     sent = cut;
     mustEqual("the verdict about a ledger without an end", await recompute(page), "No match");
-    const problem = "Azara's server sent something else than the ledger whose hash is stored on chain, and it can't be computed.";
+    const problem = "Azara's server sent something other than the ledger whose hash is stored on chain, and it can't be computed.";
     await expect(page.getByText(`${problem} ${REPORT_IT}`)).toBeVisible();
     await mustCompare(page, "Ledger hash", epoch.dataHash, hashLedger(cut));
 

@@ -648,7 +648,7 @@ const wizard = {
     await toReview(page);
     await agree(page);
     await button(page, "Create distributor").click();
-    await says(page, "The server stored other rules than the ones you entered. Nothing was sent.");
+    await says(page, "The server stored different rules from the ones you entered. Nothing was sent.");
     expect(await newOnes(VISITOR, before)).toEqual([]);
     return page;
   },

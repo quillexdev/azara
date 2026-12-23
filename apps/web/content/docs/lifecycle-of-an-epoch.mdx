@@ -42,7 +42,7 @@ If the ledger or the rules are wrong, the attester cancels the epoch at once. If
 ## When an epoch is stopped
 
 - **The issuer cancels it.** The funds return to the pool. Azara doesn't propose this period again until the issuer asks for it on the [Manage](/manage) page. If the issuer stops the same period more than once, each new proposal takes longer, from a minute up to a day.
-- **The attester cancels it.** The publisher deletes its copy of the transfers, reads them again and proposes a second time. If the attester refuses that too, the period stays on hold until Azara has found the reason.
+- **The attester cancels it.** The publisher computes the epoch again and proposes it a second time. If the transfers of the token may be the reason, it reads all of them again first. If the attester refuses that too, the period stays on hold until Azara has found the reason. If the distributor only held more than the proposal pays out, Azara keeps trying instead, with pauses of up to an hour.
 - **The proposal expires.** After <StaleAfter/> without an answer from the attester, anyone can cancel it. Azara does so by itself and proposes the period again.
 
 More periods may have ended by the time a stopped period is proposed again. Then one epoch covers them all, and the shares follow the balances over the whole time. People who have sold in the meantime get less than the stopped epoch would have paid them, and people who have bought get more.

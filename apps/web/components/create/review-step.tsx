@@ -139,7 +139,7 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
           <ul className="grid max-w-measure list-disc gap-1 pl-5 marker:text-muted">
             <li>Stop an epoch until claims open. Its funds return to the pool.</li>
             <li>Schedule new rules or new operators, announced at least {durationText(limits.roleDelay)} before they count.</li>
-            <li>Return other tokens than {asset.symbol} that somebody sent by mistake.</li>
+            <li>Return tokens other than {asset.symbol} that somebody sent by mistake.</li>
             <li>Hand the distributor over to a new owner, who has to accept it.</li>
           </ul>
           <p className="max-w-measure">The issuer can&apos;t withdraw {asset.symbol}, pause claims or change the amounts of an epoch.</p>

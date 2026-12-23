@@ -73,7 +73,7 @@ export type OutboxOptions = {
   maxFee: bigint;
   /** How long one round waits for a receipt. */
   receiptWaitMs?: number;
-  /** After this long, something else than patience is needed. */
+  /** After this long, something other than patience is needed. */
   patienceMs?: number;
   /**
    * Has the last word before a transaction is signed, also when it is signed a second time.

@@ -152,7 +152,7 @@ function SecondEngine({ status: { engine, attesterRpcIndependent } }: { status: 
       </p>
       <Facts>
         <Fact label="It reads the chain through">
-          {attesterRpcIndependent ? "Another provider than the publisher" : "The same provider as the publisher"}
+          {attesterRpcIndependent ? "A different provider than the publisher" : "The same provider as the publisher"}
         </Fact>
         <Fact label="Built from">
           <Commit hash={engine.sourceCommit} />

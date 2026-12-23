@@ -86,11 +86,11 @@ export function verdictOf({ epoch, computed, comparisons, missing, isMatch }: Co
 function whatIsWrong(wrong: ReadonlySet<Value>, isRefused: boolean): string {
   if (isRefused) {
     return wrong.has("hash")
-      ? "Azara's server sent something else than the ledger whose hash is stored on chain, and it can't be computed."
+      ? "Azara's server sent something other than the ledger whose hash is stored on chain, and it can't be computed."
       : "The file whose hash is stored on chain isn't a valid ledger, so nobody can compute this epoch.";
   }
   if (wrong.has("root")) return "Your browser reached a different root.";
-  if (wrong.has("hash")) return "Azara's server sent something else than the ledger whose hash is stored on chain.";
+  if (wrong.has("hash")) return "Azara's server sent something other than the ledger whose hash is stored on chain.";
   return "Your browser reached the same root, but the ledger and the chain disagree about something else.";
 }
 
