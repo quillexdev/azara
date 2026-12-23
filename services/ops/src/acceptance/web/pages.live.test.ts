@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import type { TransactionReceipt } from "viem";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { findOverflow, findViolations, takePictures } from "./look.ts";
-import { mustExplain, readAmounts, readRows, rowsOf, sectionOf, tabTo } from "./pages.ts";
+import { mustExplain, readAmounts, readRows, rowsOf, sectionOf, sendBy, tabTo, untilShown } from "./pages.ts";
+import type { BrowserWallet } from "./wallet.ts";
 
 let browser: Browser;
 let folder: string;
@@ -18,6 +20,9 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser.close();
   rmSync(folder, { recursive: true });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 async function show(body: string, use: (page: Page) => Promise<void>, head = ""): Promise<void> {
@@ -75,6 +80,26 @@ it("wants a mistake to be named where it is", async () => {
   await show(`<fieldset aria-describedby="why"><legend>Who?</legend><label><input type="radio" aria-invalid="true"> Holders</label><p id="why">Choose who gets paid.</p></fieldset>`, async (page) => {
     await page.getByRole("radio").focus();
     await mustExplain(page, page.getByRole("radio"), "Choose who gets paid.");
+  });
+});
+
+it("waits for news on an open page, and says in the end what it has shown instead", async () => {
+  await show(`<p>Rose</p><script>setTimeout(() => { document.querySelector("p").textContent = "Fig"; }, 700)</script>`, async (page) => {
+    const read = () => page.locator("p").innerText();
+    await untilShown(page, "the name", read, "Fig");
+    // It has begun so long ago that nobody waits any more.
+    vi.spyOn(Date, "now").mockReturnValueOnce(0);
+    await expect(untilShown(page, "the name", read, "Rose")).rejects.toThrow("the name is 'Fig', not 'Rose'");
+  });
+});
+
+it("takes no older message for the end of a new transaction", async () => {
+  const receipt = { transactionHash: "0x12" } as TransactionReceipt;
+  const wallet = { receipt: () => Promise.resolve(receipt) } as BrowserWallet;
+  await show(`<button onclick="window.wasThere = document.querySelector('p') !== null; document.body.insertAdjacentHTML('beforeend', '<p>Sent 2 ETH</p>')">Send</button>
+    <p>Sent 2 ETH</p><script>setTimeout(() => document.querySelector("p").remove(), 700)</script>`, async (page) => {
+    expect(await sendBy(page, page.getByRole("button", { name: "Send" }), wallet, /^Sent/)).toBe(receipt);
+    expect(await page.evaluate("window.wasThere")).toBe(false);
   });
 });
 
