@@ -54,7 +54,7 @@ async function TextLink({ href = "", children }: ComponentPropsWithoutRef<"a">) 
 }
 
 const LIST = "my-4 max-w-measure pl-6 [&_li]:my-2 [&_li]:pl-1";
-const CELL = "pr-6 last:pr-0";
+const CELL = "pr-4 last:pr-0 sm:pr-6";
 
 export const elements = {
   h2: ({ id, children }: ComponentPropsWithoutRef<"h2">) => (
@@ -77,13 +77,14 @@ export const elements = {
       <table {...props} className="w-full border-collapse text-15" />
     </div>
   ),
-  thead: (props: ComponentPropsWithoutRef<"thead">) => <thead {...props} className="border-b border-line-strong" />,
+  thead: (props: ComponentPropsWithoutRef<"thead">) => <thead {...props} className="[&_tr]:border-line-strong" />,
   tr: (props: ComponentPropsWithoutRef<"tr">) => <tr {...props} className="border-b border-line" />,
   th: ({ style, ...props }: ComponentPropsWithoutRef<"th">) => (
     <th {...props} className={cx(CELL, "py-2 align-bottom font-medium text-muted", alignmentOf(style))} scope="col" />
   ),
   td: ({ style, ...props }: ComponentPropsWithoutRef<"td">) => (
-    <td {...props} className={cx(CELL, "min-w-32 py-3 align-top", alignmentOf(style))} />
+    // The first of two columns keeps its words together. With more columns, a phone needs every pixel.
+    <td {...props} className={cx(CELL, "py-3 align-top first:nth-last-2:min-w-32", alignmentOf(style))} />
   ),
   code: (props: ComponentPropsWithoutRef<"code">) => (
     <code {...props} className="rounded-control bg-line/60 px-1 py-0.5 font-mono text-[0.88em] break-words" />

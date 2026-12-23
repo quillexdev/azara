@@ -9,7 +9,6 @@ import { ErrorState } from "@/components/ui/error-state.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { AlertIcon } from "@/components/ui/icons.tsx";
 import { SkeletonLines } from "@/components/ui/skeleton.tsx";
-import { api } from "@/lib/api.ts";
 import { ApiError, explainError } from "@/lib/errors.ts";
 import type { First } from "@/lib/first-answer.ts";
 import { dateText } from "@/lib/format.ts";
@@ -26,7 +25,7 @@ const NO_REPORT: Look = { text: "There is no report from the launch right now.",
 
 /** What happens next on the way to mainnet, for the owner. Nothing here changes anything. */
 export function LaunchView({ first, networks }: Props) {
-  const { data: launch, contact, answeredAt, error, retry } = useLive("launch", (signal) => api.launch({ signal }), first);
+  const { data: launch, contact, answeredAt, error, retry } = useLive("launch", askLaunch, first);
   const freshness = <Freshness answeredAt={answeredAt} contact={contact} />;
   if (launch === undefined) {
     // The API works, but it has nothing to tell: `ops` hasn't begun yet, or the database is away.
@@ -75,6 +74,12 @@ export function LaunchView({ first, networks }: Props) {
       </Section>
     </Report>
   );
+}
+
+/** The first answer comes with the page, so the code that checks the next ones can come later. */
+async function askLaunch(signal: AbortSignal): Promise<LaunchResponse> {
+  const { api } = await import("@/lib/api.ts");
+  return await api.launch({ signal });
 }
 
 function Meaning({ next: { warning, notes, step, failed, siteUrl } }: { next: NextStep }) {

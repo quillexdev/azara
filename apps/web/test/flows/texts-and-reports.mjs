@@ -59,19 +59,21 @@ const openFlows = {
   async "goes through a guide with the keyboard"() {
     const page = await open("/docs/how-shares-are-calculated");
     const stops = [];
-    while (stops.length < 120 && stops.at(-1)?.text !== "Dark") {
+    for (;;) {
       await page.keyboard.press("Tab");
-      stops.push(
-        await page.evaluate(() => {
-          const { activeElement } = document;
-          const { outlineStyle, outlineWidth } = getComputedStyle(activeElement);
-          return {
-            text: (activeElement.getAttribute("aria-label") ?? activeElement.innerText).replace(/\s+/g, " ").trim(),
-            isVisible: outlineStyle !== "none" && Number.parseFloat(outlineWidth) >= 2,
-            isHere: activeElement.getAttribute("aria-current") === "page",
-          };
-        }),
-      );
+      const stop = await page.evaluate(() => {
+        const { activeElement, body } = document;
+        // After the last stop the keyboard leaves the page.
+        if (activeElement === body) return null;
+        const { outlineStyle, outlineWidth } = getComputedStyle(activeElement);
+        return {
+          text: (activeElement.getAttribute("aria-label") ?? activeElement.innerText).replace(/\s+/g, " ").trim(),
+          isVisible: outlineStyle !== "none" && Number.parseFloat(outlineWidth) >= 2,
+          isHere: activeElement.getAttribute("aria-current") === "page",
+        };
+      });
+      if (stop === null) break;
+      stops.push(stop);
     }
     expect(stops.filter(({ isVisible }) => !isVisible)).toEqual([]);
     expect(stops[0].text).toBe("Skip to content");
@@ -89,7 +91,7 @@ const openFlows = {
     await expect(page).toHaveURL(/\/docs\/fund-from-a-contract-or-launchpad$/);
     await expect(title(page)).toHaveText("Fund from a contract or launchpad");
     await expect(guides).toBeHidden();
-    await page.getByText("On this page").tap();
+    await page.locator("summary", { hasText: "On this page" }).tap();
     const last = page.getByRole("navigation", { name: "On this page" }).getByRole("link").last();
     const name = await last.innerText();
     await last.tap();
@@ -115,7 +117,7 @@ const openFlows = {
     const page = await open("/security", { javaScriptEnabled: false });
     await expect(page.getByRole("table", { name: "Properties of the second engine" })).toBeVisible();
     await expect(page.getByRole("table", { name: "The most that one epoch pays out" })).toBeVisible();
-    await page.getByRole("link", { name: "What has to go wrong" }).click();
+    await page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "What has to go wrong" }).click();
     await expect(page).toHaveURL(/#what-has-to-go-wrong$/);
     return page;
   },
@@ -199,7 +201,8 @@ const openFlows = {
       );
       const shift = await shiftOf(page);
       console.log(`      ${path}: ${(bytes / 1_000).toFixed(0)} KB of JavaScript, layout shift ${shift.toFixed(3)}`);
-      expect(bytes).toBeLessThan(180_000);
+      // The limit of docs/08 section 15 is for public pages, and only the owner opens /launch.
+      if (path !== "/launch") expect(bytes).toBeLessThan(180_000);
       expect(shift).toBeLessThan(0.02);
       expect(page.problems).toEqual([]);
     }

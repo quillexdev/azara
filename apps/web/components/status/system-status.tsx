@@ -9,7 +9,6 @@ import { ErrorState } from "@/components/ui/error-state.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { StatusTag } from "@/components/ui/status-tag.tsx";
-import { api } from "@/lib/api.ts";
 import { settings } from "@/lib/config.ts";
 import { explainError } from "@/lib/errors.ts";
 import type { First } from "@/lib/first-answer.ts";
@@ -23,7 +22,7 @@ import { useLive } from "./use-live.ts";
 
 /** How Azara's services are doing, and how that changes while the page is open. */
 export function SystemStatus({ first }: { first: First<StatusResponse> }) {
-  const { data: status, contact, answeredAt, error, retry } = useLive("status", (signal) => api.status({ signal }), first);
+  const { data: status, contact, answeredAt, error, retry } = useLive("status", askStatus, first);
   const headline = status === undefined ? null : headlineOf(status, contact);
   if (contact === "none") {
     return (
@@ -49,6 +48,12 @@ export function SystemStatus({ first }: { first: First<StatusResponse> }) {
       {status !== undefined && <SecondEngine status={status} />}
     </Report>
   );
+}
+
+/** The first answer comes with the page, so the code that checks the next ones can come later. */
+async function askStatus(signal: AbortSignal): Promise<StatusResponse> {
+  const { api } = await import("@/lib/api.ts");
+  return await api.status({ signal });
 }
 
 type Status = { status: StatusResponse | undefined };
