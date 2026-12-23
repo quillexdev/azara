@@ -298,17 +298,27 @@ const claims = {
   },
   async "shows late answers without a jump, and lets people try again after none"() {
     let isDown = true;
-    const page = await open(`/claim?address=${VISITOR}`, {
+    // Without an address in the link, only the browser knows whose payouts to ask for.
+    const page = await open("/claim", {
       prepare: changeAnswers(`${API}/v1/accounts/**`, async () => {
         await new Promise((done) => setTimeout(done, 1_500));
         return isDown ? refusal(503, "UPSTREAM_UNAVAILABLE") : null;
       }),
     });
+    await connect(page);
     await expect(page.getByText("Loading payouts")).toBeAttached();
     await says(page, "We can't load this right now. Your funds aren't affected.");
     isDown = false;
     await button(page, "Try again").click();
     await expect(page.getByRole("heading", { name: "Ready to claim" })).toBeVisible();
+    return page;
+  },
+  async "shows the payouts of an address in a link before any script has run"() {
+    const page = await open("/claim", { hasWallet: false });
+    const html = await page.evaluate(async (path) => (await fetch(path)).text(), `/claim?address=${VISITOR}`);
+    const due = await payoutsOf(VISITOR, "claimable");
+    expect(html).toContain("Ready to claim");
+    for (const { distributorName } of due) expect(html).toContain(distributorName);
     return page;
   },
   async "greets somebody who is owed nothing"() {

@@ -7,8 +7,9 @@ import { EmptyState } from "@/components/ui/empty-state.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { SkeletonLines } from "@/components/ui/skeleton.tsx";
 import { payoutKey, withClaimed } from "@/lib/claims/payouts.ts";
-import type { Payout } from "@/lib/claims/payouts.ts";
+import type { FirstPages, Payout } from "@/lib/claims/payouts.ts";
 import { explainError } from "@/lib/errors.ts";
+import type { First } from "@/lib/first-answer.ts";
 import { ClaimPanel } from "./claim-panel.tsx";
 import { PayoutTable } from "./payout-table.tsx";
 import type { Settle } from "./use-claims.ts";
@@ -18,11 +19,17 @@ const OTHER_GROUPS = [
   { status: "upcoming", title: "Coming up" }, { status: "claimed", title: "Claimed" }, { status: "expired", title: "Expired" },
 ] as const satisfies readonly { status: PayoutStatus; title: string }[];
 
+type Props = {
+  account: Address;
+  /** Null when only the browser knows whose payouts to show. */
+  first: First<FirstPages> | null;
+};
+
 /** Everything that is owed to one address, and the way to claim it. */
-export function Payouts({ account }: { account: Address }) {
+export function Payouts({ account, first }: Props) {
   /** What this visit has seen being claimed. The API hears of it some seconds later. */
   const [claimed, setClaimed] = useState<ReadonlyMap<string, Payout>>(new Map());
-  const { groups, isLoading, error, retry, more } = usePayouts(account, claimed);
+  const { groups, asOf, isLoading, error, retry, more } = usePayouts(account, first, claimed);
 
   const settle: Settle = (payouts, txHash, sentTo = account) => {
     if (payouts.length === 0) return;
@@ -43,6 +50,7 @@ export function Payouts({ account }: { account: Address }) {
     <div className="grid gap-12">
       <ClaimPanel
         account={account}
+        asOf={asOf}
         claimed={shown.claimed}
         onClaimed={settle}
         opensNext={nextOpening(shown.upcoming)}
@@ -51,7 +59,7 @@ export function Payouts({ account }: { account: Address }) {
       {OTHER_GROUPS.filter(({ status }) => shown[status].length > 0).map(({ status, title }) => (
         <section className="grid gap-4" key={status}>
           <h2 className="text-21">{title}</h2>
-          <PayoutTable account={account} caption={title} more={more(status)} payouts={shown[status]} />
+          <PayoutTable account={account} asOf={asOf} caption={title} more={more(status)} payouts={shown[status]} />
         </section>
       ))}
     </div>

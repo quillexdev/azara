@@ -20,6 +20,7 @@ import type { Settle } from "./use-claims.ts";
 
 type Props = {
   account: Address;
+  asOf: number;
   /** All that the API says can be claimed. */
   payouts: readonly Payout[];
   /** What is paid already. */
@@ -33,7 +34,7 @@ const ROWS_AT_FIRST = 10;
 const ETH_DECIMALS = 18;
 
 /** What can be claimed right now, what that costs, and the one button that does it. */
-export function ClaimPanel({ account, payouts, claimed, opensNext, onClaimed }: Props) {
+export function ClaimPanel({ account, asOf, payouts, claimed, opensNext, onClaimed }: Props) {
   const { address: wallet } = useWallet();
   const { transactionsOff } = useSite();
   const { checked, checkError, checkAgain, claimAll, isClaiming, progress, failed, state } = useClaims(account, payouts, onClaimed);
@@ -104,6 +105,7 @@ export function ClaimPanel({ account, payouts, claimed, opensNext, onClaimed }: 
       {rows.length > 0 && (
         <PayoutTable
           account={account}
+          asOf={asOf}
           caption="Ready to claim"
           more={showsAll || rows.length <= ROWS_AT_FIRST ? null : {
             label: `Show all ${countText(rows.length)} payouts`, isLoading: false, load: () => { setShowsAll(true); },

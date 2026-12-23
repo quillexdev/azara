@@ -12,8 +12,8 @@ export type First<T> = {
 };
 
 type Options = {
-  /** For how many seconds an answer may be used again. */
-  revalidate: number;
+  /** For how many seconds an answer may be used again. Without it, everybody gets an answer of their own. */
+  revalidate?: number;
   /** How long to wait for it. */
   patienceMs?: number;
 };

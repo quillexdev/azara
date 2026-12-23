@@ -5,17 +5,14 @@ import type { AccountPayoutsResponse, PayoutStatus } from "@azara/protocol/api";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { api } from "@/lib/api.ts";
-import { isBehind } from "@/lib/claims/payouts.ts";
-import type { Payout, PayoutGroups } from "@/lib/claims/payouts.ts";
+import { isBehind, PAGE_SIZE } from "@/lib/claims/payouts.ts";
+import type { FirstPages, Payout, PayoutGroups } from "@/lib/claims/payouts.ts";
+import type { First } from "@/lib/first-answer.ts";
 
 /** New payouts appear on their own. */
 const POLL_MS = 15_000;
 /** While the API doesn't know yet what this visit has claimed. */
 const CATCH_UP_MS = 2_000;
-const PAGE_SIZE = 20;
-/** `Claim all` has to know all of them, so these come in the largest pages there are. */
-const CLAIMABLE_PAGE_SIZE = 100;
 const MOST_CLAIMABLE_PAGES = 10;
 
 type Pages = InfiniteData<AccountPayoutsResponse, string | undefined>;
@@ -23,26 +20,36 @@ type Claimed = ReadonlyMap<string, Payout>;
 
 const itemsOf = (data: Pages | undefined): Payout[] => data?.pages.flatMap(({ items }) => items) ?? [];
 
-type GroupOptions = { limit: number; claimed: Claimed; pollMs: number | ((data: Pages | undefined) => number) };
+type GroupOptions = { first: First<FirstPages> | null; claimed: Claimed; pollMs: number | ((data: Pages | undefined) => number) };
 
-function useGroup(account: Address, status: PayoutStatus, { limit, claimed, pollMs }: GroupOptions) {
+function useGroup(account: Address, status: PayoutStatus, { first, claimed, pollMs }: GroupOptions) {
+  const page = first?.data?.[status];
   return useInfiniteQuery({
     queryKey: ["payouts", account, status],
-    queryFn: ({ pageParam, signal }) =>
-      // An answer that the browser kept doesn't know what this visit has claimed.
-      api.accountPayouts(account, { status, limit, cursor: pageParam }, { signal, ...(claimed.size > 0 ? { cache: "no-store" } : {}) }),
+    queryFn: async ({ pageParam, signal }) => {
+      // It brings many schemas along, and the page can be read without them.
+      const { api } = await import("@/lib/api.ts");
+      return await api.accountPayouts(
+        account,
+        { status, limit: PAGE_SIZE[status], cursor: pageParam },
+        // An answer that the browser kept doesn't know what this visit has claimed.
+        { signal, ...(claimed.size > 0 ? { cache: "no-store" } : {}) },
+      );
+    },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: ({ nextCursor }) => nextCursor ?? undefined,
     refetchInterval: ({ state }) => (typeof pollMs === "number" ? pollMs : pollMs(state.data)),
+    initialData: page === undefined ? undefined : { pages: [page], pageParams: [undefined] },
+    initialDataUpdatedAt: (first?.at ?? 0) * 1_000,
   });
 }
 
-/** The payouts of an address in their four groups, kept up to date. */
-export function usePayouts(account: Address, claimed: Claimed) {
+/** The payouts of an address in their four groups, kept up to date. `first` is what the server knows already. */
+export function usePayouts(account: Address, first: First<FirstPages> | null, claimed: Claimed) {
   const claimable = useGroup(account, "claimable", {
-    limit: CLAIMABLE_PAGE_SIZE, claimed, pollMs: (data) => (isBehind(itemsOf(data), claimed) ? CATCH_UP_MS : POLL_MS),
+    first, claimed, pollMs: (data) => (isBehind(itemsOf(data), claimed) ? CATCH_UP_MS : POLL_MS),
   });
-  const rest = { limit: PAGE_SIZE, claimed, pollMs: isBehind(itemsOf(claimable.data), claimed) ? CATCH_UP_MS : POLL_MS };
+  const rest = { first, claimed, pollMs: isBehind(itemsOf(claimable.data), claimed) ? CATCH_UP_MS : POLL_MS };
   const upcoming = useGroup(account, "upcoming", rest);
   const done = useGroup(account, "claimed", rest);
   const expired = useGroup(account, "expired", rest);
@@ -60,6 +67,8 @@ export function usePayouts(account: Address, claimed: Claimed) {
   };
   return {
     groups,
+    /** The time on the chain when the API answered. The server and the browser agree about it, unlike about the time of day. */
+    asOf: claimable.data?.pages[0]?.asOfTime ?? 0,
     /** Nothing is shown before all four groups are here, so that nothing jumps. */
     isLoading: all.some(({ isPending }) => isPending) || isMissingSome,
     error: all.find(({ isLoadingError }) => isLoadingError)?.error ?? (isMissingSome && isFetchNextPageError ? claimable.error : null),

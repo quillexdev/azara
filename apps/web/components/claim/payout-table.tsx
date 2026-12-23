@@ -26,6 +26,8 @@ export type More = { label: string; isLoading: boolean; load: () => void };
 
 type Props = {
   account: Address;
+  /** The time on the chain when the API answered. */
+  asOf: number;
   caption: string;
   payouts: readonly Payout[];
   /** What the button below the rows adds. Null when these are all. */
@@ -36,7 +38,7 @@ type Props = {
 };
 
 /** Payouts of one group. All groups have the same columns, so that they line up. */
-export function PayoutTable({ account, caption, payouts, more, refusals, onClaimed }: Props) {
+export function PayoutTable({ account, asOf, caption, payouts, more, refusals, onClaimed }: Props) {
   return (
     <div className="grid justify-items-start gap-4">
       <DataTable
@@ -57,7 +59,7 @@ export function PayoutTable({ account, caption, payouts, more, refusals, onClaim
                       {refusal.action === "claim-to" && onClaimed !== undefined && <ClaimElsewhere account={account} onClaimed={onClaimed} payout={payout} />}
                     </Refusal>
                   ) : (
-                    <Note account={account} payout={payout} />
+                    <Note account={account} asOf={asOf} payout={payout} />
                   )}
                 </div>
               );
@@ -117,11 +119,10 @@ function Status({ payout }: { payout: Payout }) {
   }
 }
 
-/** What somebody has to know about a payout beyond its row. */
-function Note({ payout, account }: { payout: Payout; account: Address }) {
-  const now = useNow();
+/** What somebody has to know about a payout beyond its row. It is there from the start, because it moves the rows below. */
+function Note({ payout, account, asOf }: { payout: Payout; account: Address; asOf: number }) {
   const { status, expiresAt, claim } = payout;
-  if (status === "claimable" && expiresAt !== null && now !== null && isEnding(payout, now)) {
+  if (status === "claimable" && expiresAt !== null && isEnding(payout, asOf)) {
     return <p className="max-w-measure pb-2 text-warn">Claim by {dateText(expiresAt)}. After that, it returns to the distributor&apos;s next pool.</p>;
   }
   if (claim !== null && claim.sentTo !== account) {

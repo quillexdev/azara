@@ -6,6 +6,12 @@ export type Payout = AccountPayoutsResponse["items"][number];
 
 export type PayoutGroups = Record<PayoutStatus, Payout[]>;
 
+/** The first page of every group, as the API sends it. */
+export type FirstPages = Record<PayoutStatus, AccountPayoutsResponse>;
+
+/** `Claim all` has to know everything that can be claimed, so those come in the largest pages there are. */
+export const PAGE_SIZE: Readonly<Record<PayoutStatus, number>> = { claimable: 100, upcoming: 20, claimed: 20, expired: 20 };
+
 /** One transaction holds this many claims, so that it always fits into a block. */
 export const CLAIMS_PER_TRANSACTION = 40;
 
