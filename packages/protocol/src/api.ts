@@ -247,7 +247,7 @@ export const epochResponse = z.object({
       checkedAt: seconds,
     })
     .nullable(),
-  engines: z.object({ publisher: z.string(), attester: z.string().nullable(), attesterLevel: engineLevelSchema }),
+  engines: z.object({ publisher: z.string().nullable(), attester: z.string().nullable(), attesterLevel: engineLevelSchema }),
   ...asOf,
 });
 

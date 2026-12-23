@@ -139,8 +139,8 @@ export const SCHEMA_TEXTS: Record<string, string> = {
   "Epoch.review.checks.passed": "Whether the proposal passed.",
   "Epoch.review.checks.detail": "What was compared.",
   "Epoch.engines": "The two programs that compute the payouts independently of each other.",
-  "Epoch.engines.publisher": "The language of the publisher's engine.",
-  "Epoch.engines.attester": "The language of the attester's engine, or null when nobody has described its build.",
+  "Epoch.engines.publisher": "The language of the publisher's engine, or null when the publisher isn't Azara's.",
+  "Epoch.engines.attester": "The language of the attester's engine, or null when the attester isn't Azara's or nobody has described the build.",
   "Epoch.engines.attesterLevel": "How the attester's engine was built and checked. `/v1/status` has the details.",
   EngineLevel:
     "`rust`: built with the Rust compiler and tested. `rattle-safe`: built with Rattle, which proves memory safety. `rattle-proved`: the build also proves the properties that `/v1/status` lists as `proved`. `unknown`: nobody has described the build.",

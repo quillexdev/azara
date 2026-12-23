@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { ATTESTER, ISSUER, PUBLISHER } from "@azara/chain/testing/azara";
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
-import { ledgers, payouts, reviews } from "@azara/db/schema";
+import { distributors, epochs, ledgers, payouts, reviews } from "@azara/db/schema";
 import { hashLeaf, hashLedger, hashPolicy, verifyProof, writeResult } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
 import { distributorAbi, EPOCH_STATUSES } from "@azara/protocol/abi";
@@ -167,6 +167,19 @@ describe("an epoch", () => {
     });
     await world.database.attester.db.update(reviews).set({ engineSha256: lastBuild.engineSha256 });
     expect((await readEpoch(world, address, 1)).engines).toEqual({ publisher: "TypeScript", attester: "Rust", attesterLevel: "rust" });
+  });
+
+  it("names no engine of operators that belong to somebody else", async () => {
+    const world = await start();
+    const { address, startAt } = await startPeriod(world);
+    await world.propose(address, policy, { id: 1, start: startAt, pool: ETHER });
+    const engines = async () => (await readEpoch(world, address, 1)).engines;
+    expect(await engines()).toEqual({ publisher: "TypeScript", attester: "Rust", attesterLevel: "rust" });
+    const stranger = chain.address(STRANGER);
+    await world.db.update(distributors).set({ attester: stranger });
+    expect(await engines()).toEqual({ publisher: "TypeScript", attester: null, attesterLevel: "unknown" });
+    await world.db.update(epochs).set({ publisher: stranger });
+    expect(await engines()).toEqual({ publisher: null, attester: null, attesterLevel: "unknown" });
   });
 
   it("covers several periods when its length says so, and one when nobody knows the rules", async () => {

@@ -68,8 +68,7 @@ function Checks({ epoch: { status, review, engines } }: { epoch: EpochResponse }
     <>
       <Text>{verdictText(status, review.verdict)}</Text>
       <Note>
-        Checked on <Moment at={review.checkedAt} />. The publisher&apos;s engine is written in {engines.publisher}
-        {engines.attester === null ? "" : `, the attester's in ${engines.attester}`}.
+        Checked on <Moment at={review.checkedAt} />. {languagesText(engines)}
       </Note>
       <Disclosure summary="What the attester checked">
         <ul className="grid grid-cols-1 gap-2">
@@ -86,6 +85,12 @@ function Checks({ epoch: { status, review, engines } }: { epoch: EpochResponse }
       </Disclosure>
     </>
   );
+}
+
+/** Nobody knows what a publisher of somebody else runs. */
+function languagesText({ publisher, attester }: EpochResponse["engines"]): string {
+  if (publisher === null) return attester === null ? "" : `The attester's engine is written in ${attester}.`;
+  return `The publisher's engine is written in ${publisher}${attester === null ? "" : `, the attester's in ${attester}`}.`;
 }
 
 /** Whose rules these are can only be said in full while the token is still the one of the distributor. */

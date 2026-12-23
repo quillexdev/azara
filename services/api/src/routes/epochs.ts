@@ -1,5 +1,5 @@
 // Epochs of a distributor, and what they pay out.
-import { claims, distributors, epochs, ledgers, payouts, profiles, reviews } from "@azara/db/schema";
+import { claims, distributors, epochs, factories, ledgers, payouts, profiles, reviews } from "@azara/db/schema";
 import { AzaraError } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { epochResponse, epochsResponse, payoutsResponse, proofResponse } from "@azara/protocol/api";
@@ -80,8 +80,9 @@ export function addEpochs(app: App, context: ApiContext): void {
     const { address, id } = c.req.valid("param");
     const head = await readHead(db);
     const { row, epoch, name, ledgerBytes, review } = await readEpoch(address, id);
-    const [policyOf, assetOf, { engine }] = await Promise.all([
+    const [policyOf, assetOf, { engine }, ours] = await Promise.all([
       readPolicies(db, [epoch.policyHash]), readAssets(context, [row.asset]), readEngine(db),
+      db.select({ publisher: factories.publisher, attester: factories.attester }).from(factories),
     ]);
     const policy = policyOf(epoch.policyHash);
 
@@ -105,7 +106,11 @@ export function addEpochs(app: App, context: ApiContext): void {
       review: review === null
         ? null
         : { verdict: review.verdict, checks: review.checks, checkedAt: Math.floor(review.checkedAt.getTime() / 1_000) },
-      engines: enginesOf(review?.engineSha256 ?? null, engine),
+      engines: enginesOf({
+        isOurPublisher: ours.some(({ publisher }) => publisher === epoch.publisher),
+        isOurAttester: ours.some(({ attester }) => attester === row.attester),
+        checkedBy: review?.engineSha256 ?? null,
+      }, engine),
       ...asOf(head),
     };
     return c.json(body, 200, { "Cache-Control": CACHE.live });

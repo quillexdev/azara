@@ -53,7 +53,7 @@ type EpochDetail = {
   tx: { propose: Hex; attest: Hex | null; cancel: Hex | null; close: Hex | null };
   cancelledBy: "issuer" | "publisher" | "attester" | "anyone" | null;
   // Null and "unknown" when no verdict file is about the engine that checked this epoch.
-  engines: { publisher: string; attester: string | null; attesterLevel: "rust" | "rattle-safe" | "rattle-proved" | "unknown" };
+  engines: { publisher: string | null; attester: string | null; attesterLevel: "rust" | "rattle-safe" | "rattle-proved" | "unknown" };
   asOfBlock: string; asOfTime: number;
 };
 ```
