@@ -3,10 +3,10 @@
 import type { Address } from "@azara/protocol";
 import type { DistributorsResponse } from "@azara/protocol/api";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import type { SyntheticEvent } from "react";
+import { DistributorLink } from "@/components/domain/distributor-link.tsx";
 import { recipientsText } from "@/components/domain/policy-text.ts";
 import { EpochStatus } from "@/components/domain/statuses.tsx";
 import { ButtonLink } from "@/components/ui/button-link.tsx";
@@ -15,11 +15,11 @@ import { DataTable } from "@/components/ui/data-table.tsx";
 import { EmptyState } from "@/components/ui/empty-state.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { Field, focusFirstError, Input } from "@/components/ui/field.tsx";
+import { Moment } from "@/components/ui/moment.tsx";
 import { SkeletonLines } from "@/components/ui/skeleton.tsx";
 import { readAddress } from "@/lib/address.ts";
 import { api } from "@/lib/api.ts";
 import { explainError } from "@/lib/errors.ts";
-import { dateText, shortHex } from "@/lib/format.ts";
 import { managePage, PAGES } from "@/lib/pages.ts";
 import { openWalletDialog, useWallet } from "@/lib/wallet.ts";
 
@@ -83,11 +83,7 @@ function OwnedTable({ owned }: { owned: DistributorsResponse["items"] }) {
         {
           header: "Distributor",
           isTitle: true,
-          cell: ({ address, name }) => (
-            <Link className="flex min-h-11 items-center font-medium hover:text-leaf hover:underline" href={managePage(address)}>
-              {name ?? <span className="font-mono">{shortHex(address)}</span>}
-            </Link>
-          ),
+          cell: ({ address, name }) => <DistributorLink address={address} href={managePage(address)} name={name} />,
         },
         { header: "Pays out", cell: ({ asset }) => asset.symbol },
         { header: "Recipients", cell: ({ recipients }) => recipientsText(recipients) },
@@ -95,8 +91,13 @@ function OwnedTable({ owned }: { owned: DistributorsResponse["items"] }) {
           header: "Latest epoch",
           cell: ({ lastEpoch }) => (lastEpoch === null ? "None yet" : <EpochStatus status={lastEpoch.status} />),
         },
-        { header: "Period ends", isNumber: true, cell: ({ nextPeriodEnd }) => (nextPeriodEnd === null ? "Unknown" : dateText(nextPeriodEnd)) },
+        {
+          header: "Period ends",
+          isNumber: true,
+          cell: ({ nextPeriodEnd }) => (nextPeriodEnd === null ? "Not known" : <span className="max-lg:whitespace-normal"><Moment at={nextPeriodEnd} /></span>),
+        },
       ]}
+      isWide
       rowKey={({ address }) => address}
       rows={owned}
     />
@@ -106,6 +107,7 @@ function OwnedTable({ owned }: { owned: DistributorsResponse["items"] }) {
 /** The list only has what the wallet owns already, so a distributor on offer needs another way in. */
 function OpenByAddress() {
   const router = useRouter();
+  const [isMoving, move] = useTransition();
   const [text, setText] = useState("");
   const [isChecked, setIsChecked] = useState(false);
   const { address, problem } = readAddress(text);
@@ -113,7 +115,7 @@ function OpenByAddress() {
     event.preventDefault();
     const form = event.currentTarget;
     setIsChecked(true);
-    if (address !== null) router.push(managePage(address));
+    if (address !== null) move(() => { router.push(managePage(address)); });
     else requestAnimationFrame(() => { focusFirstError(form); });
   };
   return (
@@ -130,7 +132,7 @@ function OpenByAddress() {
             <Input {...control} isMono onChange={(event) => { setText(event.target.value); setIsChecked(false); }} placeholder="0x" spellCheck={false} value={text} />
           )}
         </Field>
-        <Button type="submit" variant="secondary">Open distributor</Button>
+        <Button isLoading={isMoving} type="submit" variant="secondary">Open distributor</Button>
       </form>
     </section>
   );

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { EpochStatus } from "@/components/domain/statuses.tsx";
 import { SendButton } from "@/components/domain/send-button.tsx";
 import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
+import { Amount } from "@/components/ui/amount.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Dialog } from "@/components/ui/dialog.tsx";
 import { api } from "@/lib/api.ts";
@@ -42,16 +43,17 @@ export function EpochSection({ distributor, onChain, onChanged }: Props) {
 function Stoppable({ distributor: { address, asset }, epoch, onChanged }: Omit<Props, "onChain"> & { epoch: LatestEpoch }) {
   const [isOpen, setIsOpen] = useState(false);
   const { id, status, total, periodStart, periodEnd } = epoch;
-  const amount = `${amountText(total, asset.decimals).exact} ${asset.symbol}`;
   return (
     <>
       <EpochStatus status={status.toLowerCase() as EpochState} />
       <p className="max-w-measure wrap-anywhere">
-        Epoch {id} pays out {amount} for {periodText(periodStart, periodEnd)}. {outlook(epoch)}
+        Epoch {id} pays out <Amount asset={asset} value={total} /> for {periodText(periodStart, periodEnd)}. {outlook(epoch)}
       </p>
       <Button onClick={() => { setIsOpen(true); }} variant="danger">Stop this epoch</Button>
       <Dialog isOpen={isOpen} onClose={() => { setIsOpen(false); }} title={`Stop epoch ${id}?`}>
-        <p className="wrap-anywhere">This cancels epoch {id}. Its {amount} returns to the pool. You can propose it again later.</p>
+        <p className="wrap-anywhere">
+          This cancels epoch {id}. Its {amountText(total, asset.decimals).exact} {asset.symbol} returns to the pool. You can propose it again later.
+        </p>
         <Action
           onDone={() => { setIsOpen(false); onChanged(); }}
           run={async (send) => send((await loadCalls()).cancelEpoch(address, id), {
@@ -67,7 +69,7 @@ function Stoppable({ distributor: { address, asset }, epoch, onChanged }: Omit<P
 }
 
 function outlook({ status, claimableAt }: LatestEpoch): string {
-  if (status === "Stale") return "The attester didn't confirm it in time, so it can't open for claims any more.";
+  if (status === "Stale") return "The attester didn't confirm it in time, so it can't open for claims anymore.";
   return claimableAt === null ? "The attester hasn't confirmed it yet." : `Claims open ${dateText(claimableAt)}.`;
 }
 
@@ -89,12 +91,12 @@ function Again({ address, hold, onChanged }: AgainProps) {
     <>
       <p className="max-w-measure">
         You stopped epoch {hold.epochId}. Azara doesn&apos;t propose its period again until you ask for it. The new epoch gets the next number, and it
-        goes through a review of its own.
+        goes through a review of its own. If you stop the same period more than once, each new proposal takes longer, up to a day.
       </p>
       <div className="grid justify-items-start gap-3">
         <SendButton isLoading={isBusy} onClick={() => void proposeAgain()}>Propose again</SendButton>
         <p className="text-15 text-muted">Your wallet asks for a signature. That costs no gas.</p>
-        <TransactionStatus className="empty:hidden" state={state} />
+        <TransactionStatus state={state} />
       </div>
     </>
   );

@@ -1,6 +1,6 @@
 import type { DistributorResponse } from "@azara/protocol/api";
 import { describe, expect, test } from "vitest";
-import { isBehind, stoppable } from "./catch-up.ts";
+import { isBehind, rulesSince, stoppable } from "./catch-up.ts";
 import type { LatestEpoch, OnChain } from "./on-chain.ts";
 
 const [OWNER, NEXT, PUBLISHER, ATTESTER] = [1, 2, 3, 4].map((digit) => `0x${String(digit).repeat(40)}` as const);
@@ -11,7 +11,7 @@ if (OWNER === undefined || NEXT === undefined || PUBLISHER === undefined || ATTE
 
 const chain: OnChain = {
   owner: OWNER, pendingOwner: null, publisher: PUBLISHER, attester: ATTESTER, pendingOperators: null, policyHash: HASH, pendingPolicy: null,
-  latest: null,
+  azara: { publisher: PUBLISHER, attester: ATTESTER }, nextPeriodStart: 0, latest: null,
 };
 const known = {
   owner: OWNER, pendingOwner: null, operators: { publisher: PUBLISHER, attester: ATTESTER, azara: true, retired: false }, pendingOperators: null, policyHash: HASH,
@@ -46,6 +46,16 @@ describe("the API is behind the chain", () => {
   test("not when only this visitor's node is late", () => {
     expect(isBehind({ ...known, epochCount: 8 }, { ...chain, latest: epoch() })).toBe(false);
   });
+});
+
+test.each([
+  { effectiveAt: 1_000, nextPeriodStart: 999, now: 9_000, since: null }, // an epoch has to cover the time before them first
+  { effectiveAt: 1_000, nextPeriodStart: 1_000, now: 1_000, since: 1_000 },
+  { effectiveAt: 1_000, nextPeriodStart: 1_500, now: 9_000, since: 1_500 },
+  { effectiveAt: 1_000, nextPeriodStart: 1_500, now: 1_499, since: null }, // the first period of all is still ahead
+])("rules for $effectiveAt count since $since when the next epoch starts at $nextPeriodStart and it is $now", ({ effectiveAt, nextPeriodStart, now, since }) => {
+  expect(rulesSince({ ...chain, nextPeriodStart, pendingPolicy: { policyHash: NEXT_HASH, effectiveAt } }, now)).toBe(since);
+  expect(rulesSince({ ...chain, nextPeriodStart }, now)).toBeNull();
 });
 
 test.each<[LatestEpoch["status"], boolean]>([

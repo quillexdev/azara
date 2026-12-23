@@ -2,7 +2,6 @@
 
 import type { TransactionReceipt } from "viem";
 import { SendButton } from "@/components/domain/send-button.tsx";
-import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
 import type { ButtonVariant } from "@/components/ui/button-style.ts";
 import { useTransaction } from "@/lib/use-transaction.ts";
 
@@ -25,10 +24,5 @@ export function Action({ children, run, onDone, variant = "secondary" }: Props) 
   const start = async () => {
     if ((await run(send)) !== null) onDone();
   };
-  return (
-    <div className="grid justify-items-start gap-3">
-      <SendButton isLoading={isBusy} onClick={() => void start()} variant={variant}>{children}</SendButton>
-      <TransactionStatus className="empty:hidden" state={state} />
-    </div>
-  );
+  return <SendButton isLoading={isBusy} onClick={() => void start()} state={state} variant={variant}>{children}</SendButton>;
 }

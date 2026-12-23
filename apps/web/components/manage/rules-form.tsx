@@ -21,22 +21,30 @@ import { publishPolicy } from "@/lib/policy-form/publish.ts";
 import { useNow } from "@/lib/use-now.ts";
 import { useTransaction } from "@/lib/use-transaction.ts";
 import { loadCalls } from "./action.tsx";
-import { readNewRules } from "./new-rules.ts";
+import { readNewRules, RULES_REVERTS } from "./new-rules.ts";
+
+export type Rules = Pick<DistributorResponse, "policyHash" | "policy" | "recipients">;
 
 type Props = {
   distributor: DistributorResponse;
+  /** The ones that count now, also when the contract hasn't written them down yet. */
+  rules: Rules;
   asset: ConfigResponse["assets"][number];
   config: ConfigResponse;
   /** What stands in the fields at first. */
   first: PolicyEntries;
+  /** Why the contract doesn't accept other rules right now, or null. */
+  blocked: string | null;
+  /** Other rules are waiting that don't count yet. */
   hasScheduled: boolean;
   onScheduled: () => void;
   onClose: () => void;
 };
 
 /** The same fields as in the wizard, and next to them what they would change. */
-export function RulesForm({ distributor, asset, config, first, hasScheduled, onScheduled, onClose }: Props) {
-  const { address, policy, recipients, roleDelay } = distributor;
+export function RulesForm({ distributor, rules, asset, config, first, blocked, hasScheduled, onScheduled, onClose }: Props) {
+  const { address, reviewPeriod, roleDelay } = distributor;
+  const { policyHash, policy, recipients } = rules;
   const now = useNow();
   const [entries, setEntries] = useState(first);
   /** The same entries, for the code that goes on after the upload. */
@@ -49,7 +57,10 @@ export function RulesForm({ distributor, asset, config, first, hasScheduled, onS
 
   const { check } = tokenCheck;
   const context: PolicyContext = useMemo(() => ({ config, asset, check }), [config, asset, check]);
-  const { value, problems, isSame } = useMemo(() => readNewRules(entries, context, distributor), [entries, context, distributor]);
+  const { value, problems, isSame } = useMemo(
+    () => readNewRules(entries, context, { policyHash, reviewPeriod }),
+    [entries, context, policyHash, reviewPeriod],
+  );
   const change = (changes: Partial<PolicyEntries>) => {
     latest.current = { ...latest.current, ...changes };
     setEntries(latest.current);
@@ -74,7 +85,7 @@ export function RulesForm({ distributor, asset, config, first, hasScheduled, onS
       if (latest.current !== entries) throw new WalletError({ text: WALLET_TEXT.changedMeanwhile });
       const { schedulePolicy } = await loadCalls();
       setIsPublishing(false);
-      if ((await send(schedulePolicy(address, hash), { done: "New rules scheduled" })) !== null) onScheduled();
+      if ((await send(schedulePolicy(address, hash), { done: "New rules scheduled", texts: RULES_REVERTS })) !== null) onScheduled();
     } catch (error) {
       setIsPublishing(false);
       setProblem(explainError(error));
@@ -98,13 +109,18 @@ export function RulesForm({ distributor, asset, config, first, hasScheduled, onS
           Until then everyone sees the change on the public page, and you can take it back.
           {hasScheduled && " It replaces the rules that are scheduled now, and the delay starts again."}
         </p>
-        <div className="flex flex-wrap items-start gap-3">
-          <SendButton disabledReason={isSame ? "These rules apply already." : null} isLoading={isPublishing || isBusy} type="submit">
+        <p className="max-w-measure">
+          New rules start right after an epoch that covers everything before them. That epoch doesn&apos;t wait for the old minimum pool, but there
+          has to be something to pay out. Funds that arrive before it are still shared by the old rules, even after this date. If nothing has been
+          paid out for a while, send a small amount first, and the rest once its epoch is open.
+        </p>
+        <div className="flex flex-wrap items-start gap-3 has-[p]:flex-col">
+          <SendButton disabledReason={blocked ?? (isSame ? "These rules apply already." : null)} isLoading={isPublishing || isBusy} type="submit">
             Schedule new rules
           </SendButton>
           <Button onClick={onClose} variant="quiet">Close</Button>
         </div>
-        <p aria-live="polite" className="flex max-w-measure gap-2 empty:hidden">
+        <p aria-live="polite" className="flex max-w-measure gap-2 empty:absolute">
           {isPublishing && (
             <>
               <Spinner className="mt-0.5" />
@@ -112,7 +128,7 @@ export function RulesForm({ distributor, asset, config, first, hasScheduled, onS
             </>
           )}
         </p>
-        <TransactionStatus className="empty:hidden" state={problem === null ? state : { step: "failed", hash: null, explanation: problem }} />
+        <TransactionStatus state={problem === null ? state : { step: "failed", hash: null, explanation: problem }} />
       </div>
     </form>
   );

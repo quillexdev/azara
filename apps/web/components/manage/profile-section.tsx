@@ -12,10 +12,7 @@ export function ProfileSection({ distributor, onChanged }: { distributor: Distri
   return (
     <Section title="Profile">
       {isEditing ? (
-        <>
-          <ProfileForm distributor={distributor} onSettled={onChanged} />
-          <Button onClick={() => { setIsEditing(false); }} variant="quiet">Close</Button>
-        </>
+        <ProfileForm distributor={distributor} onClose={() => { setIsEditing(false); }} onSettled={onChanged} />
       ) : (
         <>
           {profile === null ? (

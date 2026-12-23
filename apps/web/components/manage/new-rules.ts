@@ -4,6 +4,8 @@ import type { DistributorResponse } from "@azara/protocol/api";
 import { durationText } from "@/lib/format.ts";
 import { readPolicy } from "@/lib/policy-form/policy.ts";
 import type { PolicyContext, PolicyEntries } from "@/lib/policy-form/policy.ts";
+import type { RevertTexts } from "@/lib/transaction.ts";
+import type { LatestEpoch } from "./on-chain.ts";
 
 type Current = Pick<DistributorResponse, "policyHash" | "reviewPeriod">;
 
@@ -17,3 +19,19 @@ export function readNewRules(entries: PolicyEntries, context: PolicyContext, { p
   }
   return { value, problems, isSame: value !== null && hashPolicy(value) === policyHash };
 }
+
+/**
+ * Why the contract lets nobody change the rules once the scheduled ones count from the end of this epoch
+ * on: whoever stops the epoch would move that moment.
+ */
+export function blockedText({ id, status }: LatestEpoch): string {
+  return status === "Stale"
+    ? `The attester didn't confirm epoch ${id} in time. Stop it first, then you can change the rules.`
+    : `Epoch ${id} can still be stopped. You can change the rules again once its claims are open.`;
+}
+
+/** The same reasons, in case something has happened since the page last looked. */
+export const RULES_REVERTS: RevertTexts = {
+  EpochPending: "The latest epoch can still be stopped. You can change the rules again once its claims are open.",
+  NothingScheduled: "These rules count already, or somebody has taken them back.",
+};

@@ -3,7 +3,7 @@
 // owner. This needs viem, so it loads with the detail page of Manage and with nothing else.
 import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
-import { distributorAbi, EPOCH_STATUSES } from "@azara/protocol/abi";
+import { distributorAbi, EPOCH_STATUSES, factoryAbi } from "@azara/protocol/abi";
 import type { EpochStatus } from "@azara/protocol/abi";
 import { BaseError, erc20Abi, HttpRequestError, TimeoutError } from "viem";
 import type { ChainClient } from "@/lib/chain.ts";
@@ -18,22 +18,27 @@ export type LatestEpoch = {
   claimableAt: number | null;
 };
 
-export type OnChain = {
+export type Operators = { publisher: Address; attester: Address };
+
+export type OnChain = Operators & {
   owner: Address;
   /** Null when the ownership isn't offered to anybody. */
   pendingOwner: Address | null;
-  publisher: Address;
-  attester: Address;
-  pendingOperators: { publisher: Address; attester: Address; effectiveAt: number } | null;
+  pendingOperators: (Operators & { effectiveAt: number }) | null;
+  /** Azara's operators of today. Null when the factory of this site doesn't name them. */
+  azara: Operators | null;
   policyHash: Hex;
   pendingPolicy: { policyHash: Hex; effectiveAt: number } | null;
+  /** Where the latest epoch ends that nobody has cancelled. Which rules the next one goes by depends on that. */
+  nextPeriodStart: number;
   /** Null before the first one. Only the latest epoch can still be stopped. */
   latest: LatestEpoch | null;
 };
 
-export async function readOnChain(client: ChainClient, address: Address): Promise<OnChain> {
+export async function readOnChain(client: ChainClient, factory: Address, address: Address): Promise<OnChain> {
   const contract = { address, abi: distributorAbi } as const;
-  const [owner, pendingOwner, publisher, attester, roles, policyHash, policy, epochCount] = await Promise.all([
+  const [azara, owner, pendingOwner, publisher, attester, roles, policyHash, policy, nextPeriodStart, epochCount] = await Promise.all([
+    readAzara(client, factory),
     client.readContract({ ...contract, functionName: "owner" }),
     client.readContract({ ...contract, functionName: "pendingOwner" }),
     client.readContract({ ...contract, functionName: "publisher" }),
@@ -41,6 +46,7 @@ export async function readOnChain(client: ChainClient, address: Address): Promis
     client.readContract({ ...contract, functionName: "pendingRoles" }),
     client.readContract({ ...contract, functionName: "policyHash" }),
     client.readContract({ ...contract, functionName: "pendingPolicy" }),
+    client.readContract({ ...contract, functionName: "nextPeriodStart" }),
     client.readContract({ ...contract, functionName: "epochCount" }),
   ]);
   const [nextPublisher, nextAttester, rolesAt] = roles;
@@ -52,10 +58,26 @@ export async function readOnChain(client: ChainClient, address: Address): Promis
     attester: lower(attester),
     // The contract marks with a zero that nothing is scheduled.
     pendingOperators: rolesAt === 0n ? null : { publisher: lower(nextPublisher), attester: lower(nextAttester), effectiveAt: Number(rolesAt) },
+    azara,
     policyHash,
     pendingPolicy: policyAt === 0n ? null : { policyHash: nextPolicy, effectiveAt: Number(policyAt) },
+    nextPeriodStart: Number(nextPeriodStart),
     latest: epochCount === 0n ? null : await readEpoch(client, address, epochCount),
   };
+}
+
+/** The API names them as well. But both together decide about payouts, so nobody has to take its word for them. */
+async function readAzara(client: ChainClient, factory: Address): Promise<Operators | null> {
+  const contract = { address: factory, abi: factoryAbi } as const;
+  try {
+    const [publisher, attester] = await Promise.all([
+      client.readContract({ ...contract, functionName: "publisher" }),
+      client.readContract({ ...contract, functionName: "attester" }),
+    ]);
+    return { publisher: lower(publisher), attester: lower(attester) };
+  } catch {
+    return null; // everything else on the page works without them
+  }
 }
 
 async function readEpoch(client: ChainClient, address: Address, id: bigint): Promise<LatestEpoch> {

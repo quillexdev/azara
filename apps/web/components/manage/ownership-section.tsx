@@ -4,7 +4,6 @@ import type { Address } from "@azara/protocol";
 import { useState } from "react";
 import type { SyntheticEvent } from "react";
 import { SendButton } from "@/components/domain/send-button.tsx";
-import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { Field, focusFirstError, Input } from "@/components/ui/field.tsx";
 import { readRecipient } from "@/lib/address.ts";
@@ -12,7 +11,7 @@ import { shortHex } from "@/lib/format.ts";
 import { useTransaction } from "@/lib/use-transaction.ts";
 import { Action, loadCalls } from "./action.tsx";
 import type { OnChain } from "./on-chain.ts";
-import { Section } from "./section.tsx";
+import { Pending, Section } from "./section.tsx";
 
 type Props = { address: Address; onChain: OnChain; onChanged: () => void };
 
@@ -21,7 +20,7 @@ export function OwnershipSection({ address, onChain: { owner, pendingOwner }, on
   return (
     <Section title="Ownership">
       {pendingOwner !== null && (
-        <>
+        <Pending>
           <div>
             <p className="max-w-measure">You offered this distributor to the address below. You stay the issuer until it accepts.</p>
             <AddressChip address={pendingOwner} isFull label="Offered to" />
@@ -29,7 +28,7 @@ export function OwnershipSection({ address, onChain: { owner, pendingOwner }, on
           <Action onDone={onChanged} run={async (send) => send((await loadCalls()).offerOwnership(address, null), { done: "Offer taken back" })}>
             Take the offer back
           </Action>
-        </>
+        </Pending>
       )}
       <Offer address={address} hasOffer={pendingOwner !== null} onChanged={onChanged} owner={owner} />
     </Section>
@@ -37,7 +36,7 @@ export function OwnershipSection({ address, onChain: { owner, pendingOwner }, on
 }
 
 function Offer({ address, owner, hasOffer, onChanged }: { address: Address; owner: Address; hasOffer: boolean; onChanged: () => void }) {
-  const { state, isBusy, send } = useTransaction();
+  const { state, isBusy, send, reset } = useTransaction();
   const [text, setText] = useState("");
   const [isChecked, setIsChecked] = useState(false);
   const { address: next, problem } = readNewOwner(text, address, owner);
@@ -54,6 +53,8 @@ function Offer({ address, owner, hasOffer, onChanged }: { address: Address; owne
     if ((await send(offerOwnership(address, next), { done: `Ownership offered to ${shortHex(next)}` })) === null) return;
     setText("");
     setIsChecked(false);
+    // The box above says so from now on. Here it would still say "Confirmed" after it was taken back.
+    reset();
     onChanged();
   };
 
@@ -63,15 +64,22 @@ function Offer({ address, owner, hasOffer, onChanged }: { address: Address; owne
         error={isChecked ? problem : null}
         help={hasOffer
           ? "A new offer replaces the one above."
-          : "This address has to accept the offer. From then on only it can stop epochs and schedule changes, and you can't."}
+          : "This address has to accept the offer. After that, only it can stop epochs and schedule changes."}
         label="New owner"
       >
         {(control) => (
-          <Input {...control} isMono onChange={(event) => { setText(event.target.value); setIsChecked(false); }} placeholder="0x" spellCheck={false} value={text} />
+          <Input
+            {...control}
+            isMono
+            onChange={(event) => { setText(event.target.value); setIsChecked(false); }}
+            placeholder="0x"
+            readOnly={isBusy}
+            spellCheck={false}
+            value={text}
+          />
         )}
       </Field>
-      <SendButton isLoading={isBusy} type="submit" variant="secondary">Transfer ownership</SendButton>
-      <TransactionStatus className="empty:hidden" state={state} />
+      <SendButton isLoading={isBusy} state={state} type="submit" variant="secondary">Transfer ownership</SendButton>
     </form>
   );
 }
@@ -88,12 +96,13 @@ function readNewOwner(text: string, distributor: Address, owner: Address) {
 export function AcceptSection({ address, onChain: { owner }, onChanged }: Props) {
   return (
     <Section title="Ownership">
-      <div>
-        <p className="max-w-measure">
-          The issuer offers you this distributor. Once you accept, only you can stop its epochs, schedule changes and return other tokens.
-        </p>
-        <AddressChip address={owner} label="Issuer until then" />
-      </div>
+      <p className="max-w-measure">
+        The issuer offers you this distributor. Once you accept, only you can stop its epochs, schedule changes and return other tokens.
+      </p>
+      <dl>
+        <dt className="text-15 text-muted">Issuer until then</dt>
+        <dd><AddressChip address={owner} label="Issuer" /></dd>
+      </dl>
       <Action
         onDone={onChanged}
         run={async (send) => send((await loadCalls()).acceptOwnership(address), {

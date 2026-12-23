@@ -4,6 +4,7 @@ import type { DistributorResponse } from "@azara/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "@/lib/api.ts";
+import { settings } from "@/lib/config.ts";
 import { isBehind } from "./catch-up.ts";
 
 const POLL_MS = 15_000;
@@ -15,13 +16,15 @@ const BUSY_FOR_MS = 60_000;
 export function useManaged(initial: DistributorResponse) {
   const { address } = initial;
   const [changedAt, setChangedAt] = useState(0);
+  const hasJustChanged = () => Date.now() - changedAt < BUSY_FOR_MS;
   const chain = useQuery({
     queryKey: ["on chain", address],
     queryFn: async () => {
       const [{ publicClient }, { readOnChain }] = await Promise.all([import("@/lib/chain.ts"), import("./on-chain.ts")]);
-      return await readOnChain(publicClient, address);
+      return await readOnChain(publicClient, settings.factory, address);
     },
-    refetchInterval: POLL_MS,
+    // The first answer after a change can come from a node that is still a block behind.
+    refetchInterval: () => (hasJustChanged() ? CATCH_UP_MS : POLL_MS),
   });
   const onChain = chain.data;
   const { data: distributor, refetch } = useQuery({
@@ -30,7 +33,7 @@ export function useManaged(initial: DistributorResponse) {
     initialData: initial,
     refetchInterval: ({ state: { data } }) => {
       const isCatchingUp = data !== undefined && onChain !== undefined && isBehind(data, onChain);
-      return isCatchingUp || Date.now() - changedAt < BUSY_FOR_MS ? CATCH_UP_MS : POLL_MS;
+      return isCatchingUp || hasJustChanged() ? CATCH_UP_MS : POLL_MS;
     },
   });
   return {
@@ -38,7 +41,7 @@ export function useManaged(initial: DistributorResponse) {
     /** Undefined until the chain has answered for the first time. */
     onChain,
     isUnreachable: onChain === undefined && chain.isError,
-    /** After a transaction or a signature: both sources are read again, and the API more often than usual. */
+    /** After a transaction or a signature: both sources are read again, and more often than usual. */
     refresh: () => {
       setChangedAt(Date.now());
       void chain.refetch();

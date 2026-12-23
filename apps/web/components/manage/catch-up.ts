@@ -22,3 +22,11 @@ const STOPPABLE: readonly string[] = ["Proposed", "Stale", "Review"];
 export function stoppable({ latest }: OnChain) {
   return latest !== null && STOPPABLE.includes(latest.status) ? latest : null;
 }
+
+/**
+ * When the first period of the scheduled rules began, or null while it hasn't. They count from then on,
+ * although the contract writes them down only with the epoch of that period. `now` is the time on the chain.
+ */
+export function rulesSince({ pendingPolicy, nextPeriodStart }: OnChain, now: number): number | null {
+  return pendingPolicy !== null && pendingPolicy.effectiveAt <= nextPeriodStart && nextPeriodStart <= now ? nextPeriodStart : null;
+}

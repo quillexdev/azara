@@ -1,7 +1,7 @@
 import "@/test/settings.ts";
 import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
-import { distributorAbi, EPOCH_STATUSES } from "@azara/protocol/abi";
+import { distributorAbi, EPOCH_STATUSES, factoryAbi } from "@azara/protocol/abi";
 import {
   createPublicClient, custom, decodeFunctionData, encodeFunctionData, encodeFunctionResult, erc20Abi, HttpRequestError, multicall3Abi, toHex,
 } from "viem";
@@ -9,6 +9,7 @@ import { describe, expect, test } from "vitest";
 import { chain } from "@/lib/chain.ts";
 import * as onChain from "./on-chain.ts";
 
+const FACTORY = "0xfac7000000000000000000000000000000000001";
 const DISTRIBUTOR = "0x0a11ce0000000000000000000000000000000001";
 const TOKEN: Address = `0x${"70".repeat(20)}`;
 const [OWNER, NEXT, PUBLISHER, ATTESTER] = [`0x${"aa".repeat(20)}`, `0x${"bb".repeat(20)}`, `0x${"cc".repeat(20)}`, `0x${"dd".repeat(20)}`] as const;
@@ -16,16 +17,16 @@ const [HASH, NEXT_HASH, ZERO_HASH] = [`0x${"ab".repeat(32)}`, `0x${"cd".repeat(3
 
 const QUIET: Record<string, unknown> = {
   owner: OWNER, pendingOwner: ZERO_ADDRESS, publisher: PUBLISHER, attester: ATTESTER, pendingRoles: [ZERO_ADDRESS, ZERO_ADDRESS, 0n],
-  policyHash: HASH, pendingPolicy: [ZERO_HASH, 0n], epochCount: 0n,
+  policyHash: HASH, pendingPolicy: [ZERO_HASH, 0n], nextPeriodStart: 700n, epochCount: 0n,
 };
 const epoch = {
   root: HASH, dataHash: HASH, policyHash: HASH, total: 12n, claimed: 0n, periodStart: 100n, periodEnd: 700n, proposedAt: 710n, claimableAt: 0n,
   expiresAt: 0n, stored: 1,
 };
 
-type Network = { state?: Record<string, unknown>; token?: { decimals?: number; balance?: bigint; symbol?: Hex }; code?: Hex | undefined; isSilent?: boolean };
+type Network = { state?: Record<string, unknown>; hasFactory?: boolean; token?: { decimals?: number; balance?: bigint; symbol?: Hex }; code?: Hex | undefined; isSilent?: boolean };
 
-function network({ state = {}, token = {}, code, isSilent = false }: Network) {
+function network({ state = {}, hasFactory = true, token = {}, code, isSilent = false }: Network) {
   const answers = { ...QUIET, ...state };
   const call = ({ to, data }: { to: Address; data: Hex }): Hex => {
     if (to === chain.contracts?.multicall3?.address) {
@@ -33,6 +34,11 @@ function network({ state = {}, token = {}, code, isSilent = false }: Network) {
       const { args } = decodeFunctionData({ abi: multicall3Abi, data });
       const calls = args[0] as readonly { callData: Hex }[];
       return encodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", result: calls.map(({ callData }) => askToken(callData)) });
+    }
+    if (to === FACTORY) {
+      if (!hasFactory) return "0x";
+      const { functionName } = decodeFunctionData({ abi: factoryAbi, data });
+      return encodeFunctionResult({ abi: factoryAbi, functionName, result: { publisher: NEXT, attester: OWNER }[functionName as "publisher" | "attester"] });
     }
     const { functionName } = decodeFunctionData({ abi: distributorAbi, data });
     return encodeFunctionResult({ abi: distributorAbi, functionName, result: answers[functionName] as never });
@@ -59,10 +65,14 @@ function network({ state = {}, token = {}, code, isSilent = false }: Network) {
 
 describe("a distributor", () => {
   test("without changes has an owner and nothing that is waiting", async () => {
-    expect(await onChain.readOnChain(network({}), DISTRIBUTOR)).toEqual({
+    expect(await onChain.readOnChain(network({}), FACTORY, DISTRIBUTOR)).toEqual({
       owner: OWNER, pendingOwner: null, publisher: PUBLISHER, attester: ATTESTER, pendingOperators: null, policyHash: HASH, pendingPolicy: null,
-      latest: null,
+      azara: { publisher: NEXT, attester: OWNER }, nextPeriodStart: 700, latest: null,
     });
+  });
+
+  test("is still described when this site has the address of a factory that isn't there", async () => {
+    expect(await onChain.readOnChain(network({ hasFactory: false }), FACTORY, DISTRIBUTOR)).toMatchObject({ owner: OWNER, azara: null });
   });
 
   test("with every kind of change names all of them, in lower case", async () => {
@@ -70,7 +80,7 @@ describe("a distributor", () => {
       pendingOwner: NEXT, pendingRoles: [NEXT, OWNER, 900n], pendingPolicy: [NEXT_HASH, 950n], epochCount: 3n, statusOf: EPOCH_STATUSES.indexOf("Review"),
       epoch: { ...epoch, claimableAt: 800n },
     };
-    expect(await onChain.readOnChain(network({ state }), DISTRIBUTOR)).toMatchObject({
+    expect(await onChain.readOnChain(network({ state }), FACTORY, DISTRIBUTOR)).toMatchObject({
       pendingOwner: NEXT, pendingOperators: { publisher: NEXT, attester: OWNER, effectiveAt: 900 }, pendingPolicy: { policyHash: NEXT_HASH, effectiveAt: 950 },
       latest: { id: 3, status: "Review", total: 12n, periodStart: 100, periodEnd: 700, claimableAt: 800 },
     });
@@ -78,7 +88,7 @@ describe("a distributor", () => {
 
   test("with a proposal that nobody has confirmed doesn't say when claims open", async () => {
     const state = { epochCount: 1n, statusOf: EPOCH_STATUSES.indexOf("Proposed"), epoch };
-    expect((await onChain.readOnChain(network({ state }), DISTRIBUTOR)).latest).toMatchObject({ status: "Proposed", claimableAt: null });
+    expect((await onChain.readOnChain(network({ state }), FACTORY, DISTRIBUTOR)).latest).toMatchObject({ status: "Proposed", claimableAt: null });
   });
 });
 

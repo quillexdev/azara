@@ -7,7 +7,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { SyntheticEvent } from "react";
 import { SendButton } from "@/components/domain/send-button.tsx";
-import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { Field, focusFirstError, Input } from "@/components/ui/field.tsx";
 import { readAddress, readRecipient } from "@/lib/address.ts";
@@ -76,7 +75,17 @@ export function TokensSection({ address, asset, owner, onChanged }: Props) {
           help={asset.address === ZERO_ADDRESS ? undefined : "For ETH, enter the zero address."}
           label="Token"
         >
-          {(control) => <Input {...control} isMono onChange={(event) => { change({ token: event.target.value }); }} placeholder="0x" spellCheck={false} value={entries.token} />}
+          {(control) => (
+            <Input
+              {...control}
+              isMono
+              onChange={(event) => { change({ token: event.target.value }); }}
+              placeholder="0x"
+              readOnly={isBusy}
+              spellCheck={false}
+              value={entries.token}
+            />
+          )}
         </Field>
         {error !== null && <ErrorState onRetry={() => void refetch()} />}
         <Field
@@ -84,13 +93,24 @@ export function TokensSection({ address, asset, owner, onChanged }: Props) {
           help={held === null ? undefined : `The distributor holds ${amountText(held.balance, held.decimals).exact} ${held.symbol}.`}
           label="Amount"
         >
-          {(control) => <Input {...control} inputMode="decimal" onChange={(event) => { change({ amount: event.target.value }); }} value={entries.amount} />}
+          {(control) => (
+            <Input {...control} inputMode="decimal" onChange={(event) => { change({ amount: event.target.value }); }} readOnly={isBusy} value={entries.amount} />
+          )}
         </Field>
         <Field error={shown.to} label="Send it to">
-          {(control) => <Input {...control} isMono onChange={(event) => { change({ to: event.target.value }); }} placeholder="0x" spellCheck={false} value={entries.to} />}
+          {(control) => (
+            <Input
+              {...control}
+              isMono
+              onChange={(event) => { change({ to: event.target.value }); }}
+              placeholder="0x"
+              readOnly={isBusy}
+              spellCheck={false}
+              value={entries.to}
+            />
+          )}
         </Field>
-        <SendButton isLoading={isBusy} type="submit" variant="secondary">Return other tokens</SendButton>
-        <TransactionStatus className="empty:hidden" state={state} />
+        <SendButton isLoading={isBusy} state={state} type="submit" variant="secondary">Return other tokens</SendButton>
       </form>
     </Section>
   );
