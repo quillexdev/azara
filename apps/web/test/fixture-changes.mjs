@@ -6,7 +6,7 @@
 import { hashPolicy, parsePolicy, ZERO_ADDRESS } from "@azara/protocol";
 import { distributorAbi, EPOCH_STATUSES, factoryAbi, splitterAbi } from "@azara/protocol/abi";
 import { encodeAbiParameters, encodeErrorResult, encodeEventTopics, getAbiItem } from "viem";
-import { address, ETH, FACTORY, makeDistributor, PENNILESS, REJECTING, TOKENS } from "./fixture-world.mjs";
+import { address, ETH, FACTORY, makeDistributor, OPERATORS, PENNILESS, REJECTING, settle, TOKENS } from "./fixture-world.mjs";
 
 export class Revert extends Error {
   /** Without a name the contract gives no reason. */
@@ -63,17 +63,32 @@ function claim({ of, epochs }, id, account, to) {
   };
 }
 
+const isStoppable = (epoch) => ["proposed", "stale", "review"].includes(epoch?.summary.status);
+
 function cancel({ of, epochs }, id, from) {
   const epoch = epochs.find(({ summary }) => summary.id === Number(id));
-  if (!["proposed", "stale", "review"].includes(epoch?.summary.status)) throw new Revert("WrongStatus", [id, statusOf(epoch)]);
+  if (!isStoppable(epoch)) throw new Revert("WrongStatus", [id, statusOf(epoch)]);
   const by = { [of.owner]: "issuer", [of.operators.publisher]: "publisher", [of.operators.attester]: "attester" }[from] ?? "anyone";
   if (by === "anyone" && epoch.summary.status !== "stale") throw new Revert("NotAllowed");
   return (txHash) => {
     changeEpoch(epoch, { status: "cancelled" });
     Object.assign(epoch.detail, { cancelledBy: by, cancelledAt: now(), tx: { ...epoch.detail.tx, cancel: txHash } });
     of.totals.available = String(BigInt(of.totals.available) + BigInt(epoch.summary.total));
-    if (by === "issuer") of.hold = { code: "CANCELLED_BY_ISSUER", periodStart: epoch.summary.periodStart, epochId: Number(id) };
+    const { periodStart, periodEnd, periodsCovered } = epoch.summary;
+    if (of.nextEpoch !== null) Object.assign(of.nextEpoch, { periodStart, periodEnd, periodsCovered });
+    if (by === "issuer") of.hold = { code: "CANCELLED_BY_ISSUER", periodStart, epochId: Number(id) };
   };
+}
+
+/** The API forecasts the next epoch from there on. */
+export const nextStartOf = ({ nextEpoch, hold, startAt }) => nextEpoch?.periodStart ?? hold?.periodStart ?? startAt;
+
+/** The scheduled rules, if they count already. Nobody can change any rules while the epoch before those can still be stopped. */
+function dueRules({ of, epochs }) {
+  const start = nextStartOf(of);
+  if (of.pendingPolicy === null || start < of.pendingPolicy.effectiveAt || start > now()) return null;
+  if (isStoppable(epochs.at(-1))) throw new Revert("EpochPending", [BigInt(of.epochCount)]);
+  return of.pendingPolicy;
 }
 
 /** The rules behind a hash, if anybody has published them. */
@@ -90,7 +105,8 @@ export function changeDistributor(world, entry, functionName, args, from) {
     if (of.pendingOperators === null) throw new Revert("NothingScheduled");
     const { publisher, attester, effectiveAt: due } = of.pendingOperators;
     if (now() < due) throw new Revert("TooEarly");
-    return () => { Object.assign(of, { operators: { publisher, attester, azara: false, retired: false }, pendingOperators: null }); };
+    const azara = publisher === OPERATORS.publisher && attester === OPERATORS.attester;
+    return () => { Object.assign(of, { operators: { publisher, attester, azara, retired: false }, pendingOperators: null }); };
   }
   if (functionName === "acceptOwnership") {
     if (from !== of.pendingOwner) throw new Revert("OwnableUnauthorizedAccount", [from]);
@@ -98,9 +114,15 @@ export function changeDistributor(world, entry, functionName, args, from) {
   }
   if (from !== of.owner) throw new Revert("OwnableUnauthorizedAccount", [from]);
   switch (functionName) {
-    case "schedulePolicy":
-      return () => { of.pendingPolicy = { policyHash: args[0], effectiveAt, ...rulesOf(world, args[0]) }; };
+    case "schedulePolicy": {
+      const due = dueRules(entry);
+      return () => {
+        if (due !== null) Object.assign(of, { policyHash: due.policyHash, policy: due.policy, recipients: due.recipients });
+        of.pendingPolicy = { policyHash: args[0], effectiveAt, ...rulesOf(world, args[0]) };
+      };
+    }
     case "cancelScheduledPolicy":
+      if (dueRules(entry) !== null || of.pendingPolicy === null) throw new Revert("NothingScheduled");
       return () => { of.pendingPolicy = null; };
     case "scheduleRoles":
       return () => { of.pendingOperators = { publisher: args[0], attester: args[1], effectiveAt }; };
@@ -128,7 +150,7 @@ export function createDistributor(world, [settings, beneficiary, shareBps], from
     const asset = [ETH, ...TOKENS].find((token) => token.address === settings.asset);
     const splitters = splitter === null ? [] : [{ address: splitter, beneficiary, shareBps, totalReceived: "0", totalShared: "0", createdTx }];
     const changes = { owner, reviewPeriod, claimWindow, startAt, policyHash, createdAt: now(), createdTx, splitters, ...rulesOf(world, policyHash) };
-    world.entries.push({ of: makeDistributor(now(), { label: distributor, address: distributor, asset, changes }), epochs: [] });
+    world.entries.push(settle(now(), makeDistributor(now(), { label: distributor, address: distributor, asset, changes }), [], 0n));
     return [
       logOf(FACTORY, factoryAbi, "DistributorCreated", { ...settings, distributor, creator: from }),
       ...splitters.map(() => logOf(FACTORY, factoryAbi, "SplitterCreated", { splitter, distributor, beneficiary, shareBps })),

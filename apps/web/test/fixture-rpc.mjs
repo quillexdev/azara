@@ -6,7 +6,7 @@
 import { ZERO_ADDRESS } from "@azara/protocol";
 import { distributorAbi, factoryAbi, splitterAbi } from "@azara/protocol/abi";
 import { decodeFunctionData, encodeFunctionResult, erc20Abi, multicall3Abi, numberToHex } from "viem";
-import { balanceOf, changeDistributor, createDistributor, logOf, move, release, Revert, statusOf } from "./fixture-changes.mjs";
+import { balanceOf, changeDistributor, createDistributor, logOf, move, nextStartOf, release, Revert, statusOf } from "./fixture-changes.mjs";
 import { blockAt, CHAIN_ID, ETH, FACTORY, hash, MULTISIG, OPERATORS, REJECTING, TOKENS } from "./fixture-world.mjs";
 
 const MULTICALL = "0xca11bde05977b3631167028862be2a173976ca11";
@@ -35,6 +35,8 @@ function readDistributor({ of, epochs }, functionName, args) {
       return (epoch?.payouts.find(({ account }) => account === args[1])?.claim ?? null) !== null;
     case "epochCount":
       return BigInt(of.epochCount);
+    case "nextPeriodStart":
+      return BigInt(nextStartOf(of));
     case "available":
       return BigInt(of.totals.available);
     case "asset":

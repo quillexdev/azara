@@ -24,7 +24,7 @@ const [WETH, USDG, ROSE, FERN] = TOKENS;
 const ROSE_GARDEN = address("distributor Rose Garden");
 const FERN_EXCHANGE = address("distributor The Fern and Bracken Exchange Fee Return");
 const JUNIPER = address("distributor Juniper");
-const MEADOW_3 = address("distributor Meadow 3");
+const [MEADOW_3, MEADOW_4, MEADOW_6, MEADOW_8] = [3, 4, 6, 8].map((number) => address(`distributor Meadow ${number}`));
 const DECLINED = "You declined the request. Nothing was sent.";
 /** Long enough to see that the page waits, and to load it again in the meantime. */
 const SLOW_MS = "6000";
@@ -82,6 +82,7 @@ const main = (page) => page.getByRole("main");
 const button = (page, name) => main(page).getByRole("button", { name, exact: typeof name === "string" });
 const field = (page, name) => page.getByRole("textbox", { name, exact: true });
 const says = (page, text) => expect(page.getByText(text, { exact: typeof text === "string" }).first()).toBeVisible();
+const heading = (page, name) => main(page).getByRole("heading", { name, exact: true });
 const toast = (page, text) => expect(page.getByRole("status").filter({ hasText: text })).toBeVisible();
 const section = (page, title) => page.locator("section").filter({ has: page.getByRole("heading", { name: title, exact: true }) }).last();
 const rows = (page, caption) => page.getByRole("table", { name: caption, exact: true }).getByRole("row").filter({ has: page.getByRole("cell") });
@@ -110,6 +111,8 @@ const claims = {
     await toast(page, `Claimed ${due.length} payouts`);
     await says(page, /^Nothing to claim right now\./);
     await expect(main(page).getByText("Confirmed")).toBeVisible();
+    // The button is gone, and whoever can't see that goes on from here.
+    await expect(heading(page, "Ready to claim")).toBeFocused();
     await page.reload();
     await says(page, /^Nothing to claim right now\./);
     expect(await payoutsOf(VISITOR, "claimable")).toEqual([]);
@@ -256,6 +259,7 @@ const claims = {
     await connect(page);
     await says(page, "The receiving address rejected the transfer. Claim to another address instead.");
     await expect(claimAll(page)).toHaveCount(0);
+    await expect(page.getByText(/^Nothing to claim right now\./)).toHaveCount(0);
     await button(page, "Claim to another address").first().click();
     const dialog = page.getByRole("dialog", { name: "Claim to another address" });
     const receiving = dialog.getByRole("textbox", { name: "Receiving address" });
@@ -270,7 +274,12 @@ const claims = {
       await expect(receiving).toBeFocused();
     }
     await receiving.fill(receiver);
+    await set(page, "fixtureWait", "1");
     await send.click();
+    await says(dialog, "Confirm in your wallet");
+    // The wallet asks about this address, so nobody can change it meanwhile.
+    await expect(receiving).not.toBeEditable();
+    await unset(page, "fixtureWait");
     await toast(page, "Claimed 1 payout");
     await expect(dialog).toBeHidden();
     await expect(rows(page, "Claimed").filter({ hasText: "Sent to" })).toHaveCount(1);
@@ -476,6 +485,7 @@ const wizard = {
     await isMarked("One epoch pays out at most 5,000 USDG, so a larger minimum would never be reached.");
     await says(page, "The review period can be 2 minutes to 7 days.");
     await says(page, "Enter a whole number.");
+    await says(page, "Enter a start and a review period to see when the first epoch closes.");
     await field(page, "Minimum pool").fill("12.5");
     await field(page, "Review period").fill("7");
     await next(page);
@@ -654,10 +664,12 @@ const wizard = {
     await agree(page);
     await button(page, "Create distributor").click();
     await says(page, "Publishing the rules, so that anyone can check them. This can take up to 45 seconds.");
-    await field(page, "Owner").fill(MULTISIG);
+    await expect(field(page, "Owner")).not.toBeEditable();
+    await page.getByRole("checkbox").first().uncheck();
     go();
     await says(page, "The entries have changed in the meantime, so nothing was sent. Check them and try again.");
-    expect([await newOnes(VISITOR, before), await ownedBy(MULTISIG)]).toEqual([[], []]);
+    await expect(field(page, "Owner")).toBeEditable();
+    expect(await newOnes(VISITOR, before)).toEqual([]);
     return page;
   },
   async "starts again with the asset when an old draft names one that is gone"() {
@@ -719,6 +731,7 @@ const managing = {
     await button(page, "Accept ownership").click();
     await toast(page, "Ownership accepted");
     await expect(button(page, "Schedule new rules")).toBeVisible();
+    await expect(heading(page, "Manage Juniper")).toBeFocused();
     expect((await get(`/distributors/${JUNIPER}`)).owner).toBe(VISITOR);
     return page;
   },
@@ -736,13 +749,15 @@ const managing = {
     await toast(page, `Epoch ${latest.id} stopped`);
     await expect(dialog).toBeHidden();
     await says(page, new RegExp(`^You stopped epoch ${latest.id}\\.`));
+    await expect(heading(page, "Latest epoch")).toBeFocused();
     await button(page, "Propose again").click();
     await toast(page, "Azara will propose the period again");
     await expect(button(page, "Propose again")).toHaveCount(0);
+    await expect(heading(page, "Latest epoch")).toBeFocused();
     expect((await get(`/distributors/${ROSE_GARDEN}`)).hold).toBeNull();
     return page;
   },
-  async "explains why an epoch can't be stopped any more"() {
+  async "explains why an epoch can't be stopped anymore"() {
     const page = await manage(ROSE_GARDEN, { storage: { fixtureDelay: SLOW_MS } });
     await button(page, "Stop this epoch").click();
     const dialog = page.getByRole("dialog");
@@ -773,6 +788,7 @@ const managing = {
     await button(page, "Schedule new rules").click();
     await toast(page, "New rules scheduled");
     await says(page, "New rules are scheduled");
+    await expect(heading(page, "Rules")).toBeFocused();
     await says(page, /^Takes effect for the first period that starts after .+\.$/);
     const { pendingPolicy } = await get(`/distributors/${ROSE_GARDEN}`);
     expect(pendingPolicy.policy).toMatchObject({ periodSeconds: "2592000", minPool: "500000000000000000" });
@@ -797,6 +813,45 @@ const managing = {
     await expect(section(page, "Rules").getByRole("table")).toContainText("0.75 ETH");
     return page;
   },
+  async "keeps rules that count already, and schedules others after them"() {
+    const page = await manage(MEADOW_6, { account: address("issuer of Meadow 6") });
+    const place = section(page, "Rules");
+    const current = place.getByText(/addresses split the pool by fixed shares\./);
+    await says(place, "New rules have taken effect");
+    await says(place, /^They count for the period that began on .+ UTC, so you can't take them back anymore\.$/);
+    await expect(current).toBeVisible();
+    await expect(page.getByRole("table", { name: "Rules before the change and now" })).toBeVisible();
+    await expect(button(page, "Take the new rules back")).toHaveCount(0);
+    await button(page, "Schedule new rules").click();
+    await says(place, "These rules apply already.");
+    await field(page, "Minimum pool").fill("0.5");
+    await expect(place.getByText(/It replaces the rules that are scheduled now/)).toHaveCount(0);
+    await button(page, "Schedule new rules").click();
+    await toast(page, "New rules scheduled");
+    await says(place, "New rules are scheduled");
+    await expect(button(page, "Take the new rules back")).toBeVisible();
+    await expect(current).toBeVisible();
+    return page;
+  },
+  async "changes no rules while the epoch before the new ones can still be stopped"() {
+    const page = await manage(MEADOW_8, { account: address("issuer of Meadow 8") });
+    const place = section(page, "Rules");
+    await says(place, /^They count for the period that began on .+ UTC\.$/);
+    await expect(button(page, "Schedule new rules")).toBeDisabled();
+    await says(place, "Epoch 1 can still be stopped. You can change the rules again once its claims are open.");
+    await expect(button(page, "Take the new rules back")).toHaveCount(0);
+    // Without that epoch, the time before the new rules isn't covered any more.
+    await button(page, "Stop this epoch").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Stop this epoch" }).click();
+    await toast(page, "Epoch 1 stopped");
+    await says(place, "New rules are scheduled");
+    await says(place, /UTC\. They start right after an epoch that covers everything before them\.$/);
+    await expect(button(page, "Schedule new rules")).toBeEnabled();
+    await button(page, "Take the new rules back").click();
+    await toast(page, "New rules taken back");
+    await expect(place.getByText("New rules are scheduled")).toHaveCount(0);
+    return page;
+  },
   async "schedules other operators, and takes them back"() {
     const page = await manage(ROSE_GARDEN);
     const place = section(page, "Advanced");
@@ -807,13 +862,32 @@ const managing = {
     await attester.fill(address("p"));
     await button(page, "Schedule new operators").click();
     await says(place, "The publisher and the attester must be two different addresses.");
+    // An issuer that confirms the epochs with an engine of its own.
+    await publisher.fill((await get("/config")).operators.publisher);
     await attester.fill(address("a"));
+    await says(place, /^Azara only proposes the epochs after the change\. You then have to run an attester /);
     await button(page, "Schedule new operators").click();
     await toast(page, "New operators scheduled");
+    await says(place, /After that Azara proposes the epochs, but somebody else confirms them\.$/);
     await expect(rows(page, "Operators now and after the change")).toHaveCount(2);
     await button(page, "Take the new operators back").click();
     await toast(page, "New operators taken back");
     await expect(page.getByText("New operators are scheduled")).toHaveCount(0);
+    await expect(place.getByText("Confirmed")).toHaveCount(0);
+    return page;
+  },
+  async "brings the operators of today to a distributor that still names old ones"() {
+    const { operators: { publisher, attester } } = await get("/config");
+    const page = await manage(MEADOW_4, { account: address("issuer of Meadow 4") });
+    const place = section(page, "Operators");
+    await says(place, /^Azara has replaced its operators\./);
+    await expect(field(page, "New publisher")).toHaveValue(publisher);
+    await expect(field(page, "New attester")).toHaveValue(attester);
+    await says(place, "Azara runs both of these operators, so its engines serve this distributor after the change.");
+    await button(page, "Schedule new operators").click();
+    await toast(page, "New operators scheduled");
+    await says(place, /Azara runs both of the new ones\.$/);
+    expect((await get(`/distributors/${MEADOW_4}`)).pendingOperators).toMatchObject({ publisher, attester });
     return page;
   },
   async "lets anybody finish a change of operators that is due"() {
@@ -844,6 +918,7 @@ const managing = {
     await button(page, "Take the offer back").click();
     await toast(page, "Offer taken back");
     await expect(button(page, "Take the offer back")).toHaveCount(0);
+    await expect(section(page, "Ownership").getByText("Confirmed")).toHaveCount(0);
     return page;
   },
   async "returns other tokens, and never the payout asset"() {
@@ -873,6 +948,7 @@ const managing = {
         (isRefused && route.request().method() === "POST" ? refusal(403, "SIGNATURE_EXPIRED") : null)),
     });
     await button(page, "Edit profile").click();
+    await expect(heading(page, "Profile")).toBeFocused();
     await field(page, "Name").fill("A name that is longer than forty characters are");
     await field(page, "Website").fill("http://rose.example");
     await button(page, "Save profile").click();

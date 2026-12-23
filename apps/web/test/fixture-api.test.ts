@@ -100,7 +100,7 @@ describe("the live scenario", () => {
       });
       expect(verifyProof(epoch.root, leaf, proof)).toBe(true);
     }
-  });
+  }, 60_000); // it computes every ledger again
 
   test("lists payouts from the largest down, and finds one address", async () => {
     const stats = await api.stats();

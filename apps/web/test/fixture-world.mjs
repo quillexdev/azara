@@ -199,8 +199,8 @@ function isReplaced({ summary, detail }, epochs) {
     && epochs.some((other) => other.summary.periodStart === summary.periodStart && other.summary.id > summary.id);
 }
 
-/** Adds up what the list and the detail page say about money. */
-function settle(now, of, epochs, available) {
+/** Adds up what the list and the detail page say about money, and describes the running period or else the first one. */
+export function settle(now, of, epochs, available) {
   const sum = (items) => items.reduce((total, value) => total + BigInt(value), 0n);
   const claimed = sum(epochs.map(({ summary }) => summary.claimed));
   const waiting = sum(epochs.filter(({ summary }) => ["review", "open"].includes(summary.status)).map(({ summary }) => BigInt(summary.total) - BigInt(summary.claimed)));
@@ -208,7 +208,7 @@ function settle(now, of, epochs, available) {
   of.epochCount = epochs.length;
   if (of.policy !== null) {
     const period = Number(of.policy.periodSeconds);
-    const periodStart = of.startAt + Math.floor((now - of.startAt) / period) * period;
+    const periodStart = of.startAt + Math.max(0, Math.floor((now - of.startAt) / period)) * period;
     const pool = available < BigInt(of.maxPool) ? available : BigInt(of.maxPool);
     of.nextEpoch = {
       periodStart, periodEnd: periodStart + period, periodsCovered: 1, pool: String(pool), minPool: of.policy.minPool,
@@ -349,6 +349,11 @@ export function createWorld(now) {
     // The first of these has new rules that count since the running period began. Those of the second came too late for it.
     const began = meadow.startAt + (9 + index) * WEEK;
     if (index === 6 || index === 7) meadow.pendingPolicy = { policyHash, effectiveAt: index === 6 ? began : began + 1, policy, recipients };
+    // Here the epoch right before the new rules can still be stopped.
+    if (index === 8) {
+      meadow.pendingPolicy = { policyHash, effectiveAt: began, policy, recipients };
+      epochs.push(epoch(meadow, { ...few, id: 1, index: 16 }));
+    }
     add(meadow, epochs);
   }
 
