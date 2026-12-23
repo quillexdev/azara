@@ -87,22 +87,26 @@ export function Wizard({ config, at }: { config: ConfigResponse; at: number }) {
       steps={STEPS.map(({ name }) => name)}
       summary={<Summary facts={facts.filter((fact) => fact.step <= current)} />}
     >
-      <form className="grid gap-8" noValidate onSubmit={goOn}>
+      <form className="grid grid-cols-1 gap-8" noValidate onSubmit={goOn}>
         {current === 0 && <AssetStep {...props} assets={config.assets} />}
         {current === 1 && <RecipientsFields entries={entries.policy} onChange={changePolicy} problems={props.problems} tokenCheck={tokenCheck} />}
         {asset !== undefined && (
           <>
-            {current === 2 && <ScheduleStep {...props} context={{ config, asset, check, now }} onChangePolicy={changePolicy} />}
+            {current === 2 && (
+              <ScheduleStep {...props} context={{ config, asset, check, now }} onChangePolicy={changePolicy} openProblems={problems} />
+            )}
             {current === 3 && <SplitterStep {...props} asset={asset} />}
             {current === LAST && (
               <ReviewStep {...props} asset={asset} context={context} creation={creation} facts={facts} onGoTo={goTo} openProblems={problems} />
             )}
           </>
         )}
-        <div className="flex flex-wrap items-start gap-3">
-          {current < LAST && <Button type="submit">Continue</Button>}
-          {current > 0 && <Button onClick={() => { goTo(current - 1); }} variant="quiet">Back</Button>}
-        </div>
+        {current < LAST && (
+          <div className="flex flex-wrap items-start gap-3">
+            <Button type="submit">Continue</Button>
+            {current > 0 && <Button onClick={() => { goTo(current - 1); }} variant="quiet">Back</Button>}
+          </div>
+        )}
       </form>
     </StepWizard>
   );

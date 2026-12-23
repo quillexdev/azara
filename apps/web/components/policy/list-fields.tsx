@@ -57,7 +57,7 @@ export function ListFields({ entries, onChange, problems }: PolicyFieldsProps) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button onClick={() => { file.current?.click(); }} variant="secondary">Upload CSV</Button>
         <input accept=".csv,.txt,text/csv,text/plain" aria-label="CSV file" className="hidden" onChange={(event) => void upload(event)} ref={file} type="file" />
-        <p aria-live="polite" className="text-15 text-muted empty:hidden">
+        <p aria-live="polite" className="text-15 text-muted empty:absolute">
           {reading.shares.length > 0 && countOf(reading.shares.length, "recipient")}
           {reading.shares.length > 0 && reading.problems.length > 0 && `, and ${countOf(reading.problems.length, "line needs", "lines need")} attention`}
         </p>

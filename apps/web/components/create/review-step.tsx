@@ -80,7 +80,7 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
               </Button>
             </div>
             {/* The sentence about the recipients says more than their number. */}
-            {(index !== RECIPIENTS || policy === null) && <Facts facts={facts.filter(({ step }) => step === index)} />}
+            {(index !== RECIPIENTS || policy === null) && <Facts facts={facts.filter(({ step }) => step === index)} title={name} />}
             {details[index]}
             {fields.map((field) => openProblems[field] !== undefined && (
               <p className="flex gap-2 text-15 font-medium text-danger" key={field}>
@@ -97,10 +97,18 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
             label="Owner"
           >
             {(control) => (
-              <Input {...control} isMono onChange={(event) => { onChange({ owner: event.target.value }); }} placeholder="0x" spellCheck={false} value={typedOwner} />
+              <Input
+                {...control}
+                isMono
+                onChange={(event) => { onChange({ owner: event.target.value }); }}
+                placeholder="0x"
+                readOnly={creation.isCreating}
+                spellCheck={false}
+                value={typedOwner}
+              />
             )}
           </Field>
-          <p aria-live="polite" className="flex max-w-measure gap-2 empty:hidden">
+          <p aria-live="polite" className="flex max-w-measure gap-2 empty:absolute">
             {isSingleKey === true && (
               <>
                 <AlertIcon className="mt-0.5 text-warn" />
@@ -129,7 +137,7 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
           <h3 className="text-17">What the issuer can do</h3>
           <ul className="grid max-w-measure list-disc gap-1 pl-5 marker:text-muted">
             <li>Stop an epoch until claims open. Its funds return to the pool.</li>
-            <li>Schedule new rules or new operators. They take effect after {durationText(limits.roleDelay)}, and everyone can see them until then.</li>
+            <li>Schedule new rules or new operators, announced at least {durationText(limits.roleDelay)} before they count.</li>
             <li>Return other tokens than {asset.symbol} that somebody sent by mistake.</li>
             <li>Hand the distributor over to a new owner, who has to accept it.</li>
           </ul>
@@ -145,8 +153,12 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
         </Checkbox>
       </div>
       <div className="grid justify-items-start gap-4">
-        <SendButton isLoading={creation.isCreating} type="submit">Create distributor</SendButton>
-        <div aria-live="polite" className="grid gap-3 empty:hidden">
+        {/* A reason below the first button would push the second one away from it. */}
+        <div className="flex flex-wrap items-start gap-3 has-[p]:flex-col">
+          <SendButton isLoading={creation.isCreating} type="submit">Create distributor</SendButton>
+          <Button onClick={() => { onGoTo(FIXED_SHARE); }} variant="quiet">Back</Button>
+        </div>
+        <div aria-live="polite" className="grid gap-3 empty:absolute">
           {creation.isLookingForEarlier && (
             <p className="max-w-measure">Your wallet was already asked to create this distributor. If you confirmed it, the distributor opens here as soon as it exists.</p>
           )}
@@ -157,18 +169,19 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
             </p>
           )}
         </div>
-        <TransactionStatus className="empty:hidden" state={creation.state} />
+        <TransactionStatus state={creation.state} />
       </div>
     </>
   );
 }
 
-function Facts({ facts }: { facts: readonly Fact[] }) {
+/** A label that only repeats the title above it is left to those who can't see that. */
+function Facts({ title, facts }: { title: string; facts: readonly Fact[] }) {
   return (
     <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
       {facts.map(({ label, text }) => (
         <div key={label}>
-          <dt className="text-15 text-muted">{label}</dt>
+          <dt className={label === title ? "sr-only" : "text-15 text-muted"}>{label}</dt>
           <dd className="wrap-anywhere">{text}</dd>
         </div>
       ))}

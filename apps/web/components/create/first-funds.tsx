@@ -6,7 +6,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { SyntheticEvent } from "react";
 import { SendButton } from "@/components/domain/send-button.tsx";
-import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
 import { Field, focusFirstError, Input } from "@/components/ui/field.tsx";
 import { readPayment } from "@/lib/amount.ts";
 import { notEnoughText } from "@/lib/errors.ts";
@@ -59,11 +58,17 @@ export function FirstFunds({ target, asset }: { target: Address; asset: Asset })
         label="Amount"
       >
         {(control) => (
-          <Input {...control} inputMode="decimal" onChange={(event) => { setText(event.target.value); setIsChecked(false); }} suffix={asset.symbol} value={text} />
+          <Input
+            {...control}
+            inputMode="decimal"
+            onChange={(event) => { setText(event.target.value); setIsChecked(false); }}
+            readOnly={isBusy}
+            suffix={asset.symbol}
+            value={text}
+          />
         )}
       </Field>
-      <SendButton isLoading={isBusy} type="submit">Send first funds</SendButton>
-      <TransactionStatus className="empty:hidden" state={state} />
+      <SendButton isLoading={isBusy} state={state} type="submit">Send first funds</SendButton>
     </form>
   );
 }

@@ -36,12 +36,13 @@ export function Created({ config, sent, heading }: Props) {
   const splitter = useSplitter(sent, distributor?.splitters.map(({ address }) => address) ?? []);
   const asset = config.assets.find(({ address }) => address === sent.asset) ?? distributor?.asset;
   const target = sent.splitter === null ? sent.distributor : splitter;
+  const owner = distributor?.owner ?? sent.owner;
 
   return (
     <>
       <div className="grid gap-3">
         <h1 className="text-38 focus-visible:outline-none" ref={heading} tabIndex={-1}>Your distributor is ready</h1>
-        <p className="max-w-measure text-muted">It belongs to {sent.owner === wallet ? "your wallet" : shortHex(sent.owner)}. The rules you chose are public.</p>
+        <p className="max-w-measure text-muted">It belongs to {owner === wallet ? "your wallet" : shortHex(owner)}. The rules you chose are public.</p>
       </div>
       <Section title={sent.splitter === null ? "Send funds to this address" : "Send revenue to the splitter"}>
         {sent.splitter !== null && (
@@ -50,7 +51,7 @@ export function Created({ config, sent, heading }: Props) {
             belongs to {shortHex(sent.splitter.beneficiary)}.
           </p>
         )}
-        {asset === undefined ? <SkeletonLines count={5} /> : <Funding asset={asset} target={target} />}
+        {asset === undefined ? <SkeletonLines count={5} /> : <Funding asset={asset} isShared={sent.splitter !== null} target={target} />}
       </Section>
       <Section title="Give it a name">
         {distributor === undefined ? (
@@ -58,10 +59,10 @@ export function Created({ config, sent, heading }: Props) {
             <p className="text-muted">Azara is reading the new contract. This takes a few seconds.</p>
             <SkeletonLines count={4} label="Waiting for the new contract" />
           </>
-        ) : distributor.owner === wallet ? (
+        ) : owner === wallet ? (
           <ProfileForm distributor={distributor} onSettled={() => void refetch()} />
         ) : (
-          <p className="max-w-measure">Only its issuer can do that. Connect {shortHex(distributor.owner)} and open Manage.</p>
+          <p className="max-w-measure">Only its issuer can do that. Connect {shortHex(owner)} and open Manage.</p>
         )}
       </Section>
       <Section title="What comes next">
@@ -108,7 +109,7 @@ function useSplitter({ distributor, splitter }: Sent, candidates: readonly Addre
 }
 
 /** Funds go to this address for good, so it isn't handed out while the site and its server disagree. */
-function Funding({ asset, target }: { asset: Asset; target: Address | null }) {
+function Funding({ asset, target, isShared }: { asset: Asset; target: Address | null; isShared: boolean }) {
   const { transactionsOff } = useSite();
   if (transactionsOff !== null) return <p className="max-w-measure font-medium">{transactionsOff}</p>;
   return (
@@ -123,7 +124,10 @@ function Funding({ asset, target }: { asset: Asset; target: Address | null }) {
         <div className="grid gap-2">
           {target === null ? <Skeleton className="h-6 w-full" /> : <AddressChip address={target} isFull label="Funding address" />}
           <p className="max-w-measure">
-            Send only {asset.symbol} on Robinhood Chain. Funds can&apos;t be taken back, they leave the distributor only through claims.
+            Send only {asset.symbol} on Robinhood Chain.{" "}
+            {isShared
+              ? "What reaches the distributor can't be taken back. It leaves only through claims."
+              : "Funds can't be taken back. They leave the distributor only through claims."}
           </p>
         </div>
         {target !== null && <FirstFunds asset={asset} target={target} />}

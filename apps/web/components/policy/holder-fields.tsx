@@ -69,7 +69,7 @@ export function HolderFields({ entries, onChange, problems, tokenCheck }: Policy
 function CheckStatus({ tokenCheck: { address, check, isChecking, isSlow, problem, checkAgain } }: { tokenCheck: TokenCheck }) {
   if (problem !== null) return <ErrorState explanation={problem} onRetry={checkAgain} />;
   return (
-    <div aria-live="polite" className="text-15 empty:hidden">
+    <div aria-live="polite" className="text-15 empty:absolute">
       {address !== null && isChecking && (
         <p className="flex gap-2">
           <Spinner />
@@ -101,8 +101,8 @@ type ContractsProps = {
 function Contracts({ check: { contracts, contractsAmong }, token, symbol, picked, onPick }: ContractsProps) {
   const holders = explorer.holders(token);
   return (
-    <fieldset className="grid gap-3">
-      <legend className="mb-2 max-w-measure font-medium wrap-anywhere">
+    <fieldset className="grid min-w-0 grid-cols-1 gap-3">
+      <legend className="mb-2 max-w-measure font-medium text-pretty wrap-anywhere">
         {contracts.length === 0
           ? `None of the largest holders of ${symbol} that Azara looked at is a contract.`
           : `These contracts hold ${symbol}. Exclude the ones that shouldn't get paid, such as liquidity pools.`}
@@ -121,7 +121,7 @@ function Contracts({ check: { contracts, contractsAmong }, token, symbol, picked
         </ul>
       )}
       {contractsAmong === "active-accounts" && (
-        <p className="max-w-measure text-15 text-muted">
+        <p className="max-w-measure text-15 text-muted wrap-anywhere">
           Contracts that didn&apos;t move {symbol} in the last 24 hours are missing from this list.
           {holders !== null && <> Look for them among <ExternalLink href={holders}>all holders</ExternalLink>.</>}
           {" "}Add the ones that shouldn&apos;t get paid below.

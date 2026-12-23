@@ -16,7 +16,7 @@ export type PolicyFieldsProps = {
 /** Who gets paid, and who doesn't. */
 export function RecipientsFields({ entries, onChange, problems, tokenCheck }: PolicyFieldsProps & { tokenCheck: TokenCheck }) {
   return (
-    <div className="grid gap-8">
+    <div className="grid grid-cols-1 gap-8">
       <RadioGroup
         choices={[
           { value: "holders-twab", label: "Token holders", description: "Everyone who holds a token, in proportion to their average balance over the period." },

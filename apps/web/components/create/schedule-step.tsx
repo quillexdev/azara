@@ -9,21 +9,24 @@ import type { PolicyContext, PolicyEntries } from "@/lib/policy-form/policy.ts";
 import type { StepProps } from "./wizard.tsx";
 
 type Props = StepProps & {
+  /** All of them, also those that nobody has asked for yet. */
+  openProblems: StepProps["problems"];
   context: PolicyContext & { now: number };
   onChangePolicy: (changes: Partial<PolicyEntries>) => void;
 };
 
 /** How often the pool is paid out, and how long everything takes. */
-export function ScheduleStep({ entries, onChange, onChangePolicy, problems, context }: Props) {
+export function ScheduleStep({ entries, onChange, onChangePolicy, problems, openProblems, context }: Props) {
   const { config, now } = context;
   const { limits } = config;
   const { startAt, reviewPeriod, periodSeconds } = readSchedule(entries, context);
   const suggested = suggestSchedule(periodSeconds, config, now);
   const policyProps = { entries: entries.policy, onChange: onChangePolicy, problems, context };
+  const isRefused = openProblems.start !== undefined || openProblems.review !== undefined;
   return (
     <>
       <p aria-live="polite" className="min-h-14 max-w-measure border-l-2 border-leaf pl-4 text-21">
-        {startAt === null || reviewPeriod === null
+        {isRefused || startAt === null || reviewPeriod === null
           ? "Enter a start and a review period to see when the first epoch closes."
           : firstEpochText({ startAt, periodSeconds, reviewPeriod }, now)}
       </p>
