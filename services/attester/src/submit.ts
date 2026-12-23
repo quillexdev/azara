@@ -18,7 +18,7 @@ import type { Address, Hex } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
 import type { Logger, Service } from "@azara/shared";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { encodeEventTopics, encodeFunctionData } from "viem";
+import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, keccak256, parseAbiParameters } from "viem";
 import { NotYet, readPolicy, review } from "./review.ts";
 import type { Review, Reviewer } from "./review.ts";
 
@@ -113,18 +113,28 @@ export async function attestRound(context: Attester, states: readonly OwnDistrib
 const isWaiting = (error: unknown): error is Error =>
   error instanceof NotYet || (error instanceof AzaraError && error.code === "BLOCK_NOT_FOUND");
 
+const STORED = parseAbiParameters("bytes32 root, bytes32 dataHash, bytes32 policyHash, uint256 total, uint64 periodStart, uint64 periodEnd, uint64 proposedAt");
+
+/**
+ * Tells one proposal from every other. After a reorganisation, the same epoch can come back with the
+ * same ledger and another root or total, and no older verdict may count for that.
+ */
+const nameOf = ({ root, dataHash, policyHash, total, periodStart, periodEnd, proposedAt }: EpochOnChain): Hex =>
+  keccak256(encodeAbiParameters(STORED, [root, dataHash, policyHash, total, periodStart, periodEnd, proposedAt]));
+
+/** The verdict about exactly this proposal, if there is one. */
 async function readReview({ db }: Attester, { state, epoch }: Subject): Promise<ReviewRow | null> {
   const [row] = await db
     .select()
     .from(reviews)
-    .where(and(eq(reviews.distributor, state.address), eq(reviews.epochId, Number(epoch.id)), eq(reviews.dataHash, epoch.dataHash)));
+    .where(and(eq(reviews.distributor, state.address), eq(reviews.epochId, Number(epoch.id)), eq(reviews.proposal, nameOf(epoch))));
   return row ?? null;
 }
 
 type NewReview = { attempt: number; verdict: ReviewRow["verdict"]; checks: ReviewCheck[] };
 
 async function saveReview(tx: Tx | Attester["db"], { engine }: Attester, { state, epoch }: Subject, change: NewReview): Promise<void> {
-  const values = { ...change, dataHash: epoch.dataHash, engineSha256: engine.sha256, checkedAt: sql`now()` };
+  const values = { ...change, dataHash: epoch.dataHash, proposal: nameOf(epoch), engineSha256: engine.sha256, checkedAt: sql`now()` };
   await tx
     .insert(reviews)
     .values({ distributor: state.address, epochId: Number(epoch.id), ...values })

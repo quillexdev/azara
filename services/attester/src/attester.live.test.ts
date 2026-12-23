@@ -61,11 +61,11 @@ afterAll(async () => {
   chain.stop();
 });
 
-type Options = { database?: TestDatabase; client?: PublicClient; assets?: Address[]; maxTransfers?: number };
+type Options = { database?: TestDatabase; client?: PublicClient; assets?: Address[]; maxTransfers?: number; patienceMs?: number };
 
 /** The indexer, the publisher and the attester, each with the rights that it has in production. */
 async function start(azara: Azara, options: Options = {}) {
-  const { client = chain.reader, assets = [], maxTransfers = 500_000 } = options;
+  const { client = chain.reader, assets = [], maxTransfers = 500_000, patienceMs = 60_000 } = options;
   const database = options.database ?? (await createTestDatabase(inject("postgresPort")));
   if (options.database === undefined) {
     opened.push(database);
@@ -92,7 +92,7 @@ async function start(azara: Azara, options: Options = {}) {
   const doubted = new Set<Address>();
   const context: Attester = {
     db, client, finder, store, config, engine, log, strange: new Map(), doubted, rounds: new Rounds(), alert: (code) => alerts.push(code),
-    outbox: new Outbox({ store: createOutboxStore(db), client, account: chain.account(ATTESTER), maxFee: ETHER, receiptWaitMs: 500 }),
+    outbox: new Outbox({ store: createOutboxStore(db), client, account: chain.account(ATTESTER), maxFee: ETHER, receiptWaitMs: 500, patienceMs }),
   };
   const follow: FollowContext = {
     db, client, config, store, finder, explorer: null, keepFrom: createKeeper(finder), doubted, givenUp: new Map(), waiting: new Map(), log,
@@ -689,6 +689,64 @@ describe("trouble of its own", () => {
     await services.db.delete(tokenTransfers);
     await services.db.delete(chainCursors);
     await services.attest();
+    expect(await services.reviews(distributor)).toMatchObject([{ verdict: "attested" }]);
+    expect(services.alerts).toEqual([]);
+  });
+});
+
+describe("a reorganisation after a confirmation", () => {
+  /** An epoch that was confirmed, on a chain that then forgot everything since before its proposal. */
+  async function undone() {
+    const azara = await deployAzara(chain);
+    const services = await start(azara, { patienceMs: 0 });
+    const policy = fixed();
+    const distributor = await open(azara, services, policy);
+    await chain.wait(PERIOD);
+    const id = await chain.client.snapshot();
+    await services.publish();
+    await services.attest();
+    const honest = await readEpoch(distributor);
+    expect(await statusOf(distributor)).toBe("Review");
+    await chain.client.revert({ id });
+    expect(await statusOf(distributor)).toBe("None");
+    return { azara, services, policy, distributor, honest };
+  }
+  const settle = async (services: Services, rounds: number) => {
+    for (let round = 0; round < rounds; round++) {
+      await services.hurry();
+      await services.attest();
+    }
+  };
+
+  it("does not let the publisher's key bring the epoch back with another root", async () => {
+    const { azara, services, policy, distributor, honest } = await undone();
+    const root: Hex = `0x${"e7".repeat(32)}`;
+    await forge(azara, services, distributor, policy, { proposal: { root } });
+    expect(await readEpoch(distributor)).toMatchObject({ root, dataHash: honest.dataHash });
+    await settle(services, 5);
+    expect(await statusOf(distributor)).toBe("Cancelled");
+    expect(services.alerts).toEqual(["ATTESTER_REJECTED"]);
+  });
+
+  it("does not let it bring the epoch back with another total, for which the old confirmation is still valid", async () => {
+    const { azara, services, policy, distributor, honest } = await undone();
+    await forge(azara, services, distributor, policy, { proposal: { total: honest.total / 2n } });
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Review");
+    await settle(services, 3);
+    expect(await statusOf(distributor)).toBe("Cancelled");
+    expect(services.alerts).toEqual(["UNEXPECTED_ATTESTATION"]);
+  });
+
+  it("confirms the same proposal once more when it comes back later", async () => {
+    const { azara, services, policy, distributor, honest } = await undone();
+    await chain.wait(30);
+    await forge(azara, services, distributor, policy, {});
+    const again = await readEpoch(distributor);
+    expect(again).toMatchObject({ root: honest.root, dataHash: honest.dataHash, total: honest.total });
+    expect(again.proposedAt).not.toBe(honest.proposedAt);
+    await settle(services, 3);
+    expect(await statusOf(distributor)).toBe("Review");
     expect(await services.reviews(distributor)).toMatchObject([{ verdict: "attested" }]);
     expect(services.alerts).toEqual([]);
   });

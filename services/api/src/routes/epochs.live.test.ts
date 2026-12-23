@@ -154,7 +154,10 @@ describe("an epoch", () => {
     const { address, startAt } = await startPeriod(world);
     const { dataHash } = await world.propose(address, policy, { id: 1, start: startAt, pool: ETHER });
     const checks = [{ id: "A1", passed: true, detail: "The factory created this distributor." }];
-    const row = { distributor: address, epochId: 1, attempt: 1, verdict: "attested" as const, checks, engineSha256: "ab".repeat(32), checkedAt: new Date(1_800_000_000_000) };
+    const row = {
+      distributor: address, epochId: 1, proposal: "0x01", attempt: 1, verdict: "attested" as const, checks, engineSha256: "ab".repeat(32),
+      checkedAt: new Date(1_800_000_000_000),
+    };
     await world.database.attester.db.insert(reviews).values({ ...row, dataHash: `0x${"00".repeat(32)}` });
     expect((await readEpoch(world, address, 1)).review).toBeNull();
     await world.database.attester.db.update(reviews).set({ dataHash });

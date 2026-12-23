@@ -6,7 +6,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 /** The migration these definitions belong to. Services wait until the database has reached it. */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 const address = () => text().$type<Address>();
 const hash = () => text().$type<Hex>();
@@ -355,6 +355,8 @@ export const reviews = attesterSchema.table("reviews", {
   distributor: address().notNull(),
   epochId: integer().notNull(),
   dataHash: hash().notNull(),
+  /** The hash of everything that the contract stored about the proposal when it was checked. */
+  proposal: text().notNull(),
   attempt: integer().notNull(),
   verdict: text({ enum: ["attested", "rechecking", "cancelled"] }).notNull(),
   checks: jsonb().$type<ReviewCheck[]>().notNull(),

@@ -125,7 +125,7 @@ async function reject(azara: Azara, { database, epochs: list }: Services, distri
   if (epoch === undefined) throw new Error("there is no epoch");
   if (failed !== null) {
     await database.attester.db.insert(reviews).values({
-      distributor, epochId: epoch.id, dataHash: epoch.dataHash, attempt: 2, verdict: "cancelled", engineSha256: "0".repeat(64),
+      distributor, epochId: epoch.id, dataHash: epoch.dataHash, proposal: "0x01", attempt: 2, verdict: "cancelled", engineSha256: "0".repeat(64),
       checks: failed.map((id) => ({ id, passed: false, detail: "it differs" })),
     });
   }
