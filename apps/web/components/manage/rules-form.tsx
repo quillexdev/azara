@@ -14,7 +14,7 @@ import { focusFirstError } from "@/components/ui/field.tsx";
 import { Spinner } from "@/components/ui/icons.tsx";
 import { explainError, WALLET_TEXT, WalletError } from "@/lib/errors.ts";
 import type { Explanation } from "@/lib/errors.ts";
-import { dateText } from "@/lib/format.ts";
+import { amountText, dateText } from "@/lib/format.ts";
 import { recipientsOf } from "@/lib/policy-form/policy.ts";
 import type { PolicyContext, PolicyEntries } from "@/lib/policy-form/policy.ts";
 import { publishPolicy } from "@/lib/policy-form/publish.ts";
@@ -111,8 +111,9 @@ export function RulesForm({ distributor, rules, asset, config, first, blocked, h
         </p>
         <p className="max-w-measure">
           New rules start right after an epoch that covers everything before them. That epoch doesn&apos;t wait for the old minimum pool, but there
-          has to be something to pay out. Funds that arrive before it are still shared by the old rules, even after this date. If nothing has been
-          paid out for a while, send a small amount first, and the rest once its epoch is open.
+          has to be something to pay out. Funds that arrive before it are still shared by the old rules, even after this date. That epoch pays out
+          at most {amountText(asset.maxPool, asset.decimals).exact} {asset.symbol}, and the new rules share everything above that. If nothing has
+          been paid out for a while, send a small amount first, and the rest once its epoch is open.
         </p>
         <div className="flex flex-wrap items-start gap-3 has-[p]:flex-col">
           <SendButton disabledReason={blocked ?? (isSame ? "These rules apply already." : null)} isLoading={isPublishing || isBusy} type="submit">

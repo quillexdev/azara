@@ -15,6 +15,7 @@ export function AssetStep({ entries, onChange, problems, assets }: StepProps & {
         description: `${address === ZERO_ADDRESS ? "The currency of the network itself" : `${name}, an ERC-20 token`}. One epoch pays out at most ${amountText(maxPool, decimals).exact} ${symbol}.`,
       }))}
       error={problems.asset}
+      help="They are paid in rounds. Each round is called an epoch."
       legend="Which asset will recipients get?"
       name="asset"
       // Amounts of another asset would mean something else.

@@ -14,7 +14,7 @@ Run every command below in this folder.
 
 ## Check an epoch
 
-Put in the address of the distributor and the number of the epoch. Both are on the epoch's page.
+Put in the address of the distributor and the number of the epoch. Both are in the link of the epoch's page: `/d/0xDISTRIBUTOR/epochs/1`.
 
 <CodeBlock language="sh" title="Compare with the chain">{`node packages/cli/src/main.ts verify \\
     --distributor 0xDISTRIBUTOR --epoch 1 \\
@@ -31,7 +31,7 @@ ok       Epoch         chain 1
 ok       Policy hash   chain 0xabab...abab
 ok       Period start  chain 1767225601
 ok       Period end    chain 1767225661
-         Status        chain Open
+           Status        chain Open
 Match. 3 payouts recomputed.`}</CodeBlock>
 
 Each line compares one value in the contract with the one computed from the ledger. If they differ, the line starts with `DIFFERS` and shows both, and the last line says `No match.` Then don't rely on this epoch, and <RepoLink path="/issues">report it</RepoLink>.

@@ -22,10 +22,10 @@ const ID_AFTER = /^(?:\/epochs\/|[\s,;:/#]*(?:epoch\s*)?#?)(\d+)(?![0-9a-z])/i;
 export function readTarget(text: string): TargetReading {
   if (text.trim() === "") return refuse("Paste the link of an epoch, or choose a ledger file.");
   const found = ADDRESS.exec(text);
-  if (found === null) return refuse("There is no address in this. Paste the link of an epoch, or an address and an ID.");
+  if (found === null) return refuse("There is no address in this. Paste the link of an epoch, or an address and the number of an epoch.");
   const { address, problem } = readAddress(found[0]);
   if (address === null) return refuse(problem);
   const id = readEpochId(ID_AFTER.exec(text.slice(found.index + found[0].length))?.[1] ?? "");
-  if (id === null) return refuse("Add the ID of the epoch after the address, for example 6.");
+  if (id === null) return refuse("Add the number of the epoch after the address, for example 6.");
   return { epoch: { distributor: address, id }, problem: null };
 }

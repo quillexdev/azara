@@ -157,6 +157,7 @@ export type Choice<Value extends string> = { value: Value; label: string; descri
 
 type RadioGroupProps<Value extends string> = {
   legend: string;
+  help?: ReactNode;
   name: string;
   choices: readonly Choice<Value>[];
   value: Value | null;
@@ -166,12 +167,19 @@ type RadioGroupProps<Value extends string> = {
 
 /** A few choices that deserve to be compared, one below the other. For many choices use a Select. */
 export function RadioGroup<Value extends string>({
-  legend, name, choices, value, onChange, error = null,
+  legend, help, name, choices, value, onChange, error = null,
 }: RadioGroupProps<Value>) {
-  const errorId = `${useId()}-error`;
+  const id = useId();
+  const helpId = help === undefined ? null : `${id}-help`;
+  const errorId = error === null ? null : `${id}-error`;
   return (
-    <fieldset aria-describedby={error === null ? undefined : errorId} className="grid gap-2">
+    <fieldset aria-describedby={cx(errorId, helpId) || undefined} className="grid gap-2">
       <legend className="mb-2 font-medium">{legend}</legend>
+      {helpId !== null && (
+        <p className="text-15 text-muted" id={helpId}>
+          {help}
+        </p>
+      )}
       <div className="divide-y divide-line border-y border-line">
         {choices.map((choice) => (
           <label className="flex min-h-11 cursor-pointer items-start gap-3 py-3" key={choice.value}>
@@ -193,7 +201,7 @@ export function RadioGroup<Value extends string>({
           </label>
         ))}
       </div>
-      <FieldError id={error === null ? null : errorId}>{error}</FieldError>
+      <FieldError id={errorId}>{error}</FieldError>
     </fieldset>
   );
 }

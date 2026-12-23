@@ -29,7 +29,7 @@ Tidak ada proxy, upgrade, pause, atau fungsi tarik dana oleh admin.
 
 Policy yang sudah diumumkan tidak bisa ditarik atau diganti lagi begitu periode pertamanya mulai (§3).
 
-**Batas yang harus dijelaskan jujur di UI:** issuer bisa menjadwalkan publisher dan attester baru. Setelah jeda peran lewat, issuer yang menguasai keduanya bisa mengarahkan dana yang *belum* dialokasikan. Karena itu jeda dan perubahan yang tertunda ditampilkan mencolok di halaman publik.
+**Batas yang harus dijelaskan jujur di UI:** issuer bisa menjadwalkan publisher dan attester baru. Setelah jeda peran lewat, issuer yang menguasai keduanya bisa mengarahkan dana yang *belum* dialokasikan. Policy baru yang hanya membayar alamat issuer sendiri berakibat sama, dan operator Azara tetap menjalankannya. Karena itu jeda dan perubahan yang tertunda ditampilkan mencolok di halaman publik.
 
 ## 3. Status epoch
 

@@ -116,7 +116,8 @@ function fundTestnet({ address, requiredWei, costs, balanceWei, steps }: LaunchR
   if (funding === null) return { ...NOTHING_ELSE, ...WORKING, notes: [ARRIVED], step: currentOf(steps) };
   return {
     ...NOTHING_ELSE, text: `Send ${ether(requiredWei)} testnet ETH to deploy the contracts.`, tone: "neutral", glyph: "dashed",
-    notes: ["Testnet ETH has no value, and a faucet gives it away.", GOES_ON], funding,
+    notes: ["Testnet ETH has no value. The faucet gives 0.01 testnet ETH once every 24 hours, so you may need it more than once.", GOES_ON],
+    funding,
   };
 }
 

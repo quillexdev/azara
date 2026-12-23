@@ -217,7 +217,7 @@ Satu pesan, bahasa Indonesia, tanpa jargon:
 > - Mesin kedua: {Rust | Rattle, bukti memori | Rattle, bukti pembagian}
 > - Batasan yang masih ada: {daftar singkat dari KNOWN_LIMITS.md, atau "tidak ada"}
 >
-> **Yang tersisa untuk Anda:** kirim **{jumlah} ETH testnet** ke `{alamat}` di jaringan Robinhood Chain Testnet (46630). Setelah itu kontrak ter-deploy dan teruji sendiri. Pantau di {url}/launch.
+> **Yang tersisa untuk Anda:** kirim **{jumlah} ETH testnet** ke `{alamat}` di jaringan Robinhood Chain Testnet (46630). Faucet memberi 0,01 ETH testnet sekali per 24 jam, jadi mungkin perlu lebih dari sekali. Setelah itu kontrak ter-deploy dan teruji sendiri. Pantau di {url}/launch.
 >
 > Simpan berkas di `.secrets/` ke dua tempat berbeda, lalu hapus dari komputer ini.
 >

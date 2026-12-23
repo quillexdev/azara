@@ -13,6 +13,7 @@ test("the steps name the size of the ledger and the number of payouts, once they
     "Reading the file", "Reading the epoch from the chain", "Matching its hash", "Computing the payouts", "Building the tree",
   ]);
   expect(stepText("compute", false, { bytes: null, payouts: 1 })).toBe("Computing 1 payout");
+  expect(stepText("compute", true, known)).toBe("Computing the payouts");
 });
 
 test.each([[0, "0.1 seconds"], [149, "0.1 seconds"], [950, "1.0 seconds"], [12_345, "12.3 seconds"]])("%d ms are %s", (milliseconds, text) => {

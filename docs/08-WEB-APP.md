@@ -55,7 +55,8 @@ Saat `siteOpen = false` (production), hanya halaman pembuka, Docs, Security, dan
 - Visual: *Branch* (`09` §6) dari epoch terbuka terakhir. Bila belum ada epoch, tampilkan diagram cara kerja statis tanpa angka.
 
 **How a payout happens** (urutan nyata, jadi diberi nomor)
-1. `Revenue arrives` / `Send ETH, WETH or USDG to the distributor's address. Any wallet or contract can fund it.`
+Di bawah judulnya: `A distributor is the contract that holds a project's payout funds. Each payout round is called an epoch.` dengan tautan `The words used here` ke daftar istilah di Docs.
+1. `Revenue arrives` / `Send ETH, WETH or USDG to the distributor's address. Any wallet or contract can fund it.` Nama asetnya diambil dari API.
 2. `The period closes` / `Each holder's share is based on their average balance across the whole period, so buying just before the count doesn't help.`
 3. `Two engines compute it` / `The publisher proposes a result. The attester rebuilds the inputs from its own data source and must reach the same one.`
 4. `The issuer reviews` / `The project has a fixed time to stop a wrong payout. It can't change who gets paid in that epoch.`
@@ -74,7 +75,7 @@ Saat `siteOpen = false` (production), hanya halaman pembuka, Docs, Security, dan
 | `Schedule new rules, announced to everyone {roleDelay} ahead` | `Change rules without that delay` |
 | `Schedule new operators, with the same delay` | `Pause or block claims that are open` |
 
-Di bawahnya: `If an issuer replaces both operators, they control future payouts after the delay. Pending changes appear at the top of the distributor's page.`
+Di bawahnya: `New rules can name other recipients, even the issuer itself. If an issuer replaces both operators, they control future payouts after the delay. Pending changes appear at the top of the distributor's page.`
 
 ## 4. Explore
 

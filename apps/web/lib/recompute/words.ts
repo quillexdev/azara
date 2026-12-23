@@ -25,7 +25,8 @@ export function stepText(step: Step, isFile: boolean, { bytes, payouts }: Pick<R
     case "hash":
       return "Matching its hash";
     case "compute":
-      return payouts === null ? "Computing the payouts" : `Computing ${countOf(payouts, "payout")}`;
+      // The number comes from the chain, and a chosen file can be the ledger of another epoch.
+      return payouts === null || isFile ? "Computing the payouts" : `Computing ${countOf(payouts, "payout")}`;
     case "tree":
       return "Building the tree";
   }

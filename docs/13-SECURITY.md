@@ -15,7 +15,7 @@
 | Kunci attester bocor | Tidak bisa mengusulkan. Persetujuan dan pembatalan tanpa catatan attester memberi alarm | Gangguan: pembatalan berulang |
 | Siapa pun yang bisa membatalkan (issuer, atau pencuri satu kunci operator) menunda payout | Periode yang batal tidak bisa dilewati, hanya dibayar belakangan | Satu epoch lalu mencakup seluruh waktunya, jadi pemegang yang sudah menjual mendapat lebih sedikit daripada dari epoch yang dibatalkan |
 | **Kedua** kunci bocor | Masa tinjau, alarm, issuer bisa membatalkan | Dana hilang bila tidak ada yang bereaksi selama masa tinjau |
-| Issuer berniat buruk | Tidak ada tarik dana. Perubahan peran tertunda 7 hari dan terlihat publik | Setelah jeda, issuer bisa mengarahkan dana yang belum dialokasikan |
+| Issuer berniat buruk | Tidak ada tarik dana. Perubahan peran dan policy tertunda 7 hari dan terlihat publik | Setelah jeda, issuer bisa mengarahkan dana yang belum dialokasikan: lewat operatornya sendiri, atau lewat policy yang hanya membayar alamatnya sendiri. Policy seperti itu tetap dijalankan operator Azara |
 | Issuer mengubah policy untuk periode yang sudah berjalan | Policy yang diumumkan berlaku mulai periode pertamanya. Ia tidak bisa ditarik atau diganti lagi setelah epoch sebelumnya tidak bisa dibatalkan | Selama epoch itu masih ditinjau, issuer bisa membatalkannya dan menarik policy barunya. Kedua periode lalu dibayar menurut policy lama. Di chain hanya ada hash: selama teksnya belum diterbitkan, tidak ada yang tahu isinya, dan tidak ada epoch menurut policy itu |
 | Bug di satu mesin | Dua implementasi harus menghasilkan root sama | Bug yang sama di keduanya |
 | Bug di pembaca log bersama | Rekonsiliasi dengan `totalSupply` dan `balanceOf` | Token yang berbohong konsisten |

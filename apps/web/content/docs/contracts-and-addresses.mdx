@@ -67,7 +67,7 @@ All functions, events and errors are in one file of the repository, <RepoLink pa
 The factory works for everyone, so you can also call `createDistributor` yourself. The contract accepts more than Azara's operators can serve, so take care of two things:
 
 - **Use a payout asset that Azara supports:** <Assets/>. The factory accepts any token. For other tokens Azara's operators do nothing, and the funds wait until you schedule operators of your own.
-- **Publish the rules.** The contract only stores a hash of them. Until Azara has the matching file, the first epoch stays on hold. The [create page](/create) publishes the file before you sign anything.
+- **Publish the rules before you create the distributor.** The contract only stores a hash of them. Until Azara has the matching file, the first epoch stays on hold. Azara refuses rules outside its [limits](/docs/roles-and-limits#limits), and then the funds wait until you schedule operators of your own. The [create page](/create) publishes the file before you sign anything.
 
 ## The network
 

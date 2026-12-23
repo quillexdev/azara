@@ -56,7 +56,7 @@ A splitter is a small contract that sends a fixed percentage of what it receives
 
 Azara calls `release()` about once an hour, if the distributor's share is worth at least ten times the gas. It empties at most 20 splitters an hour, so when very many hold funds, they take turns. It doesn't do this for distributors with other operators.
 
-If your own contract creates a splitter, read its address from the event `SplitterCreated`.
+If your own contract creates a splitter, use the address that `createSplitter` returns. A program finds it in the event `SplitterCreated`.
 
 Anyone can create a splitter for any distributor, and most of what is sent there may go to somebody else. So check a splitter's address before you use it. The distributor's page keeps the splitter that was created together with it apart from all others.
 

@@ -39,13 +39,13 @@ describe("the reader learns what is missing in", () => {
     ["https://azara.example/explore", /There is no address/],
     // A transaction or a root, not an address.
     [`0x${"ab".repeat(32)} 6`, /There is no address/],
-    [SMALL, /Add the ID/],
-    [`https://azara.example/d/${SMALL}`, /Add the ID/],
-    [`https://azara.example/d/${SMALL}?epochs=25`, /Add the ID/],
-    [`${SMALL} 0`, /Add the ID/],
-    [`${SMALL} 6000000000`, /Add the ID/],
-    [`${SMALL} 0x6`, /Add the ID/],
-    [`${SMALL} of 6 people`, /Add the ID/],
+    [SMALL, /Add the number/],
+    [`https://azara.example/d/${SMALL}`, /Add the number/],
+    [`https://azara.example/d/${SMALL}?epochs=25`, /Add the number/],
+    [`${SMALL} 0`, /Add the number/],
+    [`${SMALL} 6000000000`, /Add the number/],
+    [`${SMALL} 0x6`, /Add the number/],
+    [`${SMALL} of 6 people`, /Add the number/],
     [`${CHECKSUMMED.replace("5", "6")} 6`, /has a typo/],
   ])("%s", (text, problem) => {
     expect(readTarget(text).epoch).toBeNull();

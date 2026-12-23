@@ -4,13 +4,14 @@ import type { ReactNode } from "react";
 import { branchOf, DRAWN_PAYOUTS } from "@/components/branch/branch.ts";
 import { EpochPlate } from "@/components/branch/epoch-plate.tsx";
 import { HowItWorks } from "@/components/branch/how-it-works.tsx";
+import { VALUES } from "@/components/content/values.ts";
 import { Amount } from "@/components/ui/amount.tsx";
 import { ButtonLink } from "@/components/ui/button-link.tsx";
 import { CheckIcon, CrossIcon } from "@/components/ui/icons.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { api } from "@/lib/api.ts";
 import { countText, durationText } from "@/lib/format.ts";
-import { PAGES } from "@/lib/pages.ts";
+import { PAGES, to } from "@/lib/pages.ts";
 import { getSite } from "@/lib/site.ts";
 
 export const metadata: Metadata = { alternates: { canonical: "/" } };
@@ -130,10 +131,10 @@ function Figure({ label, children }: { label: string; children: ReactNode }) {
 
 // -------------------------------------------------------------- texts
 
-const STEPS = [
+const stepsFor = (assets: string) => [
   {
     title: "Revenue arrives",
-    text: "Send ETH, WETH or USDG to the distributor's address. Any wallet or contract can fund it.",
+    text: `Send ${assets} to the distributor's address. Any wallet or contract can fund it.`,
   },
   {
     title: "The period closes",
@@ -153,12 +154,19 @@ const STEPS = [
   },
 ];
 
-function Steps() {
+async function Steps() {
+  const { config } = await getSite();
   return (
     <section className="page-width grid gap-8 py-18 lg:grid-cols-[1fr_2fr]">
-      <h2 className="text-28 sm:text-38">How a payout happens</h2>
+      <div className="grid content-start justify-items-start gap-4">
+        <h2 className="text-28 sm:text-38">How a payout happens</h2>
+        <p className="max-w-measure text-muted">
+          A distributor is the contract that holds a project&apos;s payout funds. Each payout round is called an epoch.
+        </p>
+        <ButtonLink className="-ml-4" href={to(`${PAGES.docs}#the-words-used-here`)} variant="quiet">The words used here</ButtonLink>
+      </div>
       <ol>
-        {STEPS.map(({ title, text }, index) => (
+        {stepsFor(VALUES.assets(config)).map(({ title, text }, index) => (
           <li className="grid gap-x-6 gap-y-2 border-t border-line py-6 last:border-b sm:grid-cols-[1.5rem_13rem_1fr]" key={title}>
             <span aria-hidden="true" className="text-21 text-muted">
               {index + 1}
@@ -206,8 +214,8 @@ async function Powers() {
         </tbody>
       </table>
       <p className="max-w-measure text-muted">
-        If an issuer replaces both operators, they control future payouts after the delay. Pending changes appear at the top
-        of the distributor&apos;s page.
+        New rules can name other recipients, even the issuer itself. If an issuer replaces both operators, they control future
+        payouts after the delay. Pending changes appear at the top of the distributor&apos;s page.
       </p>
     </section>
   );
