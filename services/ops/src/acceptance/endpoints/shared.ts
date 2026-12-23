@@ -37,7 +37,7 @@ export type ApiScenario = Scenario<ApiWorld>;
 export const page = (address: Address) => `/v1/distributors/${address}`;
 
 const HAS_OPENED: readonly EpochState[] = ["open", "ended", "closed"];
-/** A few requests of the minute have to be left for the scenarios. */
+/** How many of the public ones are asked. A few requests of the minute have to be left for the scenarios. */
 const MOST_TO_ASK = 25;
 
 /** `world` is null where nothing may be created. */
@@ -73,10 +73,13 @@ async function readSample(world: World, { paying }: Own): Promise<Sample> {
 export async function findSample(site: Site): Promise<Sample> {
   const { items } = await site.api.get("/v1/distributors?limit=100", distributorsResponse);
   const hidden = (await readSetting(site.database.db, "hidden_distributors"))?.addresses ?? [];
-  for (const distributor of [...items.map(({ address }) => address), ...hidden].slice(0, MOST_TO_ASK)) {
+  for (const distributor of [...items.slice(0, MOST_TO_ASK).map(({ address }) => address), ...hidden]) {
     const { items: epochs } = await site.api.get(`${page(distributor)}/epochs?limit=100`, epochsResponse);
     const epoch = epochs.find(({ status }) => HAS_OPENED.includes(status));
-    if (epoch !== undefined) return await describeEpoch(site, distributor, epoch.id);
+    if (epoch === undefined) continue;
+    // Azara doesn't know the payouts of an epoch that somebody else has computed.
+    const { items: payouts } = await site.api.get(`${page(distributor)}/epochs/${epoch.id}/payouts?limit=1`, payoutsResponse);
+    if (payouts.length > 0) return await describeEpoch(site, distributor, epoch.id);
   }
   throw new Skipped("no epoch here has opened yet");
 }
