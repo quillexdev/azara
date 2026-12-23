@@ -6,24 +6,25 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 
 ## Now
 
-- **Active step:** S8, the pages of the web app. S0 to S7 have passed their gates
-- **Rehearsal:** contracts deployed. All services run at `3106f36`. Passed there: `acceptance`
-  `chain` and `api`, and the faults F1, F3, F4 and F5. F6 to F9 are being played.
-  F8 failed because its test money was below the amount that is worth an alarm, repaired in
-  `34f11bc`. `engine` and `contracts` passed at `e9c81e0`. F2 needs the website
-- **Next action:** when the pages are there, deploy the newest commit and the website to
-  `azara-rehearsal` and play `acceptance web`, `content`, `pre-contract`, F2, F10, LARGE and
-  `launch`. Then S9
+- **Active step:** S8, the pages of the web app. S0 to S7 have passed their gates. S3 passed
+  again on 2026-12-23, because the contracts changed after a review (D-91 to D-93)
+- **Rehearsal:** all services and the website run at `b8aedd6`, with the contracts from before
+  that change. Passed there: `acceptance chain`, `api`, `engine`, `contracts`, the faults F1 to
+  F9 and LARGE, and W1 to W15 and W17 of `web`. W16 is repaired. W18 (Lighthouse) fails on the
+  points for speed when the machine is busy
+- **Next action:** deploy the newest commit (`ops` first, then the rest, and `chain` once for
+  its new image), make the rehearsal's chain, factory and gas anew, and play `acceptance web`,
+  `content`, `pre-contract`, `canary` and `launch` (F10). Then S9
 - **In parallel**, all on this branch, each in a folder of its own:
-  1. Workflow `wf_b85c0161-1ed`: the acceptance suites in `services/ops` are being finished.
-     API, texts, the base of the web app and the autopilot are done
+  1. Workflow `wf_b85c0161-1ed`: the last helper finishes the acceptance suites in `services/ops`
   2. Workflow `wf_ad7c660d-07d`: the pages of the web app, the browser suite, then two visual
      reviews and a look at the speed
-  3. Workflow `wf_205ef764-225`: first round of S11 for everything except the pages. Four
-     readers write the matrix into `.run/trace/`, one attacks the contracts, two verify
-- The review of the engine services (`wf_5a59441e-728`) has ended. Everything it found is
-  repaired, see D-65 to D-75, except one point about the page of a distributor: splitters of
-  strangers have to be listed apart from the issuer's own. The API already sorts them
+- **First round of S11 has ended** (`wf_205ef764-225`): 964 statements of docs 02 to 07 and 10 to
+  14 compared with the code, the contracts attacked, everything found checked by two others.
+  The repairs are D-78 to D-102. The matrices lie in `.run/trace/` and become
+  `reports/run-1/TRACE.md`. Docs 01, 08 and 09 follow when the pages are finished
+- **Left from that round, all about pages:** splitters of strangers apart from the issuer's own,
+  the address next to the name on the home page, the sentences about new rules in the forms
 
 ## Steps
 
@@ -32,15 +33,15 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | S0 Foundation | done | [S0](reports/run-1/S0.md) |
 | S1 Workbench | done, Rattle not possible on this plan | [S1](reports/run-1/S1.md) |
 | S2 Protocol | done | [S2](reports/run-1/S2.md) |
-| S3 Contracts | done | [S3](reports/run-1/S3.md) |
+| S3 Contracts | done, again at `28d67ea` | [S3](reports/run-1/S3.md) |
 | S4 Second engine | done, Rust | [S4](reports/run-1/S4.md), release [`engine-v1`](https://github.com/quillexdev/azara/releases/tag/engine-v1) |
 | S5 Database and indexer | done | [S5](reports/run-1/S5.md) |
 | S6 Publisher and attester | done | [S6](reports/run-1/S6.md) |
 | S7 API | done | [S7](reports/run-1/S7.md) |
 | S8 Web app | in progress | |
 | S9 Full rehearsal | not started | |
-| S10 Faults and load | not started | |
-| S11 Full review | not started | |
+| S10 Faults and load | F1 to F9 and LARGE passed, F10 open | |
+| S11 Full review | first round done, repaired | |
 | S12 Staging and production | not started | |
 | S13 Close | not started | |
 
@@ -67,7 +68,8 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | Vercel project `azara-staging` | `prj_tCMFMZUyMkyRLGRjNhxEARDYXAcB` |
 | Vercel project `azara-rehearsal` | `prj_uHv9HqkQP1DcJHT9Cyu0MTpyoTkF` |
 
-Running cloud jobs: none. Stop both workbenches when they are idle for more than an hour.
+Running cloud jobs: none besides those of the two workflows. Stop both workbenches when they are
+idle for more than an hour.
 
 ## Facts a new session needs
 
@@ -99,6 +101,11 @@ Running cloud jobs: none. Stop both workbenches when they are idle for more than
   `.run/ops.sh rehearsal <command>` does all of it, but is not in the repository.
 - The wallets of rehearsal exist. Backups are in `.secrets/`, addresses in
   `.run/rehearsal.wallets.txt`.
+- Only `ops` migrates the database, so it is deployed first, with `OPS_COMMAND=database-setup`
+  (D-79). The variable `MIGRATOR_DATABASE_URL` and the pre-deploy command that `api` had before
+  that are removed by hand in rehearsal and staging. Production never had them.
+- The owner's `owner.env` does not exist, so production uses the public RPC servers, and no alarm
+  reaches a person. `docs/00-OVERVIEW.md` says what belongs into it.
 
 ## Failed attempts
 
