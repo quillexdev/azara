@@ -26,13 +26,15 @@ type Reads = Pick<Site, "client" | "config" | "database" | "signal">;
 export function createSum({ client, config, database, signal }: Reads): () => Promise<Totals> {
   const topics = encodeEventTopics({ abi: factoryAbi, eventName: "DistributorCreated" });
   const supported = new Set(config.assets.map(({ address }) => address));
+  /** What a factory has created stays with Azara when another one takes its place. */
+  const factories = [config.factory, ...config.olderFactories];
   /** With the asset of each. */
   const created = new Map<Address, Address>();
   let next = 0n;
 
   return async () => {
     const { number: blockNumber } = await patiently(signal, () => client.getBlock());
-    await readLogs(client, { address: config.factory, topics, fromBlock: next, toBlock: blockNumber, signal }, (logs, upTo) => {
+    await readLogs(client, { address: factories, topics, fromBlock: next, toBlock: blockNumber, signal }, (logs, upTo) => {
       for (const { topics: found, data } of logs) {
         const { args } = decodeEventLog({ abi: factoryAbi, eventName: "DistributorCreated", topics: found as [Hex, ...Hex[]], data });
         created.set(lowercase(args.distributor), lowercase(args.asset));
