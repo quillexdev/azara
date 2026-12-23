@@ -4,7 +4,7 @@
 //   node services/ops/scripts/set-environment.mjs <rehearsal|staging|production> [--commit <sha>]
 //
 // The first time it creates the services and then asks for the wallets, whose public addresses
-// it reads from the output of create-wallets.mjs. Every other secret is made here once and kept.
+// it reads from the list that create-wallets.mjs writes. Every other secret is made here once and kept.
 // Secrets travel through standard input and are never printed. Nothing is deployed: `railway up`
 // and `vercel deploy` do that.
 //
@@ -127,7 +127,7 @@ const rpcB = withOwner("RPC_URL_SECONDARY", environment.rpcB);
 const providersOf = (urls) => urls.split(",").map((url) => new URL(url).hostname.split(".").slice(-2).join("."));
 const isIndependent = !providersOf(rpcB).some((provider) => providersOf(rpcA).includes(provider));
 if (name !== "rehearsal" && !isIndependent) {
-  console.warn("The publisher and the attester share a provider of RPC servers. /status says so, and the gate for mainnet refuses servers with the same host.");
+  console.warn("The publisher and the attester share a provider of RPC servers. /status says so, and mainnet stays closed until the attester has one of its own.");
 }
 /** Only the owner raises the limits of docs/13 section 5. */
 const maxPool = name === "production" && owner.MAX_POOL !== undefined ? owner.MAX_POOL : environment.maxPool;
@@ -187,7 +187,7 @@ const walletFile = path.join(root, ".run", `${name}.wallets.txt`);
 if (!existsSync(walletFile)) {
   fail(
     `The services of ${name} are ready for their wallets. Create them, then run this again:\n` +
-      `  node services/ops/scripts/create-wallets.mjs --environment ${name} > .run/${name}.wallets.txt`,
+      `  node services/ops/scripts/create-wallets.mjs --environment ${name}`,
   );
 }
 const wallets = Object.fromEntries([...readFileSync(walletFile, "utf8").matchAll(/^(\w+)\s+(0x[0-9a-f]{40})\r?$/gm)].map(([, who, address]) => [who, address]));
@@ -214,9 +214,10 @@ const peerSecret = () =>
 const databaseUrl = (role, password) =>
   `postgres://${role}:\${{ops.${password}}}@\${{Postgres.RAILWAY_PRIVATE_DOMAIN}}:5432/\${{Postgres.PGDATABASE}}`;
 
+/** What isn't set any more is sent as an empty text, because leaving it out would keep the value from before. */
 const common = {
   APP_ENV: name, APP_COMMIT: commit, PORT: "8080", RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "30",
-  ...(name === "rehearsal" || owner.ALERT_WEBHOOK_URL === undefined ? {} : { ALERT_WEBHOOK_URL: owner.ALERT_WEBHOOK_URL }),
+  ALERT_WEBHOOK_URL: name === "rehearsal" ? "" : (owner.ALERT_WEBHOOK_URL ?? ""),
 };
 const chain = {
   CHAIN_ID: String(environment.chainId),
@@ -294,7 +295,7 @@ const web = {
   NEXT_PUBLIC_SITE_URL: environment.web.url,
   NEXT_PUBLIC_REPO_URL: REPOSITORY,
 };
-const entries = Object.entries(web).filter(([, value]) => value !== "").map(([key, value]) => ({ key, value, type: "plain", target: ["production"] }));
+const entries = Object.entries(web).map(([key, value]) => ({ key, value, type: "plain", target: ["production"] }));
 for (const [service, key] of [["ops", "SITE_PREVIEW_SECRET"], ["api", "SITE_SERVER_KEY"]]) {
   entries.push({ key, value: readSecret(service, key, name), type: "sensitive", target: ["production"] });
 }
