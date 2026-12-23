@@ -30,8 +30,13 @@ describe("the steps", () => {
     expect(marksOf({ phase: "running", isFile: true, report: report("chain") })).toEqual(["done", "active", "upcoming", "upcoming", "upcoming"]);
   });
 
-  test("are all done after a match, and also when there was nothing to compare", () => {
-    for (const comparisons of [same, null]) expect(new Set(marksOf(done(computed(comparisons), "tree")))).toEqual(new Set(["done"]));
+  test("are all done after a match", () => {
+    expect(marksOf(done(computed(same), "tree"))).toEqual(["done", "done", "done", "done", "done"]);
+  });
+
+  test("don't claim that a hash matched when the chain has none for it", () => {
+    expect(marksOf(done(computed(null), "tree", true))).toEqual(["done", "done", "upcoming", "done", "done"]);
+    expect(marksOf(done(computed(null, "BAD_END"), "compute", true))).toEqual(["done", "done", "upcoming", "wrong", "upcoming"]);
   });
 
   test("show where a mismatch is", () => {

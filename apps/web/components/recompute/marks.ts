@@ -21,8 +21,11 @@ export function marksOf(state: RecomputeState): Mark[] {
   const at = state.report === null ? 0 : steps.indexOf(state.report.step);
   const isFinished = state.phase === "done" && state.outcome.kind === "computed" && state.outcome.refused === null;
   const wrong = state.phase === "done" ? wrongSteps(state.outcome) : [];
+  const isUncompared = state.phase === "done" && state.outcome.kind === "computed" && state.outcome.comparisons === null;
   return steps.map((step, index) => {
     if (wrong.includes(step)) return "wrong";
+    // The chain doesn't know the epoch, so there is no hash that this one could have matched.
+    if (step === "hash" && isUncompared) return "upcoming";
     if (isFinished || index < at) return "done";
     if (index > at) return "upcoming";
     return state.phase === "running" ? "active" : "wrong";

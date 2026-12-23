@@ -2,9 +2,11 @@
 
 import type { Hex } from "@azara/protocol";
 import Link from "next/link";
+import type { ComponentProps } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { CodeBlock } from "@/components/ui/code-block.tsx";
 import { Disclosure } from "@/components/ui/disclosure.tsx";
+import { ErrorState } from "@/components/ui/error-state.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { HashCompare } from "@/components/ui/hash-compare.tsx";
 import { HashChip } from "@/components/ui/hash-chip.tsx";
@@ -38,6 +40,15 @@ export function RecomputeResult({ outcome, isFile }: { outcome: Outcome; isFile:
     case "too-large":
       return <TooLarge bytes={outcome.bytes} epoch={outcome.epoch} isFile={isFile} />;
   }
+}
+
+/** Why there is no result. It comes right after the steps, and shares the line at their end. */
+export function RecomputeError(props: ComponentProps<typeof ErrorState>) {
+  return (
+    <div className="-mt-6 *:border-t-0">
+      <ErrorState {...props} />
+    </div>
+  );
 }
 
 /** Also stands in the place of the button, when the size is known from the start. */
@@ -81,7 +92,7 @@ function Computed({ outcome, isFile }: { outcome: Computation; isFile: boolean }
           {countOf(computed.result.payouts.length, "payout")} computed in {timeText(milliseconds)}.
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 empty:hidden">
         {!isFile && <DownloadLedger outcome={outcome} />}
         {isReportable && <ExternalLink href={reportUrl(outcome)}>Report it on GitHub</ExternalLink>}
       </div>

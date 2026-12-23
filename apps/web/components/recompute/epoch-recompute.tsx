@@ -7,7 +7,6 @@ import type { Branch } from "@/components/branch/branch.ts";
 import { BranchView } from "@/components/branch/branch-view.tsx";
 import { Plate } from "@/components/branch/plate.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { ErrorState } from "@/components/ui/error-state.tsx";
 import { cx } from "@/lib/classes.ts";
 import { settings } from "@/lib/config.ts";
 import { countOf } from "@/lib/format.ts";
@@ -17,7 +16,7 @@ import type { Facts } from "@/lib/recompute/run.ts";
 import type { EpochRef } from "@/lib/recompute/target.ts";
 import { useWallet } from "@/lib/wallet.ts";
 import { drawnOf } from "./marks.ts";
-import { RecomputeResult, TooLarge } from "./recompute-result.tsx";
+import { RecomputeError, RecomputeResult, TooLarge } from "./recompute-result.tsx";
 import { RecomputeSteps } from "./recompute-steps.tsx";
 import { StopButton } from "./stop-button.tsx";
 import { useRecompute } from "./use-recompute.ts";
@@ -92,7 +91,7 @@ export function EpochRecompute({ epoch, facts, recipients, branch, startsNow, ch
             <NoScript />
             <RecomputeSteps expected={{ bytes: ledgerBytes, payouts: recipients }} state={state} />
             {state.phase === "done" && <RecomputeResult isFile={false} outcome={state.outcome} />}
-            {state.phase === "failed" && <ErrorState explanation={{ ...state.explanation, action: "retry" }} onRetry={begin} />}
+            {state.phase === "failed" && <RecomputeError explanation={{ ...state.explanation, action: "retry" }} onRetry={begin} />}
           </>
         )}
       </div>

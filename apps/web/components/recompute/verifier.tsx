@@ -4,14 +4,13 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import type { SyntheticEvent } from "react";
 import { Button } from "@/components/ui/button.tsx";
-import { ErrorState } from "@/components/ui/error-state.tsx";
 import { Field, focusFirstError, Input } from "@/components/ui/field.tsx";
 import { bytesText, shortHex } from "@/lib/format.ts";
 import { epochPage } from "@/lib/pages.ts";
 import type { Job, Outcome } from "@/lib/recompute/run.ts";
 import { readTarget } from "@/lib/recompute/target.ts";
 import { Explanation, NoScript } from "./epoch-recompute.tsx";
-import { RecomputeResult } from "./recompute-result.tsx";
+import { RecomputeError, RecomputeResult } from "./recompute-result.tsx";
 import { RecomputeSteps } from "./recompute-steps.tsx";
 import { StopButton } from "./stop-button.tsx";
 import { useRecompute } from "./use-recompute.ts";
@@ -115,7 +114,7 @@ export function Verifier({ asked }: { asked: string }) {
             <RecomputeResult isFile={isFile} outcome={state.outcome} />
           </>
         )}
-        {state.phase === "failed" && <ErrorState explanation={{ text: state.explanation.text }} />}
+        {state.phase === "failed" && <RecomputeError explanation={{ text: state.explanation.text }} />}
       </div>
     </div>
   );
