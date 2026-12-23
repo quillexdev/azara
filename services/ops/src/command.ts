@@ -5,7 +5,7 @@ import { openDatabase, SCHEMA_VERSION, schemaVersion } from "@azara/db";
 import type { Database } from "@azara/db";
 import { opsRuns } from "@azara/db/schema";
 import { toJson } from "@azara/protocol";
-import { censor, createLogger, readEnv } from "@azara/shared";
+import { createLogger, readEnv, reasonOf } from "@azara/shared";
 import type { Logger } from "@azara/shared";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
@@ -76,7 +76,7 @@ export function defineCommand<Shape extends z.ZodRawShape>(options: CommandOptio
       log.info({ command }, "started");
       const outcome = await run().catch((error: unknown): Outcome => {
         log.error({ err: error, command }, "the command failed");
-        return { passed: false, summary: { error: censor(error instanceof Error ? error.message : String(error)) } };
+        return { passed: false, summary: { error: reasonOf(error) } };
       });
       const { passed } = outcome;
       const summary = JSON.parse(toJson(outcome.summary)) as Outcome["summary"];

@@ -225,7 +225,7 @@ function createRoutes(scenario, world) {
     ["GET", "/config", () => configOf(scenario)],
     ["GET", "/stats", () => ({ ...statsOf(entries.filter(isListed)), ...asOf() })],
     ["GET", "/status", () => statusOfSystem(scenario, entries, now())],
-    ["GET", "/launch", () => (scenario === "closed" ? raise(missing("NOT_FOUND")) : launchOf(scenario, now(), COMMIT))],
+    ["GET", "/launch", () => (scenario === "closed" ? raise(missing("NOT_FOUND")) : launchOf(scenario === "notice" ? "live" : scenario, now(), COMMIT))],
     ["GET", "/distributors", (query) => pageOf(listDistributors(entries, query), query, asOf())],
     ["GET", `/distributors/${ADDRESS}`, (_query, at) => ({ ...entryOf(at).of, ...asOf() })],
     ["GET", `/distributors/${ADDRESS}/fundings`, (query, at) => pageOf(fundingsOf(entryOf(at), now()), query, asOf())],

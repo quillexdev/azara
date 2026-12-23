@@ -30,6 +30,15 @@ export async function migrateDatabase(env: DatabaseAdmin): Promise<string[]> {
   return await migrate(url.href);
 }
 
+/** Creates the roles where there are none yet, and brings the tables up to date. */
+export async function ensureDatabase(env: DatabaseAdmin): Promise<string[]> {
+  const { rowCount } = await asAdmin(env, (client) =>
+    client.query("select from pg_roles where rolname in ('azara_app', 'azara_attester', 'azara_migrator')"));
+  // Existing ones stay as they are: a copy that is being put back may have locked them.
+  if (rowCount !== 3) await prepareDatabase(env);
+  return await migrateDatabase(env);
+}
+
 /** Everything that only the owner of the database may do. */
 export async function asAdmin<T>(env: Pick<DatabaseAdmin, "DATABASE_ADMIN_URL">, run: (client: pg.Client) => Promise<T>): Promise<T> {
   const client = new pg.Client({ connectionString: env.DATABASE_ADMIN_URL });

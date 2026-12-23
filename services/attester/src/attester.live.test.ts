@@ -24,7 +24,7 @@ import type { Address, FixedPolicy, Hex, HoldersPolicy, LedgerInput, Policy } fr
 import { distributorAbi, EPOCH_STATUSES } from "@azara/protocol/abi";
 import { createLogger, createWatch } from "@azara/shared";
 import { asc, eq } from "drizzle-orm";
-import { encodeEventTopics, erc20Abi, parseAbi } from "viem";
+import { encodeEventTopics, encodeFunctionData, erc20Abi, parseAbi } from "viem";
 import type { PublicClient } from "viem";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { registerFactory } from "../../indexer/src/factory.ts";
@@ -37,7 +37,7 @@ import type { Engine } from "./engine.ts";
 import { syncDistributors, syncTokens, tidyUp } from "./follow.ts";
 import type { FollowContext } from "./follow.ts";
 import { readPolicy } from "./review.ts";
-import { attestRound, readStates } from "./submit.ts";
+import { attestRound, nameOf, readStates, refuse } from "./submit.ts";
 import type { Attester } from "./submit.ts";
 
 const ETHER = 10n ** 18n;
@@ -90,9 +90,13 @@ async function start(azara: Azara, options: Options = {}) {
   const alerts: string[] = [];
   const finder = new BlockFinder(client);
   const doubted = new Set<Address>();
+  const decided: Attester["decided"] = new Map();
   const context: Attester = {
-    db, client, finder, store, config, engine, log, strange: new Map(), doubted, rounds: new Rounds(), alert: (code) => alerts.push(code),
-    outbox: new Outbox({ store: createOutboxStore(db), client, account: chain.account(ATTESTER), maxFee: ETHER, receiptWaitMs: 500, patienceMs }),
+    db, client, finder, store, config, engine, log, decided, strange: new Map(), doubted, rounds: new Rounds(), alert: (code) => alerts.push(code),
+    outbox: new Outbox({
+      store: createOutboxStore(db), client, account: chain.account(ATTESTER), maxFee: ETHER, receiptWaitMs: 500, patienceMs,
+      refuse: (tx) => Promise.resolve(refuse({ decided }, tx)),
+    }),
   };
   const follow: FollowContext = {
     db, client, config, store, finder, explorer: null, keepFrom: createKeeper(finder), doubted, givenUp: new Map(), waiting: new Map(), log,
@@ -678,6 +682,23 @@ describe("trouble of its own", () => {
     expect(await transactionsOf(ATTESTER)).toBe(before + 1);
   });
 
+  it("before a confirmation was signed makes it look at the epoch again", async () => {
+    const azara = await deployAzara(chain);
+    const first = await start(azara, { client: broken({ estimateGas: fail }) });
+    const distributor = await open(azara, first, fixed());
+    await chain.wait(PERIOD);
+    await first.publish();
+    await first.attest();
+    expect(await first.db.select().from(outboxTxs)).toMatchObject([{ status: "queued" }]);
+    const [before] = await first.reviews(distributor);
+    const second = await start(azara, { database: first.database });
+    await second.attest();
+    const [after] = await second.reviews(distributor);
+    expect(after).toMatchObject({ verdict: "attested", attempt: 1 });
+    expect(after?.checkedAt.getTime()).toBeGreaterThan(before?.checkedAt.getTime() ?? Infinity);
+    expect(await statusOf(distributor)).toBe("Review");
+  });
+
   it("with lost data makes it recognize what it confirmed", async () => {
     const azara = await deployAzara(chain);
     const services = await start(azara);
@@ -748,6 +769,44 @@ describe("a reorganisation after a confirmation", () => {
     expect(await settle(services, distributor)).toBe("Review");
     expect(await services.reviews(distributor)).toMatchObject([{ verdict: "attested" }]);
     expect(services.alerts).toEqual([]);
+  });
+});
+
+describe("somebody who can write into its database", () => {
+  it("cannot make it confirm a false proposal, neither with a verdict nor with a transaction", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const policy = fixed();
+    const distributor = await open(azara, services, policy);
+    await chain.wait(PERIOD);
+    await forge(azara, services, distributor, policy, { input: (input) => ({ ...input, minAmount: 5n }) });
+    const [state] = await services.read();
+    if (state?.last == null) throw new Error("there is no proposal");
+    const { id, root, dataHash } = state.last;
+    await services.db.insert(reviews).values({
+      distributor, epochId: Number(id), dataHash, proposal: nameOf(state.last), attempt: 1, verdict: "attested", checks: [], engineSha256: engine.sha256,
+    });
+    await services.db.insert(outboxTxs).values({
+      sender: chain.address(ATTESTER), purpose: `attest:${distributor}:${id}:${dataHash}`, toAddress: distributor, value: 0n, status: "queued",
+      data: encodeFunctionData({ abi: distributorAbi, functionName: "attest", args: [id, root, dataHash] }),
+    });
+    const before = await transactionsOf(ATTESTER);
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Proposed");
+    expect(await transactionsOf(ATTESTER)).toBe(before);
+    await services.hurry();
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Cancelled");
+    expect(services.alerts).toEqual(["ATTESTER_REJECTED"]);
+  });
+
+  it("cannot make its key pay anybody", () => {
+    const [to, data] = [chain.address(9), "0x"] as const;
+    const context = { decided: new Map([[to, data]]) };
+    expect(refuse(context, { to, data, value: 0n })).toBeNull();
+    expect(refuse(context, { to, data, value: 1n })).not.toBeNull();
+    expect(refuse(context, { to: chain.address(8), data, value: 0n })).not.toBeNull();
+    expect(refuse(context, { to: null, data, value: 0n })).not.toBeNull();
   });
 });
 

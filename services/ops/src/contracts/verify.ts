@@ -3,7 +3,7 @@ import type { AppEnv } from "@azara/chain/config";
 import type { Explorer, SourceSubmission } from "@azara/chain/explorer";
 import type { Sourcify } from "@azara/chain/sourcify";
 import type { Address } from "@azara/protocol";
-import { censor, pause } from "@azara/shared";
+import { pause, reasonOf } from "@azara/shared";
 import type { Operators } from "../context.ts";
 import { creationCode } from "./build.ts";
 import type { ContractBuilds, ContractName } from "./build.ts";
@@ -68,7 +68,7 @@ export async function verifySource(context: VerifyContext, { name, address }: Pl
       return { name, address, verifiedBy, error: null };
     } catch (error) {
       signal.throwIfAborted();
-      problems.push(`${verifiedBy}: ${censor(error instanceof Error ? error.message : String(error)).slice(0, 300)}`);
+      problems.push(`${verifiedBy}: ${reasonOf(error).slice(0, 300)}`);
     }
   }
   return { name, address, verifiedBy: null, error: problems.join(". ") };

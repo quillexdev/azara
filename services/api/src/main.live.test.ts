@@ -1,4 +1,4 @@
-// The two programs that Railway starts, each in a process of its own.
+// The program that Railway starts, in a process of its own.
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -7,12 +7,10 @@ import type { IncomingMessage } from "node:http";
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
 import { freePort } from "@azara/chain/testing/ports";
-import { openDatabase, SCHEMA_VERSION, schemaVersion } from "@azara/db";
 import { heartbeats, ledgers } from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
 import type { TestDatabase } from "@azara/db/testing";
 import { configResponse, statusResponse } from "@azara/protocol/api";
-import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from "vitest";
 
 const COMMIT = "0123456789abcdef";
@@ -123,42 +121,5 @@ describe("the API", () => {
     const wrongAddress = await start({ HIDDEN_DISTRIBUTORS: `0x${"1".repeat(40)}, 0x12` });
     expect(await wrongAddress.ended).toBe(1);
     expect(wrongAddress.output()).toContain("HIDDEN_DISTRIBUTORS is not valid");
-  });
-});
-
-describe("the migrations", () => {
-  const migrate = (url: string) => run("migrate.ts", { APP_ENV: "staging", MIGRATOR_DATABASE_URL: url });
-
-  it("bring an empty database up to date, and leave one alone that is", async () => {
-    const name = `empty_${process.pid}`;
-    const inEmpty = (url: string) => url.replace(/[^/]+$/, name);
-    const admin = openDatabase({ url: database.urls.admin });
-    await admin.db.execute(sql.raw(`create database ${name}`));
-    const empty = openDatabase({ url: inEmpty(database.urls.admin) });
-    try {
-      // The same as `prepareRoles`, which would disturb the tests of the roles.
-      await empty.db.execute(sql.raw(`grant create on database ${name} to azara_migrator`));
-      await empty.db.execute(sql`alter schema public owner to azara_migrator`);
-      expect(await schemaVersion(empty.db)).toBe(0);
-
-      const first = migrate(inEmpty(database.urls.migrator));
-      expect(await first.ended).toBe(0);
-      expect(first.output()).toContain("the database is up to date now");
-      expect(await schemaVersion(empty.db)).toBe(SCHEMA_VERSION);
-      const second = migrate(inEmpty(database.urls.migrator));
-      expect(await second.ended).toBe(0);
-      expect(second.output()).toContain("the database was up to date");
-    } finally {
-      await empty.close();
-      await admin.db.execute(sql.raw(`drop database ${name} with (force)`));
-      await admin.close();
-    }
-  });
-
-  it("stop the deployment when they fail, and keep the password to themselves", async () => {
-    const { ended, output } = migrate("postgres://nobody:very-secret@127.0.0.1:1/azara");
-    expect(await ended).toBe(1);
-    expect(output()).toContain("could not be brought up to date");
-    expect(output()).not.toContain("very-secret");
   });
 });

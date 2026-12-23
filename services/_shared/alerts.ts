@@ -1,5 +1,6 @@
 // Alarms from docs/14 section 1. They always reach the log and the heartbeat, and a
 // webhook when there is one.
+import { censor, censorDeep } from "./log.ts";
 import type { Logger } from "./log.ts";
 
 const SEVERITY = {
@@ -40,8 +41,9 @@ export class Alerts {
     this.#origin = options.origin;
   }
 
-  /** The same alarm about the same thing is raised again only after six hours. */
-  raise(code: AlertCode, message: string, context: Record<string, unknown> = {}): void {
+  /** The same alarm about the same thing is raised again only after six hours. Its texts go to other places than the log, too. */
+  raise(code: AlertCode, text: string, context: Record<string, unknown> = {}): void {
+    const message = censor(text);
     const key = `${code} ${message}`;
     const now = Date.now();
     if (now - (this.#lastSent.get(key) ?? 0) < REPEAT_AFTER_MS) return;
@@ -54,7 +56,7 @@ export class Alerts {
       const most = Math.max(...counts.values());
       this.recent.splice(this.recent.findLastIndex((alert) => counts.get(alert.code) === most), 1);
     }
-    this.#log.error({ alert: code, severity: SEVERITY[code], ...context }, message);
+    this.#log.error({ alert: code, severity: SEVERITY[code], ...(censorDeep(context) as Record<string, unknown>) }, message);
     if (this.#webhook !== null) void this.#send(this.#webhook, code, message);
   }
 

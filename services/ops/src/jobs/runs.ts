@@ -4,7 +4,7 @@
 import type { Db } from "@azara/db";
 import { opsRuns } from "@azara/db/schema";
 import { toJson } from "@azara/protocol";
-import { censor, repeat } from "@azara/shared";
+import { reasonOf, repeat } from "@azara/shared";
 import type { AlertCode, Logger } from "@azara/shared";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import type { Outcome } from "../command.ts";
@@ -64,7 +64,7 @@ async function runAndStore(
   const outcome = await run(AbortSignal.any([signal, AbortSignal.timeout(limitMs)])).catch((error: unknown): Outcome => {
     signal.throwIfAborted();
     log.error({ err: error, job: name }, "a job failed");
-    const reason = censor(error instanceof Error ? error.message : String(error));
+    const reason = reasonOf(error);
     onFailure(reason);
     return { passed: false, summary: { error: reason } };
   });

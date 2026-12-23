@@ -7,6 +7,6 @@ export { prepareRoles } from "./roles.ts";
 export type { RolePasswords } from "./roles.ts";
 export { SCHEMA_VERSION } from "./schema.ts";
 export type { CancelledAs, HeartbeatDetail, LaunchStepDetail } from "./schema.ts";
-export { readSetting, writeSetting } from "./settings.ts";
+export { deleteSetting, readSetting, writeSetting } from "./settings.ts";
 export type { Settings } from "./settings.ts";
 export { chunk, createTransferStore, tokenStream } from "./transfers.ts";

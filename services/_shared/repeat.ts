@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { AlertCode } from "./alerts.ts";
+import { reasonOf } from "./log.ts";
 import type { Logger } from "./log.ts";
 
 const LONGEST_PAUSE_MS = 60_000;
@@ -49,7 +50,7 @@ export async function repeat(options: RepeatOptions, round: (signal: AbortSignal
       failures += 1;
       log.warn({ err: error, task: name, failures }, "a round failed");
       if (Date.now() - lastSuccess > alarmAfterMs) {
-        alert?.("TASK_FAILING", `the task "${name}" has not worked for minutes`, { task: name, reason: String(error) });
+        alert?.("TASK_FAILING", `the task "${name}" has not worked for minutes`, { task: name, reason: reasonOf(error) });
       }
     } finally {
       clearTimeout(stuck);

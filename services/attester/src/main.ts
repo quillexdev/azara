@@ -22,7 +22,7 @@ import type { Engine } from "./engine.ts";
 import { noteStart, syncDistributors, syncTokens, tidyUp } from "./follow.ts";
 import type { FollowContext } from "./follow.ts";
 import { NotYet, readPolicy } from "./review.ts";
-import { attestRound, readStates } from "./submit.ts";
+import { attestRound, readStates, refuse } from "./submit.ts";
 import type { Attester, OwnDistributor } from "./submit.ts";
 
 const MINUTE = 60_000;
@@ -63,17 +63,19 @@ await startService({
     await waitForFactory({ log, signal, report }, client, config.factory, () => noteStart(db, client, config.factory));
 
     const store = createTransferStore(db);
+    const decided: Attester["decided"] = new Map();
     const outbox = new Outbox({
       store: createOutboxStore(db),
       client,
       account,
       maxFee: env.MAX_TX_FEE_WEI,
+      refuse: (tx) => Promise.resolve(refuse({ decided }, tx)),
       onEvent: noteTransactions({ log, alert }),
     });
     const finder = new BlockFinder(client);
     const doubted = new Set<Address>();
     const context: Attester = {
-      db, client, finder, store, config, engine, outbox, log, alert, strange: new Map(), doubted, rounds: new Rounds(),
+      db, client, finder, store, config, engine, outbox, log, alert, decided, strange: new Map(), doubted, rounds: new Rounds(),
     };
     const policies = new Map<Hex, Policy>();
     const policyOf = async (hash: Hex): Promise<Policy | null> => {

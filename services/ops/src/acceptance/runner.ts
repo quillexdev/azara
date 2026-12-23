@@ -2,7 +2,7 @@
 import type { AppEnv } from "@azara/chain/config";
 import { toJson } from "@azara/protocol";
 import type { Hex } from "@azara/protocol";
-import { censor } from "@azara/shared";
+import { reasonOf } from "@azara/shared";
 import type { Logger } from "@azara/shared";
 import type { Outcome, Run } from "../command.ts";
 
@@ -97,7 +97,7 @@ async function play<World>({ id, title, environments, run }: Scenario<World>, { 
     });
     return finish("passed", null);
   } catch (error) {
-    const reason = censor(error instanceof Error ? error.message : String(error));
+    const reason = reasonOf(error);
     // Without a reason, nobody could tell whether that was right.
     return finish(error instanceof Skipped && reason !== "" ? "skipped" : "failed", reason);
   }

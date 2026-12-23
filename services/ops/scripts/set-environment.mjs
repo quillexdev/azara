@@ -78,7 +78,7 @@ const [name, ...rest] = process.argv.slice(2);
  * database. The rehearsal has a second publisher, to prove that only one of them works. See D-48.
  */
 const SERVICES = {
-  api: { cpu: 1, memory: 1, restart: "ALWAYS", health: "/readyz", migrates: true },
+  api: { cpu: 1, memory: 1, restart: "ALWAYS", health: "/readyz" },
   indexer: { cpu: 2, memory: 2, restart: "ALWAYS", health: "/readyz" },
   publisher: { cpu: 2, memory: 4, restart: "ALWAYS", health: "/readyz", replicas: name === "rehearsal" ? 2 : 1 },
   attester: { cpu: 2, memory: 4, restart: "ALWAYS", health: "/readyz" },
@@ -138,7 +138,7 @@ for (const service of Object.keys(SERVICES)) {
   console.log(`created the service ${service}`);
 }
 
-const settings = Object.entries(SERVICES).map(([service, { cpu, memory, restart, retries, health, migrates, replicas = 1 }]) => [
+const settings = Object.entries(SERVICES).map(([service, { cpu, memory, restart, retries, health, replicas = 1 }]) => [
   idOf[service],
   {
     deploy: {
@@ -147,7 +147,6 @@ const settings = Object.entries(SERVICES).map(([service, { cpu, memory, restart,
       ...(retries === undefined ? {} : { restartPolicyMaxRetries: retries }),
       multiRegionConfig: { [REGION]: { numReplicas: replicas } },
       ...(health === undefined ? {} : { healthcheckPath: health, healthcheckTimeout: 300 }),
-      ...(migrates ? { preDeployCommand: ["node dist/migrate.js"] } : {}),
     },
   },
 ]);
@@ -229,7 +228,6 @@ const variables = {
   api: {
     ...app, ...site,
     RPC_URLS_A: rpcA,
-    MIGRATOR_DATABASE_URL: databaseUrl("azara_migrator", "MIGRATOR_DB_PASSWORD"),
     ...kept("api", "INTERNAL_HMAC_SECRET", peerSecret),
     ...kept("api", "SITE_SERVER_KEY"),
   },
@@ -245,6 +243,7 @@ const variables = {
     ...app, ...site,
     RPC_URLS_A: environment.rpcOps ?? rpcA,
     RPC_URLS_B: rpcB,
+    // Only this service can change the tables, because nobody can reach it from outside.
     DATABASE_ADMIN_URL: "postgres://${{Postgres.PGUSER}}:${{Postgres.PGPASSWORD}}@${{Postgres.RAILWAY_PRIVATE_DOMAIN}}:5432/${{Postgres.PGDATABASE}}",
     ...kept("ops", "APP_DB_PASSWORD"),
     ...kept("ops", "ATTESTER_DB_PASSWORD"),

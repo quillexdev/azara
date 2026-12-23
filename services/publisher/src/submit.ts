@@ -16,6 +16,7 @@ import { AzaraError } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
 import { distributorAbi, factoryAbi, splitterAbi } from "@azara/protocol/abi";
 import type { HoldCode } from "@azara/protocol/errors";
+import { reasonOf } from "@azara/shared";
 import type { Logger, Service } from "@azara/shared";
 import { and, asc, eq, or } from "drizzle-orm";
 import { decodeFunctionData, encodeFunctionData } from "viem";
@@ -332,7 +333,7 @@ async function noteProblem(context: Publisher, { key, job, order, epochId }: Bui
   const { distributor, periodEnd, policy } = order;
   const attempt = (job?.attempt ?? 0) + 1;
   const code = error instanceof AzaraError ? error.code : null;
-  const reason = error instanceof Error ? error.message : String(error);
+  const reason = reasonOf(error);
   if (code === "BLOCK_NOT_FOUND") return; // the indexer is still reading, so try again in the next round
   if (code === "NO_RECIPIENTS") {
     await saveJob(db, key, { state: "rolled_over", epochId, periodEnd, lastErrorCode: code });

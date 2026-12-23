@@ -8,7 +8,7 @@ import { lastCall, readDistributor } from "@azara/chain/distributor";
 import type { DistributorState, EpochOnChain } from "@azara/chain/distributor";
 import { readLogs } from "@azara/chain/logs";
 import type { Rounds } from "@azara/chain/turns";
-import type { Outbox, OutboxStore } from "@azara/chain/tx";
+import type { Outbox, OutboxTx, TxIntent } from "@azara/chain/tx";
 import { chunk, createOutboxStore } from "@azara/db";
 import type { Tx } from "@azara/db";
 import { knownDistributors, reviews } from "@azara/db/schema";
@@ -16,6 +16,7 @@ import type { ReviewCheck } from "@azara/db/schema";
 import { AzaraError } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
+import { reasonOf } from "@azara/shared";
 import type { Logger, Service } from "@azara/shared";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, keccak256, parseAbiParameters } from "viem";
@@ -37,6 +38,8 @@ export type Attester = Reviewer & {
   outbox: Outbox;
   log: Logger;
   alert: Service<unknown>["alert"];
+  /** For each distributor, the call that this process has decided on last. It signs no other. */
+  decided: Map<Address, Hex>;
   /** Since when it knows confirmed epochs that it has no record of, by name, and when to look at each again. */
   strange: Map<string, { since: number; next: number }>;
   /** Tokens to read again from the first block of the chain, wherever somebody says that they begin. */
@@ -119,7 +122,7 @@ const STORED = parseAbiParameters("bytes32 root, bytes32 dataHash, bytes32 polic
  * Tells one proposal from every other. After a reorganisation, the same epoch can come back with the
  * same ledger and another root or total, and no older verdict may count for that.
  */
-const nameOf = ({ root, dataHash, policyHash, total, periodStart, periodEnd, proposedAt }: EpochOnChain): Hex =>
+export const nameOf = ({ root, dataHash, policyHash, total, periodStart, periodEnd, proposedAt }: EpochOnChain): Hex =>
   keccak256(encodeAbiParameters(STORED, [root, dataHash, policyHash, total, periodStart, periodEnd, proposedAt]));
 
 /** The verdict about exactly this proposal, if there is one. */
@@ -141,31 +144,36 @@ async function saveReview(tx: Tx | Attester["db"], { engine }: Attester, { state
     .onConflictDoUpdate({ target: [reviews.distributor, reviews.epochId], set: values });
 }
 
-/** Stores the verdict and the transaction that carries it out in one step, and sends it. */
-async function conclude(
-  context: Attester,
-  subject: Subject,
-  result: NewReview & { verdict: "attested" | "cancelled" },
-  signal: AbortSignal,
-): Promise<void> {
-  const { db, outbox } = context;
-  await db.transaction(async (tx) => {
-    await saveReview(tx, context, subject, result);
-    await carryOut(createOutboxStore(tx), context, subject, result.verdict);
-  });
-  await outbox.pump(signal);
+type Verdict = "attested" | "cancelled";
+
+/** The transaction that carries out a verdict. */
+function carryingOut({ state: { address: to }, epoch }: Subject, verdict: Verdict): TxIntent & { to: Address } {
+  if (verdict === "cancelled") {
+    const data = encodeFunctionData({ abi: distributorAbi, functionName: "cancel", args: [epoch.id] });
+    return { purpose: `cancel:${to}:${epoch.id}`, to, data };
+  }
+  const data = encodeFunctionData({ abi: distributorAbi, functionName: "attest", args: [epoch.id, epoch.root, epoch.dataHash] });
+  return { purpose: `attest:${to}:${epoch.id}:${epoch.dataHash}`, to, data };
 }
 
-/** Asks for the transaction that carries out a verdict. Asking again only matters after it failed. */
-async function carryOut(store: OutboxStore, { outbox }: Attester, { state, epoch }: Subject, verdict: "attested" | "cancelled"): Promise<void> {
-  const to = state.address;
-  if (verdict === "attested") {
-    const data = encodeFunctionData({ abi: distributorAbi, functionName: "attest", args: [epoch.id, epoch.root, epoch.dataHash] });
-    await store.enqueue(outbox.sender, { purpose: `attest:${to}:${epoch.id}:${epoch.dataHash}`, to, data });
-  } else {
-    const data = encodeFunctionData({ abi: distributorAbi, functionName: "cancel", args: [epoch.id] });
-    await store.enqueue(outbox.sender, { purpose: `cancel:${to}:${epoch.id}`, to, data });
-  }
+/**
+ * Why a transaction must not be signed. Null when it may. Somebody else could write into this database,
+ * so what stands there is no reason to use the key: only what this very process has decided counts.
+ */
+export function refuse({ decided }: Pick<Attester, "decided">, { to, data, value }: Pick<OutboxTx, "to" | "data" | "value">): string | null {
+  return to !== null && value === 0n && decided.get(to) === data ? null : "this process has not checked the epoch itself";
+}
+
+/** Stores the verdict and the transaction that carries it out in one step, and sends it. */
+async function conclude(context: Attester, subject: Subject, result: NewReview & { verdict: Verdict }, signal: AbortSignal): Promise<void> {
+  const { db, outbox, decided } = context;
+  const intent = carryingOut(subject, result.verdict);
+  decided.set(intent.to, intent.data);
+  await db.transaction(async (tx) => {
+    await saveReview(tx, context, subject, result);
+    await createOutboxStore(tx).enqueue(outbox.sender, intent);
+  });
+  await outbox.pump(signal);
 }
 
 /**
@@ -192,16 +200,22 @@ async function startOver(context: Attester, subject: Subject, known: ReviewRow):
 
 /** Reaches a verdict about a proposal, or waits. */
 async function decide(context: Attester, subject: Subject, signal: AbortSignal): Promise<void> {
-  const { db, log, alert, outbox } = context;
+  const { db, log, alert, outbox, decided } = context;
   const { state, epoch, safe } = subject;
   const about = { distributor: state.address, epochId: epoch.id.toString() };
-  const known = await readReview(context, subject);
-  if (known !== null && known.verdict !== "rechecking") {
-    // Decided before. If the transaction failed, it goes out again.
-    await carryOut(createOutboxStore(db), context, subject, known.verdict);
-    await outbox.pump(signal);
-    return;
+  const stored = await readReview(context, subject);
+  if (stored !== null && stored.verdict !== "rechecking") {
+    const intent = carryingOut(subject, stored.verdict);
+    const status = (await outbox.find(intent.purpose))?.status;
+    // Decided before. If the transaction failed, it goes out again. An earlier process may have decided
+    // that, and then only what it has signed already goes out without another look.
+    if (status === "sent" || status === "confirmed" || decided.get(state.address) === intent.data) {
+      await outbox.enqueue(intent);
+      await outbox.pump(signal);
+      return;
+    }
   }
+  const known = stored?.verdict === "rechecking" ? stored : null;
   if (known?.attempt === 1 && !(await startOver(context, subject, known))) return;
 
   const attempt = known === null ? 1 : 2;
@@ -266,8 +280,7 @@ async function vouch(context: Attester, subject: Subject, signal: AbortSignal): 
     result = await review(context, state, epoch, { withMoney: false, safe, signal });
   } catch (error) {
     if (signal.aborted || !isOutOfTime()) throw error;
-    const reason = error instanceof Error ? error.message : String(error);
-    result = { verdict: "wrong input", checks: [{ id: "A2", passed: false, detail: `There was no time left to check this epoch: ${reason}` }] };
+    result = { verdict: "wrong input", checks: [{ id: "A2", passed: false, detail: `There was no time left to check this epoch: ${reasonOf(error)}` }] };
   }
   if (result.verdict === "passed") {
     await saveReview(db, context, subject, { attempt, verdict: "attested", checks: result.checks });

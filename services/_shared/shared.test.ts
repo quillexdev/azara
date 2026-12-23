@@ -4,9 +4,10 @@ import { z } from "zod";
 import { Alerts } from "./alerts.ts";
 import { readEnv } from "./env.ts";
 import { startHealthServer } from "./health.ts";
-import { censor, createLogger } from "./log.ts";
+import { censor, createLogger, reasonOf } from "./log.ts";
 import { isSignedRequest, signRequest } from "./peer.ts";
 import { repeat } from "./repeat.ts";
+import { noteTransactions } from "./transactions.ts";
 
 const log = createLogger("test", "test", "0000000");
 log.level = "silent";
@@ -37,6 +38,25 @@ describe("censor", () => {
     ["nothing to hide", "nothing to hide"],
   ])("%s", (text, expected) => {
     expect(censor(text)).toBe(expected);
+  });
+
+  const broken = new Error("HTTP request failed. URL: https://rpc.example/v2/my-api-key");
+
+  it("keeps an API key out of every line of the log", () => {
+    const written = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const loud = createLogger("test", "test", "0000000");
+    loud.info({ err: broken, reason: broken.message, about: [{ url: "https://rpc.example/v2/my-api-key" }], at: new Date(0), wei: 5n }, "it failed");
+    const lines = written.mock.calls.map(([line]) => String(line)).join("");
+    written.mockRestore();
+    expect(lines).toContain("it failed");
+    expect(lines).toContain("https://rpc.example/…");
+    expect(lines).toContain("1970-01-01");
+    expect(lines).not.toContain("my-api-key");
+  });
+
+  it("keeps it out of a reason, whatever was thrown", () => {
+    expect(reasonOf(broken)).toBe("HTTP request failed. URL: https://rpc.example/…");
+    expect(reasonOf("no answer from https://rpc.example/v2/my-api-key")).toBe("no answer from https://rpc.example/…");
   });
 });
 
@@ -115,6 +135,21 @@ describe("repeat", () => {
   });
 });
 
+describe("noteTransactions", () => {
+  it("names the transaction in every line about it", () => {
+    const [info, alert] = [vi.fn(), vi.fn()];
+    const note = noteTransactions({ log: { info } as never, alert });
+    const [purpose, hash] = ["attest:0x1:7", `0x${"ab".repeat(32)}`] as const;
+    note({ type: "sent", purpose, hash });
+    note({ type: "failed", purpose, error: "TooEarly" });
+    note({ type: "late", purpose, hash });
+    expect(info.mock.calls).toEqual([
+      [{ purpose, txHash: hash }, "transaction sent"], [{ purpose, error: "TooEarly" }, "transaction failed"], [{ purpose, txHash: hash }, "transaction late"],
+    ]);
+    expect(alert.mock.calls).toEqual([["TASK_FAILING", "a transaction has been waiting to be mined for minutes", { purpose, txHash: hash }]]);
+  });
+});
+
 describe("Alerts", () => {
   it("sends an alarm once and keeps it for the heartbeat", () => {
     const send = vi.fn(() => Promise.resolve(new Response()));
@@ -125,6 +160,16 @@ describe("Alerts", () => {
     alerts.raise("LOW_GAS", "the publisher needs gas");
     expect(send).toHaveBeenCalledTimes(2);
     expect(alerts.recent.map(({ code }) => code)).toEqual(["LOW_GAS", "EPOCH_HELD"]);
+  });
+
+  it("tells nobody the address of an RPC, which can hold a key", () => {
+    const send = vi.fn((_url: string, _init: { body: string }) => Promise.resolve(new Response()));
+    vi.stubGlobal("fetch", send);
+    const alerts = new Alerts({ log, webhook: "https://hooks.example/abc", origin: "test publisher" });
+    alerts.raise("EPOCH_HELD", "no answer from https://rpc.example/v2/my-api-key");
+    expect(alerts.recent.at(0)?.message).toBe("no answer from https://rpc.example/…");
+    expect(send.mock.calls.at(0)?.[1].body).toContain("no answer from https://rpc.example/…");
+    expect(send.mock.calls.at(0)?.[1].body).not.toContain("my-api-key");
   });
 
   it("does not let many alarms of one kind push out another one, whichever that is", () => {

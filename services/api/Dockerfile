@@ -10,7 +10,5 @@ FROM node:24.24.0-trixie-slim
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /repo/services/api/dist ./dist
-# Railway runs dist/migrate.js before every deployment.
-COPY --from=build /repo/packages/db/migrations ./migrations
 USER node
 CMD ["node", "--enable-source-maps", "dist/main.js"]
