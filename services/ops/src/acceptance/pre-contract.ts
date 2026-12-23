@@ -59,8 +59,9 @@ async function findServices({ run: { env, database: { db }, signal }, api }: Ear
 async function announceFactory({ run: { env }, api, treasury, rpcs }: Early, { evidence }: Notes): Promise<void> {
   const planned = planContracts(env.APP_ENV, treasury);
   const [factory] = planned;
-  if (env.APP_ENV !== "rehearsal") {
-    // Whoever compares a website with the repository has to find this one there.
+  // Whoever compares a website with the repository has to find this one there. The workbench can
+  // play staging too, with wallets of its own that no file names.
+  if (env.APP_ENV !== "rehearsal" && new URL(env.PUBLIC_API_URL).hostname !== "127.0.0.1") {
     const { website, api: publicApi, wallets, contracts } = PUBLISHED[env.APP_ENV];
     mustEqual(`the file deployments/${env.CHAIN_ID}.json`, { website, api: publicApi, wallets, contracts }, {
       website: env.WEB_URL, api: env.PUBLIC_API_URL, wallets: { treasury, ...operatorsOf(env) },
