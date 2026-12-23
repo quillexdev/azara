@@ -48,7 +48,7 @@ function Outlook({ distributor, served, last, now }: Props) {
       <Clock period={period} />
       <Pool distributor={distributor} next={nextEpoch} period={period} />
       {period.phase === "preparing" && <Preparing last={last} period={period} />}
-      {period.periods > 1 && <SeveralPeriods count={period.periods} />}
+      {period.periods > 1 && <SeveralPeriods count={period.periods} hasTransfers={distributor.policy?.mode === "holders-twab"} />}
     </>
   );
 }
@@ -155,11 +155,12 @@ function Preparing({ last, period }: { last: Props["last"]; period: Extract<Next
   );
 }
 
-function SeveralPeriods({ count }: { count: number }) {
+/** Only transfers can make an epoch too large, and a fixed list has none. */
+function SeveralPeriods({ count, hasTransfers }: { count: number; hasTransfers: boolean }) {
   return (
     <Text>
-      It covers {countOf(count, "period")}. If their transfers don&apos;t fit into one epoch, it covers as many of these periods as fit,
-      and pays out their part of the funds. The next epochs cover the rest.
+      It covers {countOf(count, "period")}.
+      {hasTransfers && " If their transfers don't fit into one epoch, it covers as many of these periods as fit, and pays out their part of the funds. The next epochs cover the rest."}
     </Text>
   );
 }
