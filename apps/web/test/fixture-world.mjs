@@ -76,7 +76,7 @@ export function makeDistributor(now, { name = null, asset: payout = ETH, periodS
   return {
     address: at, factory: FACTORY, owner: address(`issuer of ${label}`), pendingOwner: null, asset: payout,
     profile: name === null ? null : { name, description: "", website: null, updatedAt: createdAt + HOUR },
-    profileNonce: name === null ? "0" : "1", operators: { ...OPERATORS, azara: true },
+    profileNonce: name === null ? "0" : "1", operators: { ...OPERATORS, azara: true, retired: false },
     reviewPeriod: DAY, claimWindow: MONTH, roleDelay: 10 * 60, staleAfter: 30 * 60, startAt, policyHash, policy,
     recipients: recipients ?? { kind: "unknown" }, pendingPolicy: null, pendingOperators: null,
     totals: { received: "0", claimed: "0", waiting: "0", available: "0" }, nextEpoch: null, hold: null, indexing: null,
@@ -326,7 +326,7 @@ export function createWorld(now) {
   }), [], units("0.4", ETH));
 
   // Issuers with operators of their own. The second one never published its rules, and an address of a file can be anything.
-  const others = { operators: { publisher: address("p2"), attester: address("a2"), azara: false }, sourceVerified: false };
+  const others = { operators: { publisher: address("p2"), attester: address("a2"), azara: false, retired: false }, sourceVerified: false };
   const oxalis = makeDistributor(now, { name: "Oxalis", ...holdersOf(ROSE), changes: others });
   add(oxalis, [madeByOthers(epoch(oxalis, { ...few, id: 1, claimed: 0.5 }), { dataUri: "https://ledgers.example/oxalis/1" })]);
   const foxglove = makeDistributor(now, { name: "Foxglove", ...holdersOf(ROSE), changes: others });
@@ -343,6 +343,8 @@ export function createWorld(now) {
     if (index === 1) epochs[0].detail.ledgerBytes = 61_400_000;
     // Anybody may finish this change.
     if (index === 3) meadow.pendingOperators = { publisher: address("p3"), attester: address("a3"), effectiveAt: now - HOUR };
+    // Azara had other operators when this one was created.
+    if (index === 4) meadow.operators = { publisher: address("old publisher"), attester: address("old attester"), azara: false, retired: true };
     add(meadow, epochs);
   }
 

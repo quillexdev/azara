@@ -90,7 +90,7 @@ export function changeDistributor(world, entry, functionName, args, from) {
     if (of.pendingOperators === null) throw new Revert("NothingScheduled");
     const { publisher, attester, effectiveAt: due } = of.pendingOperators;
     if (now() < due) throw new Revert("TooEarly");
-    return () => { Object.assign(of, { operators: { publisher, attester, azara: false }, pendingOperators: null }); };
+    return () => { Object.assign(of, { operators: { publisher, attester, azara: false, retired: false }, pendingOperators: null }); };
   }
   if (functionName === "acceptOwnership") {
     if (from !== of.pendingOwner) throw new Revert("OwnableUnauthorizedAccount", [from]);

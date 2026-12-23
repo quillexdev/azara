@@ -118,8 +118,10 @@ export const distributorResponse = z.object({
   operators: z.object({
     publisher: address,
     attester: address,
-    /** False when the issuer runs other operators. Azara's engines don't serve those. */
+    /** Both are Azara's operators of today. Its engines serve no others. */
     azara: z.boolean(),
+    /** At least one of them was Azara's, and Azara has replaced it. The issuer should do the same. */
+    retired: z.boolean(),
   }),
   reviewPeriod: seconds,
   claimWindow: seconds,

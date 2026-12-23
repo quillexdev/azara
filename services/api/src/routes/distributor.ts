@@ -53,8 +53,12 @@ export function addDistributor(app: App, context: ApiContext): void {
     if (found === undefined) throw new AzaraError("DISTRIBUTOR_NOT_FOUND");
     const { row, factory, profile, held, source } = found;
     const { policyHash, pendingPolicy, pendingRoles } = row;
+    // A distributor stays with its operators when Azara deploys a factory with new ones.
+    const all = await db.select({ address: factories.address, publisher: factories.publisher, attester: factories.attester }).from(factories);
+    const today = all.find(({ address: other }) => other === config.factory) ?? factory;
+    const isRetired = (role: "publisher" | "attester") => row[role] !== today[role] && all.some((other) => other[role] === row[role]);
     // Both publish and hold jobs only for distributors that name Azara's publisher.
-    const isServed = row.publisher === factory.publisher;
+    const isServed = row.publisher === today.publisher;
 
     const [totals, [paid], own, policyOf] = await Promise.all([
       fromChain(totalsOf(address, row.asset)),
@@ -87,7 +91,12 @@ export function addDistributor(app: App, context: ApiContext): void {
         ? null
         : { name: profile.name, description: profile.description, website: profile.website, updatedAt: Math.floor(profile.updatedAt.getTime() / 1_000) },
       profileNonce: String((profile?.nonce ?? 0n) + 1n),
-      operators: { publisher: row.publisher, attester: row.attester, azara: isServed && row.attester === factory.attester },
+      operators: {
+        publisher: row.publisher,
+        attester: row.attester,
+        azara: isServed && row.attester === today.attester,
+        retired: isRetired("publisher") || isRetired("attester"),
+      },
       reviewPeriod: Number(row.reviewPeriod),
       claimWindow: Number(row.claimWindow),
       roleDelay: Number(row.roleDelay),

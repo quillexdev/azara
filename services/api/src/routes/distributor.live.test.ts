@@ -2,7 +2,7 @@ import { ISSUER } from "@azara/chain/testing/azara";
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
 import { tokenStream } from "@azara/db";
-import { chainCursors, epochJobs, policies, profiles, sourceChecks, splitters, tokens } from "@azara/db/schema";
+import { chainCursors, epochJobs, factories, policies, profiles, sourceChecks, splitters, tokens } from "@azara/db/schema";
 import { canonicalizePolicy, hashPolicy, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { distributorAbi, factoryAbi, splitterAbi } from "@azara/protocol/abi";
@@ -49,7 +49,7 @@ describe("a distributor", () => {
       address, factory: world.azara.factory, owner: chain.address(ISSUER), pendingOwner: null,
       asset: { address: ZERO_ADDRESS, symbol: "ETH", name: "Ether", decimals: 18 },
       profile: null, profileNonce: "1",
-      operators: { publisher: chain.address(1), attester: chain.address(2), azara: true },
+      operators: { publisher: chain.address(1), attester: chain.address(2), azara: true, retired: false },
       reviewPeriod: 20, claimWindow: 700, roleDelay: 120, staleAfter: 120, startAt: Number(startAt),
       policyHash: hashPolicy(policy), policy, recipients: { kind: "fixed", count: 5 },
       pendingPolicy: null, pendingOperators: null,
@@ -234,8 +234,25 @@ describe("what holds up the next epoch", () => {
     await chain.wait(120);
     await asIssuer(address, "applyRoles");
     expect(await read(address)).toMatchObject({
-      operators: { publisher: chain.address(5), attester: chain.address(6), azara: false }, pendingOperators: null, hold: null,
+      operators: { publisher: chain.address(5), attester: chain.address(6), azara: false, retired: false }, pendingOperators: null, hold: null,
     });
+  });
+
+  it("is not Azara's to say either once Azara has replaced its own operators", async () => {
+    const { address, startAt } = await world.open(policy);
+    await world.index();
+    await world.db.insert(epochJobs).values({ distributor: address, periodStart: startAt, state: "held", lastErrorCode: "POLICY_UNKNOWN" });
+    const { operators, hold } = await read(address);
+    expect([operators.azara, operators.retired, hold?.code]).toEqual([true, false, "POLICY_UNKNOWN"]);
+    // A stolen key means a new factory, because the operators of a factory never change.
+    const newest = { address: `0x${"fa".repeat(20)}`, publisher: chain.address(5), attester: chain.address(2) } as const;
+    const [older] = await world.db.select().from(factories).where(eq(factories.address, world.azara.factory));
+    if (older === undefined) throw new Error("there is no factory");
+    await world.db.insert(factories).values({ ...older, ...newest });
+    const app = world.another({ config: { ...world.context.config, factory: newest.address } });
+    const after = await get(app, distributorResponse, `/v1/distributors/${address}`);
+    expect(after).toMatchObject({ operators: { azara: false, retired: true }, hold: null });
+    await world.db.delete(factories).where(eq(factories.address, newest.address));
   });
 });
 

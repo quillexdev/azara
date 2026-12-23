@@ -160,7 +160,7 @@ async function changeOperators(world: ChainWorld, notes: Notes): Promise<void> {
   const applied = await stranger.send(applying);
   notes.transaction(applied.transactionHash);
   const operators = await api.until(page(address), distributorResponse, "the new operators work", (answer) => answer.pendingOperators === null && answer.operators);
-  mustEqual("the operators", operators, { publisher, attester, azara: false });
+  mustEqual("the operators", operators, { publisher, attester, azara: false, retired: false });
 
   // There is money, and a whole period ends. Azara must leave both alone.
   await payIn(notes, issuer, address, POOL);

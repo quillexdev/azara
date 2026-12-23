@@ -29,7 +29,8 @@ const GIVE_UP_FOR_MS = 24 * 3_600_000;
 const HINT_WITHIN_MS = 10 * 60_000;
 
 const lower = (address: string) => address.toLowerCase() as Address;
-const streamOf = (factory: Address) => `factory:${factory}`;
+const FACTORY = "factory:";
+const streamOf = (factory: Address) => `${FACTORY}${factory}`;
 const CREATED = encodeEventTopics({ abi: factoryAbi, eventName: "DistributorCreated" }) as Hex[];
 
 /** Remembers a block before the factory existed, so that no search is needed later. */
@@ -38,22 +39,32 @@ export async function noteStart(db: Db, client: PublicClient, factory: Address):
   await db.insert(chainCursors).values({ stream: streamOf(factory), startBlock: number, nextBlock: number }).onConflictDoNothing();
 }
 
-/** Stores every distributor that the factory has created since the last call. */
+/**
+ * Stores every distributor that was created since the last call. Nobody can keep a factory that was
+ * replaced from creating more, so every one that this database knows is followed for good.
+ */
 export async function syncDistributors(
   { db, client, explorer }: { db: Db; client: PublicClient; explorer: Explorer | null },
-  factory: Address,
+  newest: Address,
   signal: AbortSignal,
 ): Promise<void> {
-  const stream = streamOf(factory);
-  const [cursor] = await db.select().from(chainCursors).where(eq(chainCursors.stream, stream));
-  let next = cursor?.nextBlock;
-  if (next === undefined) {
-    next = await creationBlock(client, factory, explorer, { patient: true });
-    await db.insert(chainCursors).values({ stream, startBlock: next, nextBlock: next });
+  const cursors = await db.select().from(chainCursors).where(like(chainCursors.stream, `${FACTORY}%`));
+  const known = cursors.map(({ stream, nextBlock }) => ({ factory: stream.slice(FACTORY.length) as Address, nextBlock }));
+  if (!known.some(({ factory }) => factory === newest)) {
+    const nextBlock = await creationBlock(client, newest, explorer, { patient: true });
+    await db.insert(chainCursors).values({ stream: streamOf(newest), startBlock: nextBlock, nextBlock });
+    known.push({ factory: newest, nextBlock });
   }
   const latest = await client.getBlockNumber();
-  if (latest < next) return;
-  await readLogs(client, { address: factory, topics: CREATED, fromBlock: next, toBlock: latest, signal }, async (logs, upTo) => {
+  for (const { factory, nextBlock } of known) {
+    if (latest >= nextBlock) await readCreated({ db, client }, factory, { from: nextBlock, latest }, signal);
+  }
+}
+
+async function readCreated(
+  { db, client }: { db: Db; client: PublicClient }, factory: Address, { from, latest }: { from: bigint; latest: bigint }, signal: AbortSignal,
+): Promise<void> {
+  await readLogs(client, { address: factory, topics: CREATED, fromBlock: from, toBlock: latest, signal }, async (logs, upTo) => {
     const rows = logs.map(({ topics, data, blockNumber }) => {
       const { args } = decodeEventLog({ abi: factoryAbi, eventName: "DistributorCreated", topics: topics as [Hex, ...Hex[]], data });
       return { address: lower(args.distributor), asset: lower(args.asset), createdBlock: blockNumber };
@@ -64,7 +75,7 @@ export async function syncDistributors(
       await tx
         .update(chainCursors)
         .set({ nextBlock: sql`greatest(${chainCursors.nextBlock}, ${seen}::bigint)`, updatedAt: sql`now()` })
-        .where(eq(chainCursors.stream, stream));
+        .where(eq(chainCursors.stream, streamOf(factory)));
     });
   });
 }

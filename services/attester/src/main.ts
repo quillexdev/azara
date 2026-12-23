@@ -110,6 +110,7 @@ await startService({
 
     /** Never works with another engine than the expected one. Stays alive, so that the alarm is seen. */
     async function prepareEngine(): Promise<Engine> {
+      const watch = createWatch(alert, "TASK_FAILING");
       const release = releaseSchema.parse(JSON.parse(await readFile(path.join(env.ENGINE_DIR, "release.json"), "utf8")));
       const url = env.ENGINE_URL ?? `https://github.com/quillexdev/azara/releases/download/${release.tag}/azara_engine`;
       for (;;) {
@@ -118,6 +119,7 @@ await startService({
         } catch (error) {
           if (error instanceof WrongEngine) alert("ENGINE_HASH", error.message);
           else log.warn({ err: error }, "the second engine is not ready");
+          watch.failed("engine", "The second engine could not be loaded for 5 minutes, so no epoch is confirmed.");
         }
         await pause(MINUTE, signal);
         signal.throwIfAborted();

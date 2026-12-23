@@ -40,18 +40,18 @@ describe("the operators", () => {
   const OTHER = `0x${"cc".repeat(20)}` as const;
 
   test.each([
-    [{ ...AZARA, azara: true }, { publisher: true, attester: true }],
-    [{ publisher: OTHER, attester: OTHER, azara: false }, { publisher: false, attester: false }],
-    [{ ...AZARA, publisher: OTHER, azara: false }, { publisher: false, attester: true }],
-    [{ ...AZARA, attester: OTHER, azara: false }, { publisher: true, attester: false }],
+    [{ ...AZARA, azara: true, retired: false }, { publisher: true, attester: true }],
+    [{ publisher: OTHER, attester: OTHER, azara: false, retired: false }, { publisher: false, attester: false }],
+    [{ ...AZARA, publisher: OTHER, azara: false, retired: false }, { publisher: false, attester: true }],
+    [{ ...AZARA, attester: OTHER, azara: false, retired: false }, { publisher: true, attester: false }],
     // An address that is only right in the other role is a stranger in this one.
-    [{ publisher: AZARA.attester, attester: AZARA.publisher, azara: false }, { publisher: false, attester: false }],
+    [{ publisher: AZARA.attester, attester: AZARA.publisher, azara: false, retired: false }, { publisher: false, attester: false }],
   ])("%j are %j", (operators, served) => {
     expect(servedBy({ operators }, { operators: AZARA })).toEqual(served);
   });
 
   test("are strangers as long as nobody knows Azara's own", () => {
-    expect(servedBy({ operators: { ...AZARA, azara: false } }, { operators: null })).toEqual({ publisher: false, attester: false });
-    expect(servedBy({ operators: { ...AZARA, azara: true } }, null)).toEqual({ publisher: true, attester: true });
+    expect(servedBy({ operators: { ...AZARA, azara: false, retired: false } }, { operators: null })).toEqual({ publisher: false, attester: false });
+    expect(servedBy({ operators: { ...AZARA, azara: true, retired: false } }, null)).toEqual({ publisher: true, attester: true });
   });
 });

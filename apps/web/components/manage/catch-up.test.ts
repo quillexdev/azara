@@ -14,7 +14,7 @@ const chain: OnChain = {
   latest: null,
 };
 const known = {
-  owner: OWNER, pendingOwner: null, operators: { publisher: PUBLISHER, attester: ATTESTER, azara: true }, pendingOperators: null, policyHash: HASH,
+  owner: OWNER, pendingOwner: null, operators: { publisher: PUBLISHER, attester: ATTESTER, azara: true, retired: false }, pendingOperators: null, policyHash: HASH,
   pendingPolicy: null, epochCount: 0,
 } as DistributorResponse;
 const epoch = (changes: Partial<LatestEpoch> = {}): LatestEpoch => ({

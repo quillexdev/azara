@@ -47,7 +47,7 @@ async function createAndCompare(world: ChainWorld, notes: Notes): Promise<void> 
   const { maxPool, ...ether } = present(config.assets.find((known) => known.address === ZERO_ADDRESS), "ETH is not supported");
   mustEqual("the distributor in the API", shown, {
     address, factory: config.factory, owner: terms.owner, pendingOwner: null, asset: ether, profile: null, profileNonce: "1",
-    operators: { ...operators, azara: true },
+    operators: { ...operators, azara: true, retired: false },
     reviewPeriod: Number(terms.reviewPeriod), claimWindow: Number(terms.claimWindow),
     roleDelay: Number(limits.roleDelay), staleAfter: Number(limits.staleAfter), startAt: Number(terms.startAt),
     policyHash: terms.policyHash, policy, recipients: { kind: "fixed", count: policy.shares.length }, pendingPolicy: null, pendingOperators: null,

@@ -1,8 +1,9 @@
+import type { Address } from "@azara/protocol";
 import type { Asset, DistributorResponse } from "@azara/protocol/api";
 import Link from "next/link";
 import { Notice } from "@/components/domain/notice.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
-import { to } from "@/lib/pages.ts";
+import { managePage, to } from "@/lib/pages.ts";
 import type { Served } from "./next-epoch.ts";
 
 type Props = {
@@ -13,11 +14,11 @@ type Props = {
 };
 
 /** Says what Azara does not do for this distributor. Nothing appears when it does everything. */
-export function Strangers({ distributor: { asset }, served, assets }: Props) {
+export function Strangers({ distributor: { address: distributor, asset, operators }, served, assets }: Props) {
   const isUnchecked = assets !== null && assets.every(({ address }) => address !== asset.address);
   return (
     <>
-      {!(served.publisher && served.attester) && <OtherOperators served={served} />}
+      {operators.retired ? <RetiredOperators distributor={distributor} /> : !(served.publisher && served.attester) && <OtherOperators served={served} />}
       {isUnchecked && (
         <Notice title="Azara hasn't checked the token that this distributor pays out.">
           <p className="max-w-measure wrap-anywhere">
@@ -28,6 +29,23 @@ export function Strangers({ distributor: { asset }, served, assets }: Props) {
         </Notice>
       )}
     </>
+  );
+}
+
+/** Azara can't change them itself. Only the issuer can. */
+function RetiredOperators({ distributor }: { distributor: Address }) {
+  return (
+    <Notice title="Azara has replaced its operators">
+      <p className="max-w-measure">
+        This distributor still names an old one, so it gets no new epochs. Its issuer can schedule the new operators. Epochs that are
+        already open aren&apos;t affected.
+      </p>
+      <p>
+        <Link className="text-link" href={managePage(distributor)}>
+          Change the operators
+        </Link>
+      </p>
+    </Notice>
   );
 }
 

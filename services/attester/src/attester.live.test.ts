@@ -317,6 +317,23 @@ describe("an honest epoch", () => {
     expect(await services.attest()).toEqual([ours]);
   });
 
+  it("is confirmed as well when its distributor comes from a factory that was replaced", async () => {
+    const [older, azara] = [await deployAzara(chain), await deployAzara(chain)];
+    const services = await start(older);
+    expect(await services.attest()).toEqual([]);
+    await registerFactory({ db: services.app, client: chain.reader, explorer: null }, 46_630, azara.factory);
+    await syncDistributors({ db: services.db, client: chain.reader, explorer: null }, azara.factory, signal);
+    // Nobody can stop the older one from creating more.
+    const [late, ours] = [await open(older, services, fixed()), await open(azara, services, fixed())];
+    await chain.wait(PERIOD);
+    await services.publish();
+    await syncDistributors({ db: services.db, client: chain.reader, explorer: null }, azara.factory, signal);
+    const states = await readStates(services.context);
+    expect(states.map(({ address }) => address).sort()).toEqual([late, ours].sort());
+    await attestRound(services.context, states, signal);
+    expect([await statusOf(late), await statusOf(ours)]).toEqual(["Review", "Review"]);
+  });
+
   it("is confirmed when an old epoch was closed after the publisher had looked", async () => {
     const azara = await deployAzara(chain);
     const services = await start(azara);
