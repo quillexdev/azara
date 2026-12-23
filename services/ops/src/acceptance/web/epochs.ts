@@ -231,7 +231,7 @@ async function showProposal(web: Web, lab: Lab, rules: Rules): Promise<Address> 
     await mustShowEpoch(page, { id: 1, look: "proposed", claimed: "Not open yet" });
   });
   await lab.watch.until(address, "the proposal expires", ({ last }) => last?.status === "Stale");
-  await web.visit("W7", `/d/${address}`, (page) => mustShowEpoch(page, { id: 1, look: "stale", claimed: "Not open yet" }));
+  await web.visit("W7", `/d/${address}`, (page) => mustShowEpoch(page, { id: 1, look: "stale", claimed: "Never opened" }));
   await lab.stranger.send({ to: address, data: encodeFunctionData({ abi: distributorAbi, functionName: "cancel", args: [1n] }) });
   await web.visit("W7", `/d/${address}`, (page) =>
     mustShowEpoch(page, { id: 1, look: "cancelled", claimed: "Never opened", timeline: ["Period closed", "Proposed", "Cancelled after it had expired"] }));

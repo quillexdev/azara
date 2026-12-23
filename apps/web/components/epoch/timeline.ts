@@ -1,5 +1,5 @@
 // What has happened to an epoch, and what comes next. See docs/08 section 6.
-import type { EpochResponse } from "@azara/protocol/api";
+import type { EpochResponse, EpochState } from "@azara/protocol/api";
 import type { TimelineItem } from "@/components/ui/timeline.tsx";
 import { dateText } from "@/lib/format.ts";
 
@@ -38,6 +38,23 @@ export function timelineOf(epoch: EpochResponse, times: Times): TimelineItem[] {
       const stop: TimelineItem = { label: cancelledText(epoch), at: epoch.cancelledAt, state: "stopped", transaction: tx.cancel };
       return [...before, ...(claimableAt === null ? [] : [attested]), stop];
     }
+  }
+}
+
+/** What stands where the claims would be. Null once they have been open. */
+export function unopenedText(status: EpochState): "Not open yet" | "Never opened" | null {
+  switch (status) {
+    case "proposed":
+    case "review":
+      return "Not open yet";
+    // Nobody can confirm a proposal that has expired.
+    case "stale":
+    case "cancelled":
+      return "Never opened";
+    case "open":
+    case "ended":
+    case "closed":
+      return null;
   }
 }
 

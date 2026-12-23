@@ -7,6 +7,7 @@ import { Countdown } from "@/components/ui/countdown.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
 import { countOf, countText, durationText, percentText, periodText, shortHex } from "@/lib/format.ts";
 import { distributorPage, PAGES, to } from "@/lib/pages.ts";
+import { unopenedText } from "./timeline.ts";
 import type { Times } from "./timeline.ts";
 
 type Props = {
@@ -102,15 +103,15 @@ function StatusText({ epoch: { status, claimableAt, expiresAt, review }, times, 
 }
 
 function EpochFigures({ epoch: { asset, pool, recipients, status, claimed, claimedCount, total } }: { epoch: EpochResponse }) {
-  const hasOpened = status === "open" || status === "ended" || status === "closed";
+  const unopened = unopenedText(status);
   return (
     <dl className="grid grid-cols-1 gap-x-12 gap-y-6 border-y border-line py-6 sm:grid-cols-[3fr_2fr_3fr] sm:gap-0 sm:divide-x sm:divide-line">
       <Figure label="Pool">
         <Amount asset={asset} className="whitespace-normal!" value={pool} />
       </Figure>
       <Figure label="Recipients">{countText(recipients)}</Figure>
-      <Figure label={hasOpened ? `Claimed by ${countOf(claimedCount, "recipient")}` : "Claims"}>
-        {hasOpened ? percentText(BigInt(claimed), BigInt(total)) : status === "cancelled" ? "Never opened" : "Not open yet"}
+      <Figure label={unopened === null ? `Claimed by ${countOf(claimedCount, "recipient")}` : "Claims"}>
+        {unopened ?? percentText(BigInt(claimed), BigInt(total))}
       </Figure>
     </dl>
   );

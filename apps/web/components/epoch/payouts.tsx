@@ -7,6 +7,7 @@ import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { LeafGlyph } from "@/components/ui/leaf-glyph.tsx";
 import { explorer } from "@/lib/config.ts";
 import { amountText, dayText, partText, shortHex } from "@/lib/format.ts";
+import { unopenedText } from "./timeline.ts";
 
 type Item = PayoutsResponse["items"][number];
 
@@ -56,10 +57,11 @@ function weightColumn({ policy, startBlock, endBlock }: EpochResponse, token: As
 
 function Claim({ payout: { account, claim }, status }: { payout: Item; status: EpochResponse["status"] }) {
   if (claim === null) {
+    const unopened = unopenedText(status);
     return (
       <span className="inline-flex items-baseline gap-1.5 text-muted">
-        <LeafGlyph className="self-center" kind={status === "cancelled" ? "cross" : "outline"} />
-        {UNCLAIMED[status]}
+        <LeafGlyph className="self-center" kind={unopened === "Never opened" ? "cross" : "outline"} />
+        {unopened ?? "Not claimed"}
       </span>
     );
   }
@@ -79,8 +81,3 @@ function Claim({ payout: { account, claim }, status }: { payout: Item; status: E
     </span>
   );
 }
-
-const UNCLAIMED: Record<EpochResponse["status"], string> = {
-  proposed: "Not open yet", stale: "Not open yet", review: "Not open yet", open: "Not claimed", ended: "Not claimed", closed: "Not claimed",
-  cancelled: "Never opened",
-};

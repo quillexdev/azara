@@ -1,6 +1,7 @@
+import { epochStatusSchema } from "@azara/protocol/api";
 import type { EpochResponse } from "@azara/protocol/api";
 import { describe, expect, test } from "vitest";
-import { cancelledText, timelineOf } from "./timeline.ts";
+import { cancelledText, timelineOf, unopenedText } from "./timeline.ts";
 
 const TX = { propose: "0x01", attest: "0x02", cancel: "0x03", close: "0x04" } as const;
 const TIMES = { reviewPeriod: 100, staleAfter: 1_000 };
@@ -48,6 +49,13 @@ describe("the story of an epoch", () => {
     expect(lines({ status: "stale" }, null)[2]).toEqual(["Proposal expired", null, "stopped", null]);
     expect(timelineOf(epoch({ status: "proposed" }), null)[2]?.note).toBeUndefined();
   });
+});
+
+test("promises claims only for an epoch that can still open", () => {
+  const saying = (text: string | null) => epochStatusSchema.options.filter((status) => unopenedText(status) === text);
+  expect(saying("Not open yet")).toEqual(["proposed", "review"]);
+  expect(saying("Never opened")).toEqual(["stale", "cancelled"]);
+  expect(saying(null)).toEqual(["open", "ended", "closed"]);
 });
 
 test("says who cancelled an epoch, and why only when that is known", () => {

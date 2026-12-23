@@ -2,6 +2,7 @@ import type { Address } from "@azara/protocol";
 import type { Asset, EpochsResponse } from "@azara/protocol/api";
 import Link from "next/link";
 import { EpochStatus } from "@/components/domain/statuses.tsx";
+import { unopenedText } from "@/components/epoch/timeline.ts";
 import { Amount } from "@/components/ui/amount.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import { countOf, countText, percentText, periodText } from "@/lib/format.ts";
@@ -34,7 +35,10 @@ export function EpochTable({ distributor, asset, epochs }: Props) {
         { header: "Period", cell: (item) => <Period {...item} /> },
         { header: "Pool", isNumber: true, cell: ({ pool }) => <Amount asset={asset} isCompact value={pool} /> },
         { header: "Recipients", isNumber: true, cell: ({ recipients }) => countText(recipients) },
-        { header: "Claimed", isNumber: true, cell: claimedText },
+        {
+          header: "Claimed", isNumber: true,
+          cell: ({ status, claimed, total }) => unopenedText(status) ?? percentText(BigInt(claimed), BigInt(total)),
+        },
       ]}
       rowKey={({ id }) => id}
       rows={epochs}
@@ -49,19 +53,4 @@ function Period({ periodStart, periodEnd, periodsCovered }: Item) {
       {periodsCovered > 1 && <span className="block text-13 text-muted">covers {countOf(periodsCovered, "period")}</span>}
     </>
   );
-}
-
-function claimedText({ status, claimed, total }: Item): string {
-  switch (status) {
-    case "proposed":
-    case "stale":
-    case "review":
-      return "Not open yet";
-    case "cancelled":
-      return "Never opened";
-    case "open":
-    case "ended":
-    case "closed":
-      return percentText(BigInt(claimed), BigInt(total));
-  }
 }
