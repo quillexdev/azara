@@ -111,7 +111,7 @@ describe("reconcileLedger", () => {
   it("does the same with one that uses up all the gas, but not with an RPC that is away", async () => {
     const failing = (error: Error) => {
       const { client } = forgetfulClient(AFTER, since);
-      return reconcileLedger({ client: { ...client, call: () => Promise.reject(error) } as PublicClient, store: storeWith(1_000n) }, ledger, SEED);
+      return reconcileLedger({ client: { ...client, call: () => Promise.reject(error) }, store: storeWith(1_000n) }, ledger, SEED);
     };
     const url = "https://rpc.example";
     const { ok, differences } = await failing(new RpcRequestError({ body: {}, error: { code: -32_000, message: "out of gas" }, url }));

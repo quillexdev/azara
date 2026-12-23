@@ -13,7 +13,7 @@ function has(error: unknown, test: (cause: Cause) => boolean): boolean {
  * request with its addresses, and adds words of its own, such as "exceeds defined limit".
  */
 function says(error: unknown, pattern: RegExp): boolean {
-  return error instanceof BaseError && pattern.test(String(error.details));
+  return error instanceof BaseError && pattern.test(error.details);
 }
 
 /** The request came too soon. The same one can work a little later. */
