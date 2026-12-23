@@ -85,7 +85,7 @@ async function readHistory(network: Network): Promise<History | null> {
   const [url] = network.urls;
   const token = network.tokens[0]?.address;
   if (url === undefined || token === undefined) return null;
-  const client: PublicClient = createPublicClient({ transport: pacedHttp(url, PUBLIC_RPC_PACE, 2) });
+  const client: PublicClient = createPublicClient({ transport: pacedHttp(url, PUBLIC_RPC_PACE, { retryCount: 2 }) });
   const { timestamp } = await client.getBlock({ blockTag: "latest" });
   const fromBlock = await firstBlockAtOrAfter(client, timestamp - 30n * 86_400n);
   return { host: new URL(url).host, fromBlock, digest: (await digestHistory(client, token, fromBlock)).digest };

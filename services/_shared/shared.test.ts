@@ -1,11 +1,14 @@
+import { createServer } from "node:http";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { freePort } from "@azara/chain/testing/ports";
 import { DrizzleQueryError } from "drizzle-orm";
-import { InvalidParamsRpcError, RpcRequestError } from "viem";
+import { BaseError, InvalidParamsRpcError, RpcRequestError } from "viem";
 import type { PublicClient } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { Alerts } from "./alerts.ts";
-import { waitForFactory } from "./contracts.ts";
+import { connect, waitForFactory } from "./contracts.ts";
 import { readEnv } from "./env.ts";
 import { startHealthServer } from "./health.ts";
 import { censor, createLogger, reasonOf } from "./log.ts";
@@ -168,6 +171,41 @@ describe("repeat", () => {
         });
       }));
     expect(reason).toMatchObject({ name: "TimeoutError" });
+  });
+});
+
+describe("connect", () => {
+  const servers: Server[] = [];
+  afterEach(() => {
+    for (const server of servers.splice(0)) {
+      server.close();
+      server.closeAllConnections();
+    }
+  });
+  /** An RPC on a chain, whose newest block has the same number. It never answers while that is null. */
+  async function startRpc(chainId: number | null) {
+    const rpc = { url: "", chainId };
+    const server = createServer((_, response) => {
+      if (rpc.chainId === null) return;
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: `0x${rpc.chainId.toString(16)}` }));
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    rpc.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    return rpc;
+  }
+  const open = (rpcs: { url: string }[]) =>
+    connect({ chainId: 46_630, urls: rpcs.map(({ url }) => url), requestsPerSecond: 1_000 }, { log, signal: new AbortController().signal });
+
+  it("goes on without an RPC that hangs, and never uses it when it turns out to be on another chain", async () => {
+    const [hanging, healthy] = [await startRpc(null), await startRpc(46_630)];
+    const client = await open([hanging, healthy]);
+    hanging.chainId = 1;
+    expect(await client.getBlockNumber()).toBe(46_630n);
+  }, 15_000);
+
+  it("refuses an RPC of another chain", async () => {
+    await expect(open([await startRpc(46_630), await startRpc(1)])).rejects.toThrow("is on chain 1, not 46630");
   });
 });
 
