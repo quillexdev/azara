@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { computeEpoch, writeResult } from "./engine.ts";
 import { hashLeaf } from "./leaf.ts";
-import { MAX_UINT256, writeLedger } from "./ledger.ts";
+import { writeLedger } from "./ledger.ts";
 import { proofFor, verifyProof } from "./merkle.ts";
 import {
   breakLedger,
@@ -14,6 +14,7 @@ import {
   referenceOutcome,
 } from "./testing/index.ts";
 import type { Address, FixedLedgerInput, Progress } from "./types.ts";
+import { MAX_UINT256 } from "./values.ts";
 
 const { vectors, broken } = loadVectors();
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);

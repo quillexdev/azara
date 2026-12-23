@@ -1,6 +1,6 @@
 // Random ledgers for comparing engines. The same seed always gives the same ones.
-import { ZERO_ADDRESS } from "../ledger.ts";
 import type { Address, Hex, LedgerInput, Transfer } from "../types.ts";
+import { ZERO_ADDRESS } from "../values.ts";
 
 const STEP = 0x9e3779b97f4a7c15n;
 

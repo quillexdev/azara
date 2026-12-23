@@ -2,8 +2,8 @@
 import { z } from "zod";
 import { AzaraError } from "./errors.ts";
 import { keccak256Hex } from "./keccak.ts";
-import { isDecimal, MAX_UINT256, ZERO_ADDRESS } from "./ledger.ts";
 import type { Address, Hex, Policy } from "./types.ts";
+import { isDecimal, MAX_UINT256, ZERO_ADDRESS } from "./values.ts";
 
 export const MAX_EXCLUDED = 200;
 export const MAX_SHARES = 500;

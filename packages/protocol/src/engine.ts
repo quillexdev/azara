@@ -1,9 +1,10 @@
 // The first engine. It follows the reference in docs/04 section 9 step by step,
 // so that it stops at the same error for the same broken ledger.
-import { hashLedger, fail, LedgerReader, MAX_UINT256, readAddress, readNumber, ZERO_ADDRESS } from "./ledger.ts";
+import { hashLedger, fail, LedgerReader, readAddress, readNumber } from "./ledger.ts";
 import { leafHasher } from "./leaf.ts";
 import { buildTree } from "./merkle.ts";
 import type { Address, EpochResult, Progress } from "./types.ts";
+import { MAX_UINT256, ZERO_ADDRESS } from "./values.ts";
 
 const REPORT_EVERY = 8192;
 

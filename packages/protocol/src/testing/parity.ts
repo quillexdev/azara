@@ -5,9 +5,9 @@ import { StandardMerkleTree } from "@openzeppelin/merkle-tree";
 import { computeEpoch, writeResult } from "../engine.ts";
 import { AzaraError } from "../errors.ts";
 import { hashLeaf } from "../leaf.ts";
-import { ZERO_ADDRESS } from "../ledger.ts";
 import { proofFor, verifyProof } from "../merkle.ts";
 import type { Address, LedgerInput } from "../types.ts";
+import { ZERO_ADDRESS } from "../values.ts";
 import { EngineError, run } from "./reference.mjs";
 
 /** The text an engine printed, or the code of the error it stopped at. */

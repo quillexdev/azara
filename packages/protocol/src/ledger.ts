@@ -4,25 +4,13 @@ import { AzaraError } from "./errors.ts";
 import type { EngineErrorCode } from "./errors.ts";
 import { keccak256Hex } from "./keccak.ts";
 import type { Address, Hex, LedgerHeader, LedgerInput } from "./types.ts";
+import { isAddress, isDecimal, MAX_UINT256, ZERO_ADDRESS } from "./values.ts";
 
-export const ZERO_ADDRESS: Address = "0x0000000000000000000000000000000000000000";
-export const MAX_UINT256 = (1n << 256n) - 1n;
-
-const DECIMAL = /^(0|[1-9][0-9]{0,77})$/;
-const ADDRESS = /^0x[0-9a-f]{40}$/;
 const HASH = /^0x[0-9a-f]{64}$/;
 const NEWLINE = 0x0a;
 
 export function fail(code: EngineErrorCode, message?: string): never {
   throw new AzaraError(code, message);
-}
-
-export function isDecimal(text: string): boolean {
-  return DECIMAL.test(text) && BigInt(text) <= MAX_UINT256;
-}
-
-export function isAddress(text: string): text is Address {
-  return ADDRESS.test(text);
 }
 
 export function readNumber(text: string | undefined): bigint {

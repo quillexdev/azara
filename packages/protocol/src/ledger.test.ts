@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { hashLedger, readLedgerHeader, writeLedger, ZERO_ADDRESS } from "./ledger.ts";
+import { hashLedger, readLedgerHeader, writeLedger } from "./ledger.ts";
 import { loadVectors } from "./testing/index.ts";
 import type { Address, HoldersLedgerInput } from "./types.ts";
+import { ZERO_ADDRESS } from "./values.ts";
 
 const { vectors } = loadVectors();
 const account = (digit: number): Address => `0x${String(digit).repeat(40)}`;

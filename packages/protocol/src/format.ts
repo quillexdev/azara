@@ -1,5 +1,5 @@
 import { AzaraError } from "./errors.ts";
-import { MAX_UINT256 } from "./ledger.ts";
+import { MAX_UINT256 } from "./values.ts";
 
 const AMOUNT = /^(0|[1-9][0-9]*)(?:\.([0-9]+))?$/;
 

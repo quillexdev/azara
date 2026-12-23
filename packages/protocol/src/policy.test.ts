@@ -1,8 +1,8 @@
 import canonicalize from "canonicalize";
 import { describe, expect, test } from "vitest";
 import { keccak256Hex } from "./keccak.ts";
-import { MAX_UINT256, ZERO_ADDRESS } from "./ledger.ts";
 import { canonicalizePolicy, hashPolicy, lowestMinAmount, parsePolicy } from "./policy.ts";
+import { MAX_UINT256, ZERO_ADDRESS } from "./values.ts";
 
 const account = (index: number) => `0x${index.toString(16).padStart(40, "0")}`;
 const accounts = (count: number) => Array.from({ length: count }, (_, i) => account(i + 1));
