@@ -37,7 +37,11 @@ export function Splitters({ distributor, asset, splitters }: Props) {
     }
     setReleased(splitter.address);
     const { splitterAbi } = await import("@azara/protocol/abi");
-    const receipt = await send({ to: splitter.address, abi: splitterAbi, functionName: "release", args: [] }, { done: "Released the funds" });
+    const receipt = await send(
+      { to: splitter.address, abi: splitterAbi, functionName: "release", args: [] },
+      // The asset can refuse the transfer, for example because it has frozen the address of the distributor.
+      { done: "Released the funds", texts: { TransferFailed: `This distributor can't receive ${asset.symbol} right now. Its share waits in the splitter.` } },
+    );
     if (receipt !== null) await follow(splitter);
   };
 
@@ -83,6 +87,9 @@ export function Splitters({ distributor, asset, splitters }: Props) {
   );
 }
 
+/** Both totals only grow, and every release adds to at least one of them. So the larger sum is the newer one. */
+const sumOf = ({ totalReceived, totalShared }: Splitter) => BigInt(totalReceived) + BigInt(totalShared);
+
 const POLL_MS = 2_000;
 /** After that the page shows it on its own, because it refreshes anyway. */
 const MOST_POLLS = 30;
@@ -98,18 +105,17 @@ function useReleased(distributor: Address, splitters: readonly Splitter[]) {
     };
   }, []);
 
-  /** Totals only grow, so the larger ones are the newer ones. */
   const newerOf = (shown: Splitter): Splitter => {
     const found = later.find(({ address }) => address === shown.address);
-    return found !== undefined && BigInt(found.totalReceived) > BigInt(shown.totalReceived) ? found : shown;
+    return found !== undefined && sumOf(found) > sumOf(shown) ? found : shown;
   };
 
-  const follow = async ({ address, totalReceived }: Splitter) => {
+  const follow = async (released: Splitter) => {
     const { api } = await import("@/lib/api.ts");
     for (let polls = 0; polls < MOST_POLLS && isOpen.current; polls += 1) {
       const answer = await api.distributor(distributor, { cache: "no-store" }).catch(() => null);
-      const found = answer?.splitters.find((splitter) => splitter.address === address);
-      if (answer !== null && found !== undefined && BigInt(found.totalReceived) > BigInt(totalReceived)) {
+      const found = answer?.splitters.find(({ address }) => address === released.address);
+      if (answer !== null && found !== undefined && sumOf(found) > sumOf(released)) {
         setLater(answer.splitters);
         return;
       }
