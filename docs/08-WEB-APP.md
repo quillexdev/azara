@@ -161,7 +161,7 @@ Validasi: masa tinjau < periode; pemilik bukan alamat nol; peringatan bila pemil
 Daftar distributor milik dompet. Halaman detail:
 - `Stop this epoch` dengan konfirmasi: `This cancels epoch {id}. Its {total} returns to the pool. You can propose it again later.`
 - `Propose again` setelah pembatalan sendiri.
-- `Schedule new rules`: editor policy yang sama dengan wizard, dengan perbandingan lama dan baru: `Takes effect for the first period that starts after {date}.`
+- `Schedule new rules`: editor policy yang sama dengan wizard, dengan perbandingan lama dan baru: `Takes effect for the first period that starts after {date}.` Di bawahnya: aturan baru mulai setelah sebuah epoch menutup semua periode sebelumnya, dan dana yang masuk sebelum epoch itu masih dibagi menurut aturan lama.
 - `Schedule new operators`, di bagian `Advanced`: `Azara's engines stop serving this distributor after the change.`
 - `Transfer ownership` dua langkah.
 - `Edit profile`.

@@ -38,11 +38,14 @@ Changes that affect future payouts wait <RoleDelay/> before they count. During t
 
 ### New rules
 
-Rules say who gets paid, who is excluded, how long a period is, and which minimums apply. New ones apply to the first period that starts after the delay. They never change an epoch that exists or a period that has already started. Once their own first period has begun, the issuer can't take them back or replace them for that period anymore.
+Rules say who gets paid, who is excluded, how long a period is, and which minimums apply. New ones apply to the first period that starts after the delay. They never change an epoch that exists or a period that has already started. Once the last epoch before them can't be stopped anymore, the issuer can't take them back either.
 
 The contract only stores a hash of the rules. The website publishes the text before the issuer signs, so that everyone can compare the old and the new rules. An issuer who uses the contract directly can leave it out. Then the distributor's page only shows the hash, and Azara proposes no epoch under these rules until the text is published.
 
-New rules start right after an epoch that covers everything before them. This last epoch doesn't wait for the old minimum pool. But there has to be something to pay out: if no funds have arrived, or nobody reaches the old minimum payout, the old rules stay until an epoch can be made. A large enough deposit solves this.
+New rules start right after an epoch that covers everything before them. This last epoch doesn't wait for the old minimum pool, but there has to be something to pay out:
+
+- **No funds have arrived.** The old rules stay, and they also share out what arrives next, even after the delay. To avoid that, the issuer sends a small amount first, waits until its epoch is open, and then sends the rest.
+- **Nobody reaches the old minimum payout.** More funds help until the pool is as large as [one epoch can pay out](#limits-of-one-epoch). If that isn't enough, only other operators or a new distributor help.
 
 ### New operators
 

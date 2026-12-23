@@ -69,8 +69,13 @@ the contract. A distributor whose issuer appoints other operators is not bound b
     distributor's page says that they haven't been published.
 - **New rules start after an epoch that covers everything before them.** This epoch doesn't wait
   for the old minimum pool. But if no funds have arrived, or nobody reaches the old minimum
-  payout, there is no such epoch, and the old rules also decide what comes next.
-  - Solution: a deposit that is large enough, operators of your own, or a new distributor.
+  payout, there is no such epoch, and the old rules stay.
+  - Effect: funds that arrive after the announced date still go to the old recipients. New rules
+    that are due can't be taken back either, also when they turn out to be unusable.
+  - Solution: send a small amount first, wait until its epoch is open, and then send the rest.
+    When nobody reaches the old minimum payout even from the largest pool, only operators of your
+    own or a new distributor help. The website and the API refuse such a minimum for a list of
+    recipients. For the holders of a token, nobody can know it in advance.
 - **The payout asset can have an issuer of its own.** The one of USDG can freeze single addresses
   and pause all transfers.
   - Effect: claims of a frozen account fail, and all claims of a frozen distributor. During a
@@ -83,8 +88,8 @@ the contract. A distributor whose issuer appoints other operators is not bound b
 - Funds that no epoch has reserved can only be paid out through an epoch. If the issuer's key
   and the key of the publisher or the attester are lost, they stay in the distributor.
 - An epoch whose policy file is lost, or whose policy names an asset, network, period or token
-  that Azara doesn't support, cannot be computed by Azara. That can only happen to a distributor
-  that was created without the website. The issuer can appoint operators who settle it in
+  that Azara doesn't support, cannot be computed by Azara. That can only happen when an issuer
+  uses the contracts without the website. The issuer can appoint operators who settle it in
   another way.
 - When Azara replaces its operators, for example after a stolen key, old distributors keep the
   old ones until their issuers schedule the new ones. Their pages say so.

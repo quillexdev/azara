@@ -54,7 +54,9 @@ A splitter is a small contract that sends a fixed percentage of what it receives
 - If the payout asset refuses the transfer to the distributor, for example because its address is frozen, the splitter keeps that share for the next `release()`. The beneficiary still gets the rest.
 - The beneficiary can hand its role over to another address, which has to accept it.
 
-Azara calls `release()` about once an hour, if the amount is worth at least ten times the gas. It doesn't do this for distributors with other operators.
+Azara calls `release()` about once an hour, if the distributor's share is worth at least ten times the gas. It empties at most 20 splitters an hour, so when very many hold funds, they take turns. It doesn't do this for distributors with other operators.
+
+If your own contract creates a splitter, read its address from the event `SplitterCreated`.
 
 ## Which epoch gets the funds
 

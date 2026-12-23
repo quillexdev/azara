@@ -60,7 +60,7 @@ These checks have their limits:
 
 - **The network.** <ChainName/> has one sequencer, which is the server that puts transactions in order. It can delay transactions or leave them out. If it stands still, nobody can claim or cancel, while review periods and claim windows keep running. Azara only uses blocks that the network has already posted to Ethereum.
 - **RPC endpoints.** Azara reads the chain through servers that answer questions about it. The publisher and the attester should use servers of different providers. The [status page](/status) shows whether they do. If both servers are wrong in the same way, both engines compute from the same wrong data.
-- **The payout asset.** The issuer of a token such as USDG can freeze addresses. If yours is frozen, only your claim fails. If the address of a distributor is frozen, all its claims stop. The issuer can also pause the whole token. Then nobody can claim, while the claim windows keep running. Azara can't change that.
+- **The payout asset.** The issuer of a token such as USDG can freeze addresses. If yours is frozen, only your claim fails. If the address of a distributor is frozen, all its claims stop. The issuer can also pause the whole token. Then nobody can claim, while the claim windows keep running. What isn't claimed in time goes into a later epoch. Azara can't change that.
 - **The code of the contracts.** It can't be replaced. That protects you from later changes, but it also means that nobody can repair a mistake in a distributor that already exists. The source code and its tests are public.
 - **The keys of the issuer and the operators.** The table above says what happens if one is stolen.
 

@@ -16,7 +16,7 @@
 | Siapa pun yang bisa membatalkan (issuer, atau pencuri satu kunci operator) menunda payout | Periode yang batal tidak bisa dilewati, hanya dibayar belakangan | Satu epoch lalu mencakup seluruh waktunya, jadi pemegang yang sudah menjual mendapat lebih sedikit daripada dari epoch yang dibatalkan |
 | **Kedua** kunci bocor | Masa tinjau, alarm, issuer bisa membatalkan | Dana hilang bila tidak ada yang bereaksi selama masa tinjau |
 | Issuer berniat buruk | Tidak ada tarik dana. Perubahan peran tertunda 7 hari dan terlihat publik | Setelah jeda, issuer bisa mengarahkan dana yang belum dialokasikan |
-| Issuer mengubah policy untuk periode yang sudah berjalan | Policy yang diumumkan berlaku mulai periode pertamanya dan sejak itu tidak bisa ditarik atau diganti | Di chain hanya ada hash. Selama teksnya belum diterbitkan, tidak ada yang tahu isinya, dan tidak ada epoch menurut policy itu |
+| Issuer mengubah policy untuk periode yang sudah berjalan | Policy yang diumumkan berlaku mulai periode pertamanya. Ia tidak bisa ditarik atau diganti lagi setelah epoch sebelumnya tidak bisa dibatalkan | Selama epoch itu masih ditinjau, issuer bisa membatalkannya dan menarik policy barunya. Kedua periode lalu dibayar menurut policy lama. Di chain hanya ada hash: selama teksnya belum diterbitkan, tidak ada yang tahu isinya, dan tidak ada epoch menurut policy itu |
 | Bug di satu mesin | Dua implementasi harus menghasilkan root sama | Bug yang sama di keduanya |
 | Bug di pembaca log bersama | Rekonsiliasi dengan `totalSupply` dan `balanceOf` | Token yang berbohong konsisten |
 | RPC berbohong | Dua penyedia berbeda | Keduanya salah dengan cara sama |
@@ -26,7 +26,7 @@
 | Aset ERC-20 dibekukan penerbit | Klaim akun itu gagal, akun lain tidak terpengaruh | Bila alamat distributor dibekukan, semua klaim aset itu berhenti. Splitter menyimpan bagiannya dan tetap membayar beneficiary. Bila penerbit menghentikan seluruh token, tidak ada yang bisa mengklaim, sementara jendela klaim terus berjalan |
 | Proof dipakai di tempat lain | Chain, distributor, dan epoch ada di daun | |
 | Situs dipalsukan | Alamat kontrak dan domain di repo, tautan explorer | Phishing tetap mungkin |
-| Nama distributor meniru proyek lain | Label "Name set by the issuer", alamat selalu tampil | |
+| Nama distributor meniru proyek lain | Alamat selalu tampil di samping nama. Di halaman distributor juga label "Name set by the issuer" | |
 | Rantai pasok npm | Versi dikunci, lockfile, `pnpm` dengan skrip instalasi dimatikan kecuali daftar izin, usia rilis minimum 3 hari | |
 | XSS | React, CSP nonce, tanpa HTML dari pengguna | |
 | Rattle sendiri | Tidak pernah penentu tunggal. Verdict diperiksa, hash biner dikunci | |

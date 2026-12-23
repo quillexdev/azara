@@ -220,3 +220,5 @@ Satu pesan, bahasa Indonesia, tanpa jargon:
 > **Yang tersisa untuk Anda:** kirim **{jumlah} ETH testnet** ke `{alamat}` di jaringan Robinhood Chain Testnet (46630). Setelah itu kontrak ter-deploy dan teruji sendiri. Pantau di {url}/launch.
 >
 > Simpan berkas di `.secrets/` ke dua tempat berbeda, lalu hapus dari komputer ini.
+>
+> Agar alarm sampai ke Anda, isi `ALERT_WEBHOOK_URL` di `owner.env`. Tanpa itu, alarm hanya tercatat di log.
