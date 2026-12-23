@@ -60,8 +60,8 @@ const LOOKS = {
 type Expected = {
   id: number;
   look: keyof typeof LOOKS;
-  /** What the table says about claims. */
-  claimed: string;
+  /** What the table says about claims. Null while other flows still claim. */
+  claimed: string | null;
   /** Where it differs from the usual one. */
   timeline?: string[];
 };
@@ -71,7 +71,7 @@ export async function mustShowEpoch(page: Page, { id, look, claimed, timeline }:
   const { status, says, timeline: usual } = LOOKS[look];
   await untilShown(page, `what the page of the distributor says about epoch ${id}`, async () => {
     const row = (await readRows(page, "Epochs")).find(([name]) => name === `Epoch ${id}`);
-    return [row?.[1], row?.[5]];
+    return [row?.[1], claimed === null ? null : row?.[5]];
   }, [status, claimed]);
   await rowsOf(page, "Epochs").getByRole("link", { name: `Epoch ${id}`, exact: true }).click();
   const title = page.getByRole("heading", { level: 1, name: `Epoch ${id}`, exact: true });
@@ -280,11 +280,12 @@ async function scheduleEverything(lab: Lab, rules: Rules): Promise<Examples["bus
   return { address, issuer };
 }
 
-/** Everybody can find any payout: page by page, by address, and in a file. */
+/** An epoch that is open. Everybody can find any of its payouts: page by page, by address, and in a file. */
 async function listPayouts(web: Web, lab: Lab): Promise<void> {
   const { ether: { address, policy } } = await lab.payday();
   const payouts = [...splitPool(POOL, policy)].map(([account, amount]) => ({ account, amount })).sort((a, b) => (a.amount > b.amount ? -1 : 1));
-  await web.visit("W7", `/d/${address}/epochs/1`, async (page) => {
+  await web.visit("W7", `/d/${address}`, async (page) => {
+    await mustShowEpoch(page, { id: 1, look: "open", claimed: null });
     const table = rowsOf(page, "Payouts, the largest first");
     const pages = page.getByRole("navigation", { name: "Pages of payouts" });
     const mustList = (wanted: typeof payouts) => untilShown(page, "the payouts on this page", async () => ({
