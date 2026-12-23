@@ -9,9 +9,11 @@ import { ButtonLink } from "@/components/ui/button-link.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import { EmptyState } from "@/components/ui/empty-state.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
+import { Moment } from "@/components/ui/moment.tsx";
 import { Pager } from "@/components/ui/pager.tsx";
 import { api } from "@/lib/api.ts";
-import { dateText, shortHex } from "@/lib/format.ts";
+import { cx } from "@/lib/classes.ts";
+import { shortHex } from "@/lib/format.ts";
 import { loadFrom, loadPart } from "@/lib/page-data.ts";
 import { distributorPage, epochPage, PAGES } from "@/lib/pages.ts";
 import { directoryPage } from "./directory-query.ts";
@@ -34,7 +36,7 @@ export async function Directory({ query, assets }: Props) {
   const { items, nextCursor } = data;
   if (items.length === 0) return <NothingFound assets={assets} query={query} />;
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <DataTable
         caption="Distributors"
         columns={[
@@ -43,7 +45,7 @@ export async function Directory({ query, assets }: Props) {
           { header: "Recipients", cell: ({ recipients }) => recipientsText(recipients) },
           { header: "Claimed", isNumber: true, cell: ({ claimed, asset: paid }) => <Amount asset={paid} isCompact value={claimed} /> },
           { header: "Last epoch", cell: (item) => <LastEpoch {...item} /> },
-          { header: "Next epoch", isNumber: true, cell: ({ nextPeriodEnd }) => (nextPeriodEnd === null ? "Not known" : dateText(nextPeriodEnd)) },
+          { header: "Next epoch", isNumber: true, cell: ({ nextPeriodEnd }) => <NextEpoch at={nextPeriodEnd} /> },
         ]}
         rowKey={({ address }) => address}
         rows={items}
@@ -62,23 +64,37 @@ function Name({ address, name }: DistributorSummary) {
   return (
     <Link className="group/name flex min-h-11 flex-col justify-center max-sm:pb-1" href={distributorPage(address)} prefetch={false}>
       {name !== null && <span className="font-medium group-hover/name:text-leaf group-hover/name:underline">{name}</span>}
-      <span className={name === null ? "font-mono group-hover/name:text-leaf group-hover/name:underline" : "font-mono text-13 text-muted"}>
+      <span className={cx("font-mono whitespace-nowrap", name === null ? "group-hover/name:text-leaf group-hover/name:underline" : "text-13 text-muted")}>
         {shortHex(address)}
       </span>
     </Link>
   );
 }
 
+/** The number and the status are one link, because the number alone is too small for a finger. */
 function LastEpoch({ address, lastEpoch }: DistributorSummary) {
   if (lastEpoch === null) return <span className="text-muted">None yet</span>;
   const { id, status } = lastEpoch;
   return (
-    <span className="inline-flex flex-wrap items-center gap-x-3 lg:flex-nowrap lg:whitespace-nowrap">
-      <Link className="text-link inline-flex min-h-11 min-w-11 items-center max-sm:justify-end" href={epochPage(address, id)} prefetch={false}>
+    <Link
+      className="group/epoch inline-flex min-h-11 items-center gap-x-3 sm:max-lg:flex-col sm:max-lg:items-start sm:max-lg:justify-center"
+      href={epochPage(address, id)}
+      prefetch={false}
+    >
+      <span className="text-link group-hover/epoch:decoration-2 lg:min-w-8">
         <span className="sr-only">Epoch </span>
         {id}
-      </Link>
+      </span>
       <EpochStatus status={status} />
+    </Link>
+  );
+}
+
+function NextEpoch({ at }: { at: number | null }) {
+  if (at === null) return "Not known";
+  return (
+    <span className="sm:max-lg:whitespace-normal">
+      <Moment at={at} />
     </span>
   );
 }

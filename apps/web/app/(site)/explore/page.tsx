@@ -17,7 +17,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
   const query = readDirectoryQuery(await searchParams);
   const assets = (await getSite()).config?.assets ?? [];
   return (
-    <div className="page-width grid gap-8 pt-12 pb-18">
+    <div className="page-width grid grid-cols-1 gap-8 pt-12 pb-18">
       <div className="grid gap-3">
         <h1 className="text-38">Explore</h1>
         <p className="max-w-measure text-muted">

@@ -133,7 +133,7 @@ checks one after the other.
 | An address | `AddressChip`. `isFull` where the address is the subject of the page |
 | A hash | `HashChip` for a whole one, `HashCompare` for two |
 | Something for the camera of a phone | `QrCode`, dark on light in both themes |
-| Rows | `DataTable`, a list on phones. Numbers and dates get `isNumber` and stay on one line. `DiffTable` and `PolicyDiff` for before and after |
+| Rows | `DataTable`, a list on phones. Numbers get `isNumber` and stay on one line, `Moment` is a date that takes two when it has to. `DiffTable` and `PolicyDiff` for before and after |
 | A long list from the server | `Pager` with links to its first and next page, `SearchForm` for a search that has a link of its own. Both work without JavaScript |
 | Steps in time | `Timeline`, `Countdown`, `Progress` for work that moves on |
 | A state | `EpochStatus`, `PayoutStatusTag`, both made of `StatusTag` |

@@ -59,8 +59,18 @@ export function Splitters({ distributor, asset, splitters }: Props) {
         columns={[
           { header: "Splitter", isTitle: true, cell: ({ address }) => <AddressChip address={address} label="Splitter" /> },
           { header: "Share", isNumber: true, cell: ({ shareBps }) => bpsText(shareBps) },
-          { header: "Received", isNumber: true, cell: ({ totalReceived }) => <Amount asset={asset} isCompact value={totalReceived} /> },
-          { header: "Sent here", isNumber: true, cell: ({ totalShared }) => <Amount asset={asset} isCompact value={totalShared} /> },
+          {
+            header: "Received",
+            isNumber: true,
+            cell: ({ totalReceived, totalShared }) => (
+              <>
+                <Amount asset={asset} isCompact value={totalReceived} />
+                <span className="block text-13 text-muted">
+                  <Amount asset={asset} isCompact value={totalShared} /> sent here
+                </span>
+              </>
+            ),
+          },
           { header: "The rest goes to", cell: ({ beneficiary }) => <AddressChip address={beneficiary} label="Beneficiary" /> },
           ...(transactionsOff === null ? [action] : []),
         ]}

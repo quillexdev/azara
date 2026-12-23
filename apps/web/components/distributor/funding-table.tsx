@@ -4,8 +4,9 @@ import { Amount } from "@/components/ui/amount.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import type { Column } from "@/components/ui/data-table.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
+import { Moment } from "@/components/ui/moment.tsx";
 import { explorer, settings } from "@/lib/config.ts";
-import { bpsText, dateText } from "@/lib/format.ts";
+import { bpsText } from "@/lib/format.ts";
 
 type Item = FundingsResponse["items"][number];
 
@@ -30,7 +31,7 @@ export function FundingTable({ asset, fundings }: { asset: Asset; fundings: read
     <DataTable
       caption="Funds that arrived"
       columns={[
-        { header: "Arrived", isTitle: true, cell: ({ at }) => dateText(at) },
+        { header: "Arrived", isTitle: true, cell: ({ at }) => <Moment at={at} /> },
         {
           header: "From",
           cell: ({ from, splitter }) => (
