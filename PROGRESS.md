@@ -18,16 +18,17 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 - **The pages** were read in four widths and both themes and compared with docs 01, 08 and 09. Repaired
   so far, up to `1c3c057`: addresses with their checksum (D-115), notices on open pages (D-116), the
   weight of `/claim`, and texts. In `ead4f6f`: what the drawing says about its leaves (D-118)
-- **The publisher and the autopilot** are repaired: `7105972`, `e0e0b4b` (D-117) and `e12a64f` (D-119).
-  After that types, lint, 198 unit tests and 147 live tests of the autopilot, 67 of the publisher
+- **The publisher, the autopilot and the attester** are repaired: `7105972`, `e0e0b4b` (D-117), `e12a64f`
+  (D-119) and `239e1be` (D-120). After that types, lint, 198 unit tests and 147 live tests of the
+  autopilot, 67 live tests of the publisher and 79 of the attester
 - **Next action:** take over the results of the four workflows below, each patch read in full before
   it goes to `main`, then a third and complete round of the review (`.run/round3.js`), and more until
   one finds nothing new. Then check everything at the newest commit, write `S8.md` and `S11.md`, tag a
   release candidate and play S9 on it
 - **In parallel:**
-  1. `wf_00ebebcb-56f`: findings about the indexer and the attester are repaired in working copies of
-     their own, and a second engineer checks each patch. Patches in `.run/repairs/`, and the ones to
-     take over are `<group>.final.patch`. Publisher and autopilot are in `main` already
+  1. `wf_00ebebcb-56f`: findings about the indexer are repaired in a working copy of its own, and a
+     second engineer checks the patch. Patches in `.run/repairs/`, and the ones to take over are
+     `<group>.final.patch`. Publisher, autopilot and attester are in `main` already
   2. `wf_7f9e3ab5-cf3`: 40 findings about the pages, in the groups payees, funding and claiming. What
      was decided about them stands in `.run/repairs/decisions-<group>.md`, and what a second reader
      corrected in `.run/repairs/second-reader.md`
