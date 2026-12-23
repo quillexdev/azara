@@ -186,6 +186,35 @@ const openFlows = {
     await waitUntil(page, "Deploying and testing. Nothing to do.");
     return page;
   },
+  async "keeps an open page while the network is away, and refreshes it afterwards"() {
+    const path = `/d/${address("distributor Rose Garden")}`;
+    const page = await open(path, { hasClock: true });
+    await page.waitForLoadState("networkidle");
+    let [refreshes, failures] = [0, 0];
+    page.on("request", (request) => {
+      if (request.headers().rsc === "1" && new URL(request.url()).pathname === path) refreshes += 1;
+    });
+    page.on("requestfailed", () => {
+      failures += 1;
+    });
+    /** Lets time pass, round after round, until this has happened that often. */
+    const until = (count, times) =>
+      expect
+        .poll(async () => {
+          await page.clock.runFor(ROUND_MS);
+          return count();
+        })
+        .toBeGreaterThanOrEqual(times);
+    await until(() => refreshes, 2);
+    await page.context().setOffline(true);
+    failures = 0;
+    await until(() => failures, 3);
+    await expect(title(page)).toHaveText("Rose Garden");
+    await page.context().setOffline(false);
+    refreshes = 0;
+    await until(() => refreshes, 1);
+    return page;
+  },
   async "gives every link an image, also those that lead nowhere"() {
     const distributor = `/d/${address("distributor Rose Garden")}`;
     const nobody = `/d/${address("nobody")}`;
