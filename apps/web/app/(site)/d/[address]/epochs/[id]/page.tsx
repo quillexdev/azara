@@ -154,8 +154,9 @@ export default async function EpochPage({ params, searchParams }: Props) {
             <ErrorState explanation={payouts.explanation} />
           ) : payouts.data.items.length === 0 ? (
             <p className="border-y border-line py-6">
-              This address has no payout in this epoch. It may not have held the token, it may be excluded, or its payout would have been below the
-              minimum.
+              This address has no payout in this epoch.
+              {epoch.policy?.mode === "fixed-split" && " The rules pay a fixed list of addresses."}
+              {epoch.policy?.mode === "holders-twab" && " It may not have held the token, it may be excluded, or its share was too small to pay."}
             </p>
           ) : (
             <PayoutTable epoch={epoch} payouts={payouts.data.items} token={facts.token} />
