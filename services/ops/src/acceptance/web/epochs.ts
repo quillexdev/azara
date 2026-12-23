@@ -50,7 +50,7 @@ const OPENED = ["Period closed", "Proposed", "Attested", "Claims open", "Claims 
 const LOOKS = {
   proposed: { status: "Proposed", says: /^The publisher has proposed this epoch\. The attester hasn't confirmed it yet\.$/, timeline: OPENED },
   stale: { status: "Expired proposal", says: /^The attester didn't confirm it within .+, so anyone can cancel it\.$/, timeline: ["Period closed", "Proposed", "Proposal expired"] },
-  review: { status: "In review", says: /^The attester reached the same result\. The issuer can still stop the epoch\. Claims open in .+\.$/, timeline: OPENED },
+  review: { status: "In review", says: /^The attester (reached the same result|has confirmed it)\. The issuer can still stop the epoch\. Claims open in .+\.$/, timeline: OPENED },
   open: { status: "Open", says: /^Recipients can claim until .+ UTC\. Nobody can stop the epoch anymore\.$/, timeline: OPENED },
   ended: { status: "Ended", says: /^The claim window is over, so claims no longer work\.$/, timeline: OPENED },
   closed: { status: "Closed", says: /^The claim window is over\. What nobody claimed has been released for a later epoch\.$/, timeline: [...OPENED, "Closed"] },
