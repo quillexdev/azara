@@ -96,8 +96,8 @@ Dompet uji: skrip awal mendaftarkan penyedia EIP-6963 yang ditandatangani kunci 
 | W11 | Recompute cocok, dan root dibaca dari RPC, bukan API |
 | W12 | Recompute dengan ledger rusak menampilkan `No match` |
 | W13 | Manage: batal, usul ulang, jadwal policy, operator, profil |
-| W14 | API mati: keadaan galat yang benar |
-| W15 | axe: 0 pelanggaran serius di semua halaman, tema terang dan gelap |
+| W14 | API mati bagi peramban: keadaan galat yang benar, sementara klaim, pembuatan, dan pembatalan tetap bekerja. API yang mati bagi server web diuji dengan API tiruan: `apps/web/test/flows/wallet-pages.mjs`, skenario `down` |
+| W15 | axe: 0 pelanggaran serius di semua halaman, tema terang dan gelap. Halaman pembuka production diperiksa PRE7 (§4) dan `apps/web/test/flows/texts-and-reports.mjs`, skenario `closed` |
 | W16 | Lebar 360, 768, 1280, 1920: tidak ada gulir samping. Simpan tangkapan layar dan **lihat satu per satu** |
 | W17 | Navigasi papan tik untuk claim dan wizard |
 | W18 | Lighthouse memenuhi `08` §15 |

@@ -112,8 +112,10 @@ async function visit<T>(site: Site, path: string, use: (page: Page) => Promise<T
   });
 }
 
-/** Opens a browser that may see the site while it is still closed. It is gone afterwards, whatever happens. */
-export async function withBrowser<T>({ url, secret, signal }: Omit<Site, "log">, use: (context: BrowserContext) => Promise<T>): Promise<T> {
+/** Opens a browser, which is gone afterwards, whatever happens. Without the secret it sees what everybody sees. */
+export async function withBrowser<T>(
+  { url, secret, signal }: Pick<Site, "url" | "signal"> & { secret: string | null }, use: (context: BrowserContext) => Promise<T>,
+): Promise<T> {
   signal.throwIfAborted();
   const browser = await chromium.launch();
   const close = () => void browser.close();
@@ -121,7 +123,7 @@ export async function withBrowser<T>({ url, secret, signal }: Omit<Site, "log">,
   try {
     const context = await browser.newContext({ baseURL: url });
     context.setDefaultTimeout(PATIENCE_MS);
-    await context.addCookies([{ name: PREVIEW_COOKIE, value: signPreview(secret), url, httpOnly: true }]);
+    if (secret !== null) await context.addCookies([{ name: PREVIEW_COOKIE, value: signPreview(secret), url, httpOnly: true }]);
     return await use(context);
   } finally {
     signal.removeEventListener("abort", close);

@@ -22,6 +22,7 @@ import { must, mustEqual, present } from "./check.ts";
 import { crawl, findBroken, PAGES } from "./content/crawl.ts";
 import { EVERYWHERE, runScenarios, stageOf, TEST_NETWORKS } from "./runner.ts";
 import type { Notes, Scenario } from "./runner.ts";
+import { lookAround } from "./web/look.ts";
 
 type EarlyRun = Run<z.infer<z.ZodObject<typeof opsVariables>>>;
 
@@ -166,6 +167,14 @@ async function keepClosed({ run, api }: Early, { evidence }: Notes): Promise<voi
     const page = await context.newPage();
     mustEqual("the answer of /launch", (await page.goto("/launch", { timeout: PAGE_WITHIN_MS }))?.status(), 404);
   });
+  // The first page that the public ever sees. The web suite only knows the open site.
+  const found = await withBrowser({ ...siteOf(run), secret: null }, async (context) => {
+    const page = await context.newPage();
+    await page.goto("/", { timeout: PAGE_WITHIN_MS });
+    await page.getByRole("heading", { level: 1, name: "Azara opens soon." }).waitFor();
+    return await lookAround(page, "opening");
+  });
+  mustEqual("what is wrong with the opening page", found, { overflow: [], violations: [] });
   evidence({ home: home.status, launch: 404 });
 }
 

@@ -11,7 +11,8 @@ import { changeOneByte } from "../faults/lies.ts";
 import { NOWHERE } from "../runner.ts";
 import type { Notes } from "../runner.ts";
 import { claimLink } from "./claims.ts";
-import { findOverflow, findViolations, settle, takePictures } from "./look.ts";
+import { lookAround, takePictures } from "./look.ts";
+import type { Look } from "./look.ts";
 import { between } from "./outage.ts";
 import { chooseFile, connect, expect, sectionOf } from "./pages.ts";
 import { recompute, sendLedger } from "./recompute.ts";
@@ -21,11 +22,6 @@ import { passOn } from "./visits.ts";
 import type { VisitOptions } from "./visits.ts";
 import { answerTo, create, fieldOf, goOn, NOT_READ_YET, PROMISES, QUESTIONS } from "./wizard.ts";
 
-const WIDTHS = [360, 768, 1_280, 1_920];
-/** The rules of axe depend on the theme, and on whether there is room for a table. */
-const CHECKED_WIDTHS = [360, 1_280];
-const HEIGHT = 900;
-const THEMES = ["light", "dark"] as const;
 const PAGES_FOLDER = "pages";
 
 /** One page in one state. */
@@ -39,11 +35,9 @@ export type Stop = Pick<VisitOptions, "status" | "wallet" | "intercept" | "expec
   isWindow?: boolean;
 };
 
-export type Tour = {
+export type Tour = Look & {
   stops: number;
   pictures: number;
-  overflow: string[];
-  violations: string[];
   /** Why a page had to be opened a second time. */
   repeatedAfter: string[];
   /** What could not be looked at, even then. */
@@ -59,26 +53,14 @@ export async function takeTour({ folder, log, signal, visit }: Web, stops: reado
   await mkdir(target, { recursive: true });
   const tour: Tour = { stops: stops.length, pictures: 0, overflow: [], violations: [], repeatedAfter: [], failed: [] };
   const look = async ({ name, path: address, act, isWindow = false, ...options }: Stop) => {
-    const overflow: string[] = [];
-    const violations = new Map<string, string[]>();
     let pictures = 0;
-    await visit(`W16-${name}`, address, async (page) => {
+    const found = await visit(`W16-${name}`, address, async (page) => {
       await act?.(page);
-      for (const colorScheme of THEMES) {
-        await page.emulateMedia({ colorScheme });
-        for (const width of WIDTHS) {
-          await page.setViewportSize({ width, height: HEIGHT });
-          await settle(page);
-          const view = `${name}-${width}-${colorScheme}`;
-          pictures += (await takePictures(page, target, view, isWindow)).length;
-          const tooWide = await findOverflow(page);
-          if (tooWide.length > 0) overflow.push(`${view}: ${tooWide.join(" | ")}`);
-          if (!CHECKED_WIDTHS.includes(width)) continue;
-          for (const violation of await findViolations(page)) violations.set(violation, [...(violations.get(violation) ?? []), view]);
-        }
-      }
+      return await lookAround(page, name, async (view) => {
+        pictures += (await takePictures(page, target, view, isWindow)).length;
+      });
     }, { visitor: { locale: "en-US", timezoneId: "UTC" }, ...options });
-    return { overflow, pictures, violations: [...violations].map(([violation, views]) => `${violation}, on ${views.join(" ")}`) };
+    return { ...found, pictures };
   };
   await Promise.all(stops.map(async (stop) => {
     const explain = (error: unknown) => {

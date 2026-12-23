@@ -6,6 +6,11 @@ import type { Page } from "@playwright/test";
 import { z } from "zod";
 import { expect } from "./pages.ts";
 
+const WIDTHS = [360, 768, 1_280, 1_920];
+/** The rules of axe depend on the theme, and on whether there is room for a table. */
+const CHECKED_WIDTHS = [360, 1_280];
+const HEIGHT = 900;
+const THEMES = ["light", "dark"] as const;
 /** Some pages never fall silent, so this is how long to wait for it. */
 const SETTLE_MS = 3_000;
 /** What a page needs to draw a change. */
@@ -27,7 +32,7 @@ const FIND_OVERFLOW = `(() => {
 })()`;
 
 /** Waits until the page has everything and has drawn it. */
-export async function settle(page: Page): Promise<void> {
+async function settle(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle", { timeout: SETTLE_MS }).catch(() => undefined);
   await expect(page.locator(PLACEHOLDER), "parts of the page are still loading").toHaveCount(0);
   await page.waitForTimeout(DRAWING_MS);
@@ -61,4 +66,27 @@ export async function takePictures(page: Page, folder: string, name: string, isW
     names.push(file);
   }
   return names;
+}
+
+/** What is wrong with a page, and in which of its views. */
+export type Look = { overflow: string[]; violations: string[] };
+
+/** Looks at a page in both themes and four widths. `onView` may keep a picture of each view. */
+export async function lookAround(page: Page, name: string, onView?: (view: string) => Promise<void>): Promise<Look> {
+  const overflow: string[] = [];
+  const violations = new Map<string, string[]>();
+  for (const colorScheme of THEMES) {
+    await page.emulateMedia({ colorScheme });
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: HEIGHT });
+      await settle(page);
+      const view = `${name}-${width}-${colorScheme}`;
+      await onView?.(view);
+      const tooWide = await findOverflow(page);
+      if (tooWide.length > 0) overflow.push(`${view}: ${tooWide.join(" | ")}`);
+      if (!CHECKED_WIDTHS.includes(width)) continue;
+      for (const violation of await findViolations(page)) violations.set(violation, [...(violations.get(violation) ?? []), view]);
+    }
+  }
+  return { overflow, violations: [...violations].map(([violation, views]) => `${violation}, on ${views.join(" ")}`) };
 }

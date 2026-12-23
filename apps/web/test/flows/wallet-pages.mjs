@@ -1076,6 +1076,21 @@ const down = {
     }
     return page;
   },
+  async "says so on every page that the server fills with data, and lets everybody try again"() {
+    const page = await open("/");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Revenue payouts anyone can recompute.");
+    await expect(page.getByRole("region", { name: "Live numbers" })).toHaveCount(0);
+    for (const [path, title] of [
+      ["/explore", "Explore"], [`/d/${ROSE_GARDEN}`, /^Distributor 0x/], [`/d/${ROSE_GARDEN}/epochs/1`, "Epoch 1"], ["/status", "Status"],
+    ]) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+      const explanation = main(page).getByRole("alert").filter({ hasText: "We can't load this right now. Your funds aren't affected." });
+      await expect(explanation.getByRole("button", { name: "Try again" })).toBeVisible();
+      await expect(main(page).getByRole("table")).toHaveCount(0);
+    }
+    return page;
+  },
 };
 
 /** What is still on its way when a page closes has nobody left to answer. */

@@ -7,7 +7,7 @@ import type { Browser, Page } from "@playwright/test";
 import { toHex } from "viem";
 import type { TransactionReceipt } from "viem";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
-import { findOverflow, findViolations, takePictures } from "./look.ts";
+import { findOverflow, findViolations, lookAround, takePictures } from "./look.ts";
 import { mustExplain, readAmounts, readRows, rowsOf, sectionOf, sendBy, tabTo, untilShown } from "./pages.ts";
 
 let browser: Browser;
@@ -113,6 +113,12 @@ it("finds what makes a page too wide, and the rules that it breaks", async () =>
   await show(`<p style="width: 500px" id="wide">Long</p><img src="data:,">`, async (page) => {
     expect(await findOverflow(page)).toEqual([expect.stringContaining("of 360"), expect.stringContaining("id=\"wide\"")]);
     expect(await findViolations(page)).toEqual([expect.stringMatching(/^image-alt \(critical\): .+, 1 times, first <img/)]);
+
+    const views: string[] = [];
+    const { overflow, violations } = await lookAround(page, "terms", (view) => Promise.resolve(void views.push(view)));
+    expect(views).toEqual(["light", "dark"].flatMap((theme) => [360, 768, 1_280, 1_920].map((width) => `terms-${width}-${theme}`)));
+    expect(overflow).toEqual([expect.stringMatching(/^terms-360-light: /), expect.stringMatching(/^terms-360-dark: /)]);
+    expect(violations).toEqual([expect.stringMatching(/^image-alt .+, on terms-360-light terms-1280-light terms-360-dark terms-1280-dark$/)]);
   });
 });
 

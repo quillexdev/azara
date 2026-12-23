@@ -4,6 +4,7 @@
 //   pnpm --filter @azara/web run pictures --scenarios live,closed,mismatch --then "node --input-type=module - < ../../apps/web/test/flows/texts-and-reports.mjs"
 import { chromium, expect as base } from "@playwright/test";
 import { opensWhileClosed } from "../../apps/web/lib/gate.ts";
+import { lookAround } from "./src/acceptance/web/look.ts";
 import { launchOf } from "../../apps/web/test/fixture-launch.mjs";
 import { address, FACTORY } from "../../apps/web/test/fixture-world.mjs";
 
@@ -255,6 +256,7 @@ const closedFlows = {
         return await page.getByRole("heading", { level: 1 }).innerText();
       }, { timeout: 60_000 })
       .toBe("Azara opens soon.");
+    expect(await lookAround(page, "opening")).toEqual({ overflow: [], violations: [] });
     for (const path of TEXTS) {
       expect([path, (await page.goto(path)).status(), new URL(page.url()).pathname]).toEqual([path, 200, path]);
       const links = await page.evaluate(() => [...document.querySelectorAll("a[href]")].filter(({ origin }) => origin === window.location.origin).map(({ pathname }) => pathname));
