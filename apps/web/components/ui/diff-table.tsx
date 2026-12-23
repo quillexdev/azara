@@ -26,7 +26,7 @@ export function DiffTable({ caption, beforeLabel = "Now", afterLabel = "After th
       </thead>
       <tbody className="max-sm:block" role="rowgroup">
         {rows.map(({ label, before, after, hasChanged }) => (
-          <tr className="border-b border-line align-top max-sm:grid max-sm:gap-1 max-sm:py-3" key={label} role="row">
+          <tr className="border-b border-line align-baseline max-sm:grid max-sm:gap-1 max-sm:py-3" key={label} role="row">
             <th className="py-3 pr-6 text-left font-medium max-sm:p-0" role="rowheader" scope="row">
               {label}
               {hasChanged && <span className="ml-2 font-normal text-warn">Changed</span>}
@@ -46,7 +46,7 @@ export function DiffTable({ caption, beforeLabel = "Now", afterLabel = "After th
 
 function DiffCell({ label, isMuted, children }: { label: string; isMuted: boolean; children: ReactNode }) {
   return (
-    <td className={cx("py-3 pr-6 wrap-anywhere last:pr-0 max-sm:flex max-sm:gap-4 max-sm:p-0", isMuted && "text-muted")} role="cell">
+    <td className={cx("py-3 pr-6 wrap-anywhere last:pr-0 max-sm:flex max-sm:items-baseline max-sm:gap-4 max-sm:p-0", isMuted && "text-muted")} role="cell">
       <span aria-hidden="true" className="w-32 shrink-0 text-muted sm:hidden">
         {label}
       </span>
