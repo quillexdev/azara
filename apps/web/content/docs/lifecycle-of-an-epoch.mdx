@@ -45,6 +45,8 @@ If the ledger or the rules are wrong, the attester cancels the epoch at once. If
 - **The attester cancels it.** The publisher deletes its copy of the transfers, reads them again and proposes a second time. If the attester refuses that too, the period stays on hold until Azara has found the reason.
 - **The proposal expires.** After <StaleAfter/> without an answer from the attester, anyone can cancel it. Azara does so by itself and proposes the period again.
 
+More periods may have ended by the time a stopped period is proposed again. Then one epoch covers them all, and the shares follow the balances over the whole time. People who have sold in the meantime get less than the stopped epoch would have paid them, and people who have bought get more.
+
 ## Periods on hold
 
 Sometimes a period can't be paid out yet. The distributor's page then shows one of these reasons. The funds stay in the distributor in the meantime.
@@ -64,7 +66,7 @@ New rules don't solve a period that is on hold. They only apply to a period that
 
 Two things make a period join the next one instead of getting an epoch of its own:
 
-- The pool is smaller than the minimum that the issuer set.
+- The pool is smaller than the minimum that the issuer set. The last period before [new rules](/docs/roles-and-limits#new-rules) doesn't wait for this minimum.
 - Nobody would get a payout, for example because all amounts are below the minimum payout.
 
 Nothing is lost. The next epoch covers both periods and splits everything that has arrived until then.

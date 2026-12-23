@@ -51,6 +51,7 @@ A splitter is a small contract that sends a fixed percentage of what it receives
 - Only the payout asset is shared. Other tokens belong to the beneficiary.
 - Anyone can call `release()`. It sends the distributor's share on and notes down the rest for the beneficiary.
 - Anyone can call `withdraw()`. It sends that rest to the beneficiary.
+- If the payout asset refuses the transfer to the distributor, for example because its address is frozen, the splitter keeps that share for the next `release()`. The beneficiary still gets the rest.
 - The beneficiary can hand its role over to another address, which has to accept it.
 
 Azara calls `release()` about once an hour, if the amount is worth at least ten times the gas. It doesn't do this for distributors with other operators.

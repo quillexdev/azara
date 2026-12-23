@@ -28,9 +28,9 @@ A wrong payout opens only if both operators sign it and the issuer misses it dur
 | If this happens | What it leads to |
 |---|---|
 | The publisher's key is stolen | The thief can propose false epochs. The attester refuses them, so nobody gets paid wrongly. But payouts can stand still until the issuer replaces the operators |
-| The attester's key is stolen | The thief can cancel every epoch before claims open. Nobody gets paid wrongly, but payouts stand still until the issuer replaces the operators |
+| The attester's key is stolen | The thief can cancel every epoch before claims open. Payouts stand still until the issuer replaces the operators. The next epoch then covers the whole time, so people who sold in the meantime get less than they would have |
 | Both keys are stolen | The thief can take everything in the distributor that no epoch has reserved, if nobody cancels the false epoch during its review. Azara's services try to, and the issuer can. The limits below don't help here, because the contract doesn't know them |
-| The issuer turns against its recipients | It can cancel every epoch during review, so that nobody gets paid. It can also appoint its own operators. After <RoleDelay/> they decide who gets the funds that no epoch has reserved. The distributor's page announces this change for the whole time |
+| The issuer turns against its recipients | It can cancel every epoch during review, so that nobody gets paid, or only later and by the balances over a longer time. It can also appoint its own operators. After <RoleDelay/> they decide who gets the funds that no epoch has reserved. The distributor's page announces this change for the whole time |
 | The issuer's key is stolen | The thief can do the same, and can also hand the distributor to an address of their own. Then the issuer can't stop anything anymore |
 | The issuer's key is lost | Nobody can stop an epoch for the issuer, change the rules or replace the operators anymore. If Azara then stops as well, the funds that no epoch has reserved stay in the distributor for good |
 | Azara stops its services | There are no new epochs until the issuer appoints other operators. Open epochs can be claimed [without this website](/docs/claim-without-this-website), as long as somebody has a copy of the ledger |
@@ -60,7 +60,7 @@ These checks have their limits:
 
 - **The network.** <ChainName/> has one sequencer, which is the server that puts transactions in order. It can delay transactions or leave them out. If it stands still, nobody can claim or cancel, while review periods and claim windows keep running. Azara only uses blocks that the network has already posted to Ethereum.
 - **RPC endpoints.** Azara reads the chain through servers that answer questions about it. The publisher and the attester should use servers of different providers. The [status page](/status) shows whether they do. If both servers are wrong in the same way, both engines compute from the same wrong data.
-- **The payout asset.** The issuer of a token such as USDG can freeze addresses. If yours is frozen, only your claim fails. If the address of a distributor is frozen, all its claims stop. Azara can't change that.
+- **The payout asset.** The issuer of a token such as USDG can freeze addresses. If yours is frozen, only your claim fails. If the address of a distributor is frozen, all its claims stop. The issuer can also pause the whole token. Then nobody can claim, while the claim windows keep running. Azara can't change that.
 - **The code of the contracts.** It can't be replaced. That protects you from later changes, but it also means that nobody can repair a mistake in a distributor that already exists. The source code and its tests are public.
 - **The keys of the issuer and the operators.** The table above says what happens if one is stolen.
 

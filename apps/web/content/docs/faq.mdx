@@ -64,17 +64,17 @@ Not directly. No function lets the issuer withdraw the payout asset. But the iss
 
 ### Can a project change the rules?
 
-Yes, for later periods. New rules are visible for <RoleDelay/> before they count, and they never change a period that has already started.
+Yes, for later periods. A project has to announce new rules at least <RoleDelay/> before they count, and they never change a period that has already started. What it announces on chain is only a hash. The website publishes the text together with it. If a project leaves the text out, the distributor's page says so, and nothing is paid out under the new rules until everyone can read them.
 
 ### Can a project stop my payout?
 
-It can cancel an epoch until claims open. The funds then return to the pool, and the project can ask for a new proposal. It can't change who gets how much, and it can't stop an epoch once claims are open.
+It can cancel an epoch until claims open, but not once they are open. The funds then return to the pool, and the project can ask for a new proposal. If another period has ended by then, one epoch covers both, and the shares follow the balances over the whole time. So if you have sold your tokens since, you get less than the stopped epoch would have paid you.
 
 ## Azara
 
 ### Who runs the publisher and the attester?
 
-Azara runs both for every distributor that is created on this website. They are separate services. Each has its own key and its own engine, and reads the chain for itself. So one stolen key, or a mistake in one of the engines, isn't enough for a wrong payout. But the same people run both. [Security](/security) says what this means.
+Azara runs both for every distributor that is created on this website. They are separate services. Each has its own key and its own engine, and reads the chain for itself. So one stolen key, or a mistake in one of the engines, isn't enough to pay the wrong people. It can only hold payouts up. But the same people run both. [Security](/security) says what this means.
 
 ### What happens if Azara stops operating?
 

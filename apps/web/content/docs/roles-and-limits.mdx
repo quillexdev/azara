@@ -34,11 +34,15 @@ A payout can only go to another address if the recipient itself asks for it.
 
 ## Changes take time
 
-Changes that affect future payouts wait <RoleDelay/> before they count. During this time they are shown at the top of the distributor's page, so everyone can see what will change. The issuer can take a change back until it takes effect. Scheduling another one replaces the first and starts the delay again.
+Changes that affect future payouts wait <RoleDelay/> before they count. During this time they are shown at the top of the distributor's page. The issuer can take a change back until it takes effect. If it schedules another one before that, this replaces the first and starts the delay again.
 
 ### New rules
 
-Rules say who gets paid, who is excluded, how long a period is, and which minimums apply. New ones apply to the first period that starts after the delay. They never change an epoch that exists or a period that has already started.
+Rules say who gets paid, who is excluded, how long a period is, and which minimums apply. New ones apply to the first period that starts after the delay. They never change an epoch that exists or a period that has already started. Once their own first period has begun, the issuer can't take them back or replace them for that period anymore.
+
+The contract only stores a hash of the rules. The website publishes the text before the issuer signs, so that everyone can compare the old and the new rules. An issuer who uses the contract directly can leave it out. Then the distributor's page only shows the hash, and Azara proposes no epoch under these rules until the text is published.
+
+New rules start right after an epoch that covers everything before them. This last epoch doesn't wait for the old minimum pool. But there has to be something to pay out: if no funds have arrived, or nobody reaches the old minimum payout, the old rules stay until an epoch can be made. A large enough deposit solves this.
 
 ### New operators
 
