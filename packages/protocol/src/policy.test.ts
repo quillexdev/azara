@@ -4,7 +4,7 @@ import { keccak256Hex } from "./keccak.ts";
 import { canonicalizePolicy, hashPolicy, largestPayout, lowestMinAmount, parsePolicy } from "./policy.ts";
 import { MAX_UINT256, ZERO_ADDRESS } from "./values.ts";
 
-const account = (index: number) => `0x${index.toString(16).padStart(40, "0")}`;
+const account = (index: number) => `0x${index.toString(16).padStart(40, "0")}` as const;
 const accounts = (count: number) => Array.from({ length: count }, (_, i) => account(i + 1));
 
 const HOLDERS = {

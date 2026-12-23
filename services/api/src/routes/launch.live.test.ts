@@ -105,6 +105,7 @@ describe("what staging and production tell each other", () => {
   const sign = (secret = SECRET, path = INTERNAL, at?: number) => signRequest(secret, { method: "GET", path }, at);
 
   it("is told to the other one", async () => {
+    await writeSetting(world.db, "gate", gate);
     const response = await ask(staging, sign());
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     const told = await read(peerLaunchResponse, response);

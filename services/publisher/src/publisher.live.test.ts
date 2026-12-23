@@ -588,7 +588,7 @@ describe("a crash", () => {
 it("raises an alarm when a proposal fails again and again", async () => {
   const azara = await deployAzara(chain);
   const call = () => Promise.reject(new Error("the connection broke"));
-  const { db, index, publish, jobs, alerts } = await start(azara, { client: { ...chain.reader, call } as PublicClient });
+  const { db, index, publish, jobs, alerts } = await start(azara, { client: { ...chain.reader, call } });
   const { address } = await open(azara, db, fixed());
   await chain.wait(PERIOD);
   await index();
