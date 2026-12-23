@@ -36,8 +36,8 @@ export default async function VerifyPage({ searchParams }: { searchParams: Promi
         <div className="grid content-start gap-3">
           <h2 className="text-21">What it doesn&apos;t show</h2>
           <p>
-            Whether the ledger is complete. The attester checks that before it confirms an epoch, by building its own ledger from
-            its own data source.
+            Whether the ledger is complete. Azara&apos;s attester checks that before it confirms an epoch, by building its own ledger
+            from its own data source.
           </p>
           <p>
             <Link className="text-link" href={to("/docs/recompute-from-the-command-line#what-a-match-tells-you-and-what-it-doesnt")}>

@@ -101,7 +101,7 @@ function Computed({ outcome, isFile }: { outcome: Computation; isFile: boolean }
       {isMatch === true && (
         <p className="max-w-measure text-15 text-muted">
           A match shows that this ledger is the one whose hash is stored on chain, and that the root follows from it. It doesn&apos;t
-          show that the ledger is complete. The attester checks that.{" "}
+          show that the ledger is complete. Checking that is the attester&apos;s job.{" "}
           <Link className="text-link" href={to("/docs/recompute-from-the-command-line#what-a-match-tells-you-and-what-it-doesnt")}>
             What a match tells you
           </Link>
