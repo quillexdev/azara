@@ -9,15 +9,18 @@
 //   --rotate-treasury      replaces only the Treasury, for another factory. Needs the backup
 //   --to-folder <folder>   writes the variables into files instead of Railway
 //   --backups <folder>     where the backup goes, .secrets of the repository by default
-import { existsSync, readFileSync } from "node:fs";
+//   --list <file>          where the addresses go, .run/<environment>.wallets.txt by default, because
+//                          set-environment.mjs reads them there. It is only written at the end
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire, registerHooks } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { findStrangers } from "../src/lockfile.ts";
+import { findStrangers, hasPackage, lockedInstead } from "../src/lockfile.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const VIEM = "2.58.14";
+const INSTALL = `pnpm --dir .run/wallets --ignore-workspace add --save-exact viem@${VIEM}`;
 
 /** The repository has no installed packages on this computer, so viem has a folder of its own. */
 function prepareViem() {
@@ -31,17 +34,24 @@ function prepareViem() {
   }
   if (version !== VIEM) {
     throw new Error(
-      `viem ${VIEM} is needed, and ${version ?? "none"} was found. Create the folder .run/wallets, then run: ` +
-        `pnpm --dir .run/wallets --ignore-workspace add --save-exact viem@${VIEM}`,
+      `viem ${VIEM} is needed, and ${version ?? "none"} was found. Create the folder .run/wallets, then run: ${INSTALL}`,
     );
   }
   if (!isSeparate) return;
   const [theirs, ours] = [path.dirname(own), ROOT].map((folder) => readFileSync(path.join(folder, "pnpm-lock.yaml"), "utf8"));
+  for (const [place, lockfile] of [[".run/wallets", theirs], ["this repository", ours]]) {
+    if (hasPackage(lockfile, `viem@${VIEM}`)) continue;
+    throw new Error(
+      `No wallets were made, because pnpm-lock.yaml of ${place} doesn't name viem ${VIEM} in a form that this script can read. ` +
+        "So nobody can say whether its packages are the right ones. Use the version of pnpm that package.json of this repository names.",
+    );
+  }
   const strangers = findStrangers(theirs, ours);
   if (strangers.length > 0) {
     throw new Error(
       `No wallets were made, because .run/wallets has packages that pnpm-lock.yaml of this repository doesn't: ${strangers.join(", ")}. ` +
-        "Add them there in the locked version, with the same command.",
+        "Delete that folder and create it again. Then add the locked versions in one command, because a second one leaves the others in place: " +
+        [INSTALL, ...lockedInstead(strangers, ours, `viem@${VIEM}`)].join(" "),
     );
   }
   const parentURL = pathToFileURL(own).href;
@@ -58,6 +68,7 @@ try {
       "rotate-treasury": { type: "boolean", default: false },
       "to-folder": { type: "string" },
       backups: { type: "string", default: path.join(ROOT, ".secrets") },
+      list: { type: "string" },
     },
   });
   const { environment, rotate, backups } = values;
@@ -66,12 +77,15 @@ try {
   }
   prepareViem();
   const { createWallets, folderTarget, openBackup, railwayTarget, replaceTreasury, storeWallets } = await import("../src/wallets.ts");
-  const target = values["to-folder"] === undefined ? railwayTarget(environment, ROOT) : folderTarget(values["to-folder"]);
+  const folder = values["to-folder"];
+  const target = folder === undefined ? railwayTarget(environment, ROOT) : folderTarget(folder);
   const isTreasuryOnly = values["rotate-treasury"];
   const wallets = isTreasuryOnly ? replaceTreasury(openBackup(environment, backups)) : createWallets(environment);
   const files = storeWallets(wallets, { target, backups, rotation: isTreasuryOnly ? "treasury" : rotate ? "all" : "none" });
-  for (const [name, address] of Object.entries(wallets.addresses)) console.log(`${name.padEnd(14)}${address}`);
-  console.log(`\nBackup    ${files.backup}\nPassword  ${files.password}`);
+  const addresses = Object.entries(wallets.addresses).map(([name, address]) => `${name.padEnd(14)}${address}`).join("\n");
+  const list = values.list ?? (folder === undefined ? path.join(ROOT, ".run", `${environment}.wallets.txt`) : path.join(folder, "wallets.txt"));
+  console.log(`${addresses}\n\nBackup    ${files.backup}\nPassword  ${files.password}\nList      ${list}`);
+  writeFileSync(list, `${addresses}\n`);
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

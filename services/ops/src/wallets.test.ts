@@ -115,6 +115,12 @@ describe("create-wallets.mjs", { timeout }, () => {
     const secrets = [publisher.PUBLISHER_PRIVATE_KEY, attester.ATTESTER_PRIVATE_KEY, ops.DEPLOYER_PRIVATE_KEY, ops.TEST_MNEMONIC, password];
     for (const secret of secrets) expect(first.output).not.toContain(secret);
     expect(first.output).toContain(ops.PUBLISHER_ADDRESS);
+    const list = () => readFileSync(path.join(target, "wallets.txt"), "utf8");
+    const listed = list();
+    expect(listed.trim().split("\n").map((line) => /^(\w+) +0x[0-9a-f]{40}$/.exec(line)?.[1])).toEqual([
+      "Treasury", "Publisher", "Attester", "AzaraFactory", "StagingUSD", "StagingToken",
+    ]);
+    expect(first.output).toContain(listed);
     for (const file of ["staging.wallets.enc", "staging.password.txt"]) expect(statSync(path.join(backups, file)).mode & 0o777).toBe(0o600);
 
     const opened = path.join(folder, "opened.json");
@@ -131,7 +137,7 @@ describe("create-wallets.mjs", { timeout }, () => {
     const second = runScript("create-wallets", args);
     expect(second.status).toBe(1);
     expect(second.output).toContain("staging has wallets already, and nothing was changed: PUBLISHER_PRIVATE_KEY of publisher");
-    expect(readFileSync(path.join(target, "ops.env"), "utf8")).toBe(before);
+    expect([readFileSync(path.join(target, "ops.env"), "utf8"), list()]).toEqual([before, listed]);
 
     expect(runScript("create-wallets", [...args, "--rotate"]).status).toBe(0);
     expect(valuesOf(target, "ops").DEPLOYER_PRIVATE_KEY).not.toBe(ops.DEPLOYER_PRIVATE_KEY);
@@ -195,7 +201,9 @@ describe("create-wallets.mjs", { timeout }, () => {
 
   it("hands every key to its service through the input of the tool", () => {
     const { bin, calls } = fakeRailway("railway-1", { publisher: { RPC_URLS_A: "https://rpc.example" } });
-    const { status, output } = runScript("create-wallets", ["--environment", "production", "--backups", path.join(bin, "backups")], bin);
+    const list = path.join(bin, "wallets.txt");
+    const { status, output } = runScript("create-wallets", ["--environment", "production", "--backups", path.join(bin, "backups"), "--list", list], bin);
+    expect(output).toContain(readFileSync(list, "utf8"));
     expect(output).toContain("AzaraFactory");
     expect(status).toBe(0);
     const sent = calls().filter(({ args }) => args[1] === "set");
@@ -216,7 +224,7 @@ describe("create-wallets.mjs", { timeout }, () => {
 
   it("tells no other service about a new Treasury", () => {
     const { bin, calls } = fakeRailway("railway-4", {});
-    const args = ["--environment", "staging", "--backups", path.join(bin, "backups")];
+    const args = ["--environment", "staging", "--backups", path.join(bin, "backups"), "--list", path.join(bin, "wallets.txt")];
     expect(runScript("create-wallets", args, bin).status).toBe(0);
     const before = calls().length;
     expect(runScript("create-wallets", [...args, "--rotate-treasury"], bin).status).toBe(0);
@@ -228,17 +236,17 @@ describe("create-wallets.mjs", { timeout }, () => {
   it("changes nothing when a service has its key already, also when nobody can read it", () => {
     const { bin, calls } = fakeRailway("railway-2", { ops: { DEPLOYER_PRIVATE_KEY: null } });
     const backups = path.join(bin, "backups");
-    const { status, output } = runScript("create-wallets", ["--environment", "production", "--backups", backups], bin);
+    const { status, output } = runScript("create-wallets", ["--environment", "production", "--backups", backups, "--list", path.join(bin, "wallets.txt")], bin);
     expect(status).toBe(1);
     expect(output).toContain("nothing was changed: DEPLOYER_PRIVATE_KEY of ops");
     expect(calls().map(({ args }) => args[1])).toEqual(["list", "list", "list"]);
-    expect(readdirSync(bin)).not.toContain("backups");
+    expect(readdirSync(bin).sort()).toEqual(["calls.jsonl", "existing.json", "railway"]);
   });
 
   it("says where it stopped without showing the key, and keeps the backup", () => {
     const { bin, calls } = fakeRailway("railway-3", {}, "ATTESTER_PRIVATE_KEY");
     const backups = path.join(bin, "backups");
-    const { status, output } = runScript("create-wallets", ["--environment", "staging", "--backups", backups], bin);
+    const { status, output } = runScript("create-wallets", ["--environment", "staging", "--backups", backups, "--list", path.join(bin, "wallets.txt")], bin);
     expect(status).toBe(1);
     expect(output).toContain("variable set ATTESTER_PRIVATE_KEY");
     expect(output).toContain("could not set (hidden)");
