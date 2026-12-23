@@ -18,9 +18,10 @@ import { ImageResponse } from "next/og";
 import type { Branch } from "@/components/branch/branch.ts";
 import { LEAF_PATH, VEINS_PATH, VIEW } from "@/components/branch/geometry.ts";
 import { MARK, NAME } from "@/components/ui/logo-paths.ts";
+import { titleStyle } from "./og/title.ts";
 
 export const OG_SIZE = { width: 1_200, height: 630 };
-/** In px. The length of a title decides which of its sizes it gets. */
+/** In px. The length of a title decides which of its three sizes it gets. */
 const BESIDE_SHEET = { width: 544, short: 72, medium: 56, long: 46, label: 22, value: 28 };
 const WHOLE_WIDTH = { width: 1_080, short: 104, medium: 88, long: 72, label: 26, value: 36 };
 /** Many servers ask for the image of a popular link at the same time. They can share one for some minutes. */
@@ -36,7 +37,6 @@ const [regular, bold] = await Promise.all([
 ]);
 
 type Props = {
-  /** Strangers choose names, so it ends after three lines. */
   title: string;
   /** One line below the title. */
   note?: string | null;
@@ -48,7 +48,6 @@ type Props = {
 export function drawOgImage({ title, note = null, facts = [], branch = null }: Props): ImageResponse {
   const drawn = branch === null || branch.leaves.length === 0 ? null : branch;
   const sizes = drawn === null ? WHOLE_WIDTH : BESIDE_SHEET;
-  const fontSize = title.length > 40 ? sizes.long : title.length > 24 ? sizes.medium : sizes.short;
   return new ImageResponse(
     (
       <div style={{ display: "flex", width: "100%", height: "100%", padding: 60, gap: 56, background: COLOUR.bg, color: COLOUR.ink }}>
@@ -56,8 +55,7 @@ export function drawOgImage({ title, note = null, facts = [], branch = null }: P
           <Drawing height={64} viewBox="0 0 98 32" width={196}>{LOGO}</Drawing>
           <div
             style={{
-              display: "block", marginTop: "auto", fontSize, fontWeight: 700, lineHeight: 1.1, letterSpacing: "-0.015em",
-              wordBreak: "break-word", textWrap: "balance", lineClamp: 3,
+              display: "block", marginTop: "auto", fontWeight: 700, lineHeight: 1.1, letterSpacing: "-0.015em", ...titleStyle(title, sizes),
             }}
           >
             {title}
