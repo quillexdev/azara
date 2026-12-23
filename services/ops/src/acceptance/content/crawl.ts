@@ -14,6 +14,8 @@ const PER_KIND = 3;
 /** Some pages never fall silent, so this is how long to wait for it. */
 const SETTLE_MS = 10_000;
 const LOAD_WITHIN_MS = 60_000;
+/** How a script names another one that the browser only loads once somebody needs it, for example to connect a wallet. */
+const LATER_SCRIPTS = /static\/chunks\/[\w.~-]+\.js/g;
 
 export type SitePage = {
   path: string;
@@ -29,6 +31,7 @@ export type SitePage = {
   missing: string[];
 };
 
+/** The scripts by their path, also those that no page has loaded yet. */
 export type Crawl = { pages: SitePage[]; scripts: Map<string, string> };
 
 /** What is wrong with these pages, apart from what they say. */
@@ -71,7 +74,7 @@ export async function crawl(context: BrowserContext, siteUrl: string, paths: rea
   const visited = new Set(paths.map((path) => path.split("?")[0]));
   const kinds = new Map<string, number>();
   const pages: SitePage[] = [];
-  const files = new Set<string>();
+  const files = new Map<string, string>();
 
   const visit = async (path: string): Promise<void> => {
     const page = await context.newPage();
@@ -81,7 +84,7 @@ export async function crawl(context: BrowserContext, siteUrl: string, paths: rea
       const type = response.request().resourceType();
       if (url.origin !== origin || type === "document") return;
       if (response.status() >= 400) missing.push(`${url.pathname}: ${response.status()}`);
-      else if (type === "script") files.add(url.href);
+      else if (type === "script") files.set(url.pathname, url.href);
     });
     try {
       const response = present(await page.goto(path, { timeout: LOAD_WITHIN_MS }), `${path} did not load`);
@@ -106,11 +109,15 @@ export async function crawl(context: BrowserContext, siteUrl: string, paths: rea
   }
 
   const scripts = new Map<string, string>();
-  for (const url of files) {
+  for (const [path, url] of files) {
     const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(LOAD_WITHIN_MS)]) });
-    const { pathname } = new URL(url);
-    must(response.ok, `the script ${pathname} answered with ${response.status}`);
-    scripts.set(pathname, await response.text());
+    must(response.ok, `the script ${path} answered with ${response.status}`);
+    const text = await response.text();
+    scripts.set(path, text);
+    for (const name of text.match(LATER_SCRIPTS) ?? []) {
+      const later = `/_next/${name}`;
+      if (!files.has(later)) files.set(later, `${origin}${later}`); // it gets its turn in this same loop
+    }
   }
   return { pages: pages.sort((a, b) => (a.path < b.path ? -1 : 1)), scripts };
 }

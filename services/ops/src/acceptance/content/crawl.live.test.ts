@@ -20,7 +20,11 @@ const PAGES: Record<string, string> = {
   "/two": page("<h1>One</h1><h1>Two</h1>", { lang: "id" }),
   ...Object.fromEntries([1, 2, 3, 4, 5].map((digit) => [`/d/${address(digit)}`, page("<h1>Distributor</h1>")])),
 };
-const SCRIPT = 'document.getElementById("p").textContent = "Written later"; const kept = "in the file";';
+const SCRIPT = 'document.getElementById("p").textContent = "Written later"; const kept = ["static/chunks/0a-click.js"];';
+/** What the browser would load after a click. They name each other. */
+const LATER: Record<string, string> = {
+  "/_next/static/chunks/0a-click.js": 'load("static/chunks/1b_worker.js")', "/_next/static/chunks/1b_worker.js": 'load("static/chunks/0a-click.js")',
+};
 
 let server: TestServer;
 let browser: Browser;
@@ -30,7 +34,8 @@ beforeAll(async () => {
   browser = await chromium.launch();
   server = await startServer(({ url = "" }) => {
     asked.push(url);
-    if (url === "/late.js") return { body: SCRIPT };
+    const script = url === "/late.js" ? SCRIPT : LATER[url];
+    if (script !== undefined) return { body: script };
     const found = PAGES[url.split("?")[0] ?? ""];
     return found === undefined ? { status: 404, body: page("<h1>Not found</h1>") } : { body: found };
   });
@@ -47,7 +52,7 @@ it("follows every link of the site, and reads what a visitor can read", async ()
   expect(pages.map(({ path }) => path)).toEqual(["/", "/about", ...[1, 2, 3].map((digit) => `/d/${address(digit)}`), "/gone", "/late", "/two"]);
   const askedPages = asked.filter((url) => !/\.\w+$/.test(url));
   expect(new Set(askedPages).size).toBe(askedPages.length);
-  expect([...scripts]).toEqual([["/late.js", SCRIPT]]);
+  expect([...scripts]).toEqual([["/late.js", SCRIPT], ...Object.entries(LATER)]);
 
   const texts = Object.fromEntries(pages.map((found) => [found.path, found.texts]));
   expect(texts["/about"]).toEqual(["A page", "What it is", "Close it", "A tree", "About", "x", "Gone"]);
