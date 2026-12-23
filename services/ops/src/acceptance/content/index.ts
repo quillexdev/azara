@@ -16,7 +16,7 @@ import { EVERYWHERE, once, runScenarios, stageOf } from "../runner.ts";
 import type { Notes, Scenario } from "../runner.ts";
 import { crawl, findBroken, PAGES } from "./crawl.ts";
 import type { Crawl } from "./crawl.ts";
-import { findDoubtful, findForbidden, findOtherLanguages, findSecrets, kindOf, listStrangers, withoutHash } from "./rules.ts";
+import { findDoubtful, findForbidden, findOtherLanguages, findSecrets, kindOf, listStrangers, withoutHash, withoutTexts } from "./rules.ts";
 import type { Passage, Strangers } from "./rules.ts";
 
 const variables = { ...siteAccess, ...peerAccess };
@@ -78,7 +78,7 @@ async function speakEnglish({ passages }: Reader, { evidence }: Notes): Promise<
 }
 
 /** The other network has its own factory and its own test money, and its API says where they are. */
-async function keepNetworksApart({ run: { env, signal }, read }: Reader, { evidence }: Notes): Promise<void> {
+async function keepNetworksApart({ run: { env, signal }, read, strangers }: Reader, { evidence }: Notes): Promise<void> {
   const peer = present(env.PEER_API_URL, "PEER_API_URL is missing");
   const ask = async (path: string): Promise<unknown> =>
     await (await fetch(`${peer}${path}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(ANSWER_WITHIN_MS)]) })).json();
@@ -89,8 +89,8 @@ async function keepNetworksApart({ run: { env, signal }, read }: Reader, { evide
   must(created.includes(factory), `the Treasury ${treasury} doesn't create the factory ${factory}, so its contracts are unknown`);
   const paid = assets.map(({ address }) => address).filter((address) => address !== ZERO_ADDRESS);
   const strange = [...new Set(["testnet", "46630", treasury, ...created, ...paid])];
-  const { pages, scripts } = await read();
-  const files = [...pages.map(({ path, html, texts }) => [path, [html, ...texts].join("\n")] as const), ...scripts];
+  const [{ pages, scripts }, { texts: ofStrangers }] = [await read(), await strangers()];
+  const files = [...pages.map(({ path, html, texts }) => [path, withoutTexts([html, ...texts].join("\n"), ofStrangers)] as const), ...scripts];
   const found = files.flatMap(([name, text]) => strange.filter((word) => text.toLowerCase().includes(word.toLowerCase())).map((word) => `${word} in ${name}`));
   mustEqual("what belongs to the test network", found, []);
   evidence({ files: files.length, lookedFor: strange });

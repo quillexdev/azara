@@ -159,7 +159,7 @@ Mesin keadaan di `ops`, perintah `autopilot`. Setiap langkah idempoten, disimpan
 | T4 | Deploy aset uji, bagikan gas | Ulangi 5× |
 | T5 | Verifikasi sumber di explorer | Ulangi 10× dalam 24 jam, tidak menahan T6 |
 | T6 | `acceptance chain`, `acceptance web` terhadap testnet | Ulangi 2×, lalu `needs_agent` |
-| T7 | Jalan 72 jam dengan 3 distributor uji, `drift-check` tiap jam | `needs_agent` |
+| T7 | Jalan 72 jam dengan 3 distributor uji yang penerimanya menolak ETH (`16` D-104), `drift-check` tiap jam | `needs_agent` |
 | T8 | Jalankan gerbang mainnet (`12` §7), tampilkan hasilnya | Tampilkan butir yang gagal |
 
 **Mainnet**

@@ -176,6 +176,11 @@ are on another volume, but in the same Railway project.
 - The amount on `/launch` follows the price of gas until the first money arrives. If gas gets
   much more expensive afterwards, the page says how much is missing.
 - An alarm that is raised again for the same reason is sent every six hours at most.
+- The test network is public. While the tests run there, anybody can pay into their distributors
+  or claim for their recipients.
+  - Effect: a test that expects an exact amount fails. After three attempts the launch waits
+    until somebody has looked at it. No funds are at risk.
+  - Solution: `retry-step T6` of `ops` starts the tests again, with new distributors.
 - **Without `ALERT_WEBHOOK_URL` in `owner.env`, no alarm reaches a person.** Alarms then only
   stand in the logs, which Railway keeps for seven days, and in the answer of the command
   `status` of `ops`.

@@ -6,9 +6,8 @@ import type { TestDatabase } from "@azara/db/testing";
 import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
 import { factoryAbi } from "@azara/protocol/abi";
-import { encodeFunctionData, parseEventLogs, toHex } from "viem";
+import { encodeFunctionData, toHex } from "viem";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { lowercase } from "./context.ts";
 import { buildContracts } from "./contracts/build.ts";
 import type { ContractBuilds } from "./contracts/build.ts";
 import { deployFactory, deployTestAssets } from "./contracts/deploy.ts";
@@ -16,6 +15,7 @@ import { distributeGas, estimateFunding } from "./funding.ts";
 import { operatorNeeds, readGasPrices } from "./gas.ts";
 import { ETHER, lying, newAddress, setUpTreasury } from "./testing/setup.ts";
 import type { SetupOptions, TestTreasury } from "./testing/setup.ts";
+import { createdIn, purposesOf } from "./treasury.ts";
 
 let chain: TestChain;
 let database: TestDatabase;
@@ -107,24 +107,39 @@ describe("the Treasury", () => {
 
   it("funds a distributor of its own, but not one of somebody else", async () => {
     const ops = await deployed();
-    const create = async (owner: Address, salt: number) => {
+    const factory = ops.plan[0].address;
+    const creationOf = async (owner: Address, salt: number): Promise<Hex> => {
       const params = {
         owner, asset: ZERO_ADDRESS, reviewPeriod: 60n, claimWindow: 600n, startAt: await chain.now(),
         policyHash: toHex(1, { size: 32 }), salt: toHex(salt, { size: 32 }),
       };
-      const data = encodeFunctionData({ abi: factoryAbi, functionName: "createDistributor", args: [params] });
-      const { hash } = await ops.open(({ treasury }) => treasury.send({ purpose: `create:${salt}`, to: ops.plan[0].address, data }));
-      const { logs } = await chain.client.getTransactionReceipt({ hash });
-      const [created] = parseEventLogs({ abi: factoryAbi, eventName: "DistributorCreated", logs });
-      if (created === undefined) throw new Error("no distributor was created");
-      return lowercase(created.args.distributor);
+      return encodeFunctionData({ abi: factoryAbi, functionName: "createDistributor", args: [params] });
     };
-    const own = await create(ops.address, 1);
-    await pay(ops, own, 5n);
+    const addressFrom = async (hash: Hex): Promise<Address> => {
+      const address = await createdIn(chain.reader, hash);
+      if (address === null) throw new Error("no distributor was created");
+      return address;
+    };
+    const create = async (name: string, owner: Address, salt: number) => {
+      const data = await creationOf(owner, salt);
+      return await addressFrom((await ops.open(({ treasury }) => treasury.send({ purpose: purposesOf(name).create, to: factory, data }))).hash);
+    };
+    const fund = (name: string, to: Address) => pay(ops, to, 5n, purposesOf(name).fund);
+
+    const own = await create("own", ops.address, 1);
+    await fund("own", own);
     expect(await balanceOf(own)).toBe(5n);
-    const foreign = await create(newAddress(), 2);
-    await expect(pay(ops, foreign, 5n)).rejects.toThrow(`${foreign} belongs to somebody else`);
-    expect(await balanceOf(foreign)).toBe(0n);
+    const foreign = await create("foreign", newAddress(), 2);
+    await expect(fund("foreign", foreign)).rejects.toThrow(`${foreign} belongs to somebody else`);
+
+    // Anybody can create one in the name of the Treasury, with rules of their own.
+    const other = await create("other", ops.address, 3);
+    const imitation = await addressFrom((await chain.send(7, factory, await creationOf(ops.address, 4))).transactionHash);
+    for (const name of ["other", "unknown"]) {
+      await expect(fund(name, imitation), name).rejects.toThrow(`${imitation} was not created for this payment`);
+    }
+    await expect(pay(ops, other, 5n), "under another name").rejects.toThrow(`${other} was not created for this payment`);
+    expect(await Promise.all([own, foreign, other, imitation].map(balanceOf))).toEqual([5n, 0n, 0n, 0n]);
   });
 });
 

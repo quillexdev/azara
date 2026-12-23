@@ -5,16 +5,15 @@ import { hashPolicy } from "@azara/protocol";
 import type { Address, Hex, Policy } from "@azara/protocol";
 import { factoryAbi } from "@azara/protocol/abi";
 import { policyCreatedResponse } from "@azara/protocol/api";
-import { encodeFunctionData, keccak256, parseEventLogs, stringToHex } from "viem";
+import { encodeFunctionData, keccak256, stringToHex } from "viem";
 import { createApi } from "../acceptance/api.ts";
 import { lowercase } from "../context.ts";
 import { readGasPrices } from "../gas.ts";
 import { hideDistributors } from "../hidden.ts";
+import { createdIn, purposesOf } from "../treasury.ts";
 import type { Treasury } from "../treasury.ts";
 import type { Ops } from "./context.ts";
 import type { Timing } from "./pace.ts";
-
-const RECEIPT_TIMEOUT_MS = 60_000;
 
 /** Hands in the rules, as an issuer does before the distributor exists. */
 async function publishPolicy({ env }: Ops, policy: Policy, signal: AbortSignal): Promise<void> {
@@ -41,7 +40,7 @@ export type OwnDistributor = { address: Address; hash: Hex };
 export async function createOwn(ops: Ops, treasury: Treasury, options: NewDistributor): Promise<OwnDistributor> {
   const { client, config, db } = ops;
   const { name, policy, timing, signal } = options;
-  const purpose = `${name}:create`;
+  const { create: purpose } = purposesOf(name);
   const known = await treasury.find(purpose);
   // What was signed can still arrive, so it counts. Anything else would start in the past by now.
   let data = known?.status === "sent" || known?.status === "confirmed" ? known.data : null;
@@ -61,15 +60,14 @@ export async function createOwn(ops: Ops, treasury: Treasury, options: NewDistri
     await hideDistributors(db, [lowercase(result)]);
   }
   const { hash } = await treasury.send({ purpose, to: config.factory, data });
-  const { logs } = await client.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
-  const [created] = parseEventLogs({ abi: factoryAbi, eventName: "DistributorCreated", logs });
-  if (created === undefined) throw new Error(`${purpose} created no distributor`);
-  return { address: lowercase(created.args.distributor), hash };
+  const address = await createdIn(client, hash);
+  if (address === null) throw new Error(`${purpose} created no distributor`);
+  return { address, hash };
 }
 
 /** Pays ETH into a distributor of the Treasury, once for each name. */
 export async function payIn(treasury: Treasury, name: string, distributor: Address, value: bigint): Promise<Hex> {
-  return (await treasury.send({ purpose: `${name}:fund`, to: distributor, data: "0x", value })).hash;
+  return (await treasury.send({ purpose: purposesOf(name).fund, to: distributor, data: "0x", value })).hash;
 }
 
 /** Fills up a test or canary wallet that can't pay for half of this much gas any more. */

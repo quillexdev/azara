@@ -2,7 +2,7 @@
 import { promisify } from "node:util";
 import { gzip as gzipCallback } from "node:zlib";
 import type { DistributorState } from "@azara/chain/distributor";
-import { chunk } from "@azara/db";
+import { chunk, faultOf } from "@azara/db";
 import type { Db, Tx } from "@azara/db";
 import { distributors, epochJobs, epochs, ledgers, payouts, policies, reviews } from "@azara/db/schema";
 import { writeResult } from "@azara/protocol";
@@ -71,10 +71,6 @@ export async function readPolicy(db: Db, hash: Hex): Promise<Policy | null> {
   return row?.body ?? null;
 }
 
-/** The attester's checks that compare the pool with what was there, and that compare the transfers with the chain. */
-const MONEY = "A8";
-const TRANSFERS = ["A6", "A10"];
-
 /** Who cancelled the newest epoch, and why. Null when nobody did, or while the indexer has not seen it. */
 export async function readCancellation(db: Db, { address, last }: DistributorState): Promise<Cancellation | null> {
   if (last?.status !== "Cancelled") return null;
@@ -83,16 +79,11 @@ export async function readCancellation(db: Db, { address, last }: DistributorSta
     .from(epochs)
     .leftJoin(reviews, and(eq(reviews.distributor, epochs.distributor), eq(reviews.epochId, epochs.id), eq(reviews.dataHash, epochs.dataHash)))
     .where(and(eq(epochs.distributor, address), eq(epochs.periodStart, last.periodStart), eq(epochs.status, "cancelled")));
-  const failed = (epoch: (typeof cancelled)[number]) => (epoch.checks ?? []).filter(({ passed }) => !passed).map(({ id }) => id);
-  const isForMoney = (epoch: (typeof cancelled)[number]) => failed(epoch).length > 0 && failed(epoch).every((id) => id === MONEY);
   const newest = cancelled.find(({ id }) => BigInt(id) === last.id);
   if (newest === undefined || newest.by === null) return null;
   const rejected = cancelled.filter(({ by }) => by === "attester");
-  const forMoney = rejected.filter(isForMoney).length;
-  return {
-    by: newest.by, forMoney, rejections: rejected.length - forMoney,
-    about: isForMoney(newest) ? "money" : failed(newest).some((id) => TRANSFERS.includes(id)) ? "transfers" : "other",
-  };
+  const forMoney = rejected.filter(({ checks }) => faultOf(checks) === "money").length;
+  return { by: newest.by, forMoney, rejections: rejected.length - forMoney, about: faultOf(newest.checks) };
 }
 
 /** Compresses a ledger and its result. Slow for a large one, so it happens before the transaction. */

@@ -58,8 +58,11 @@ export async function launchMainnet(ops: Ops, pace: Pace, tools: Tools, work: (s
   await work({
     id: "M5", tries: 5,
     run: async ({ note }, signal) => {
-      const { distributor } = await payFirstEpoch(ops, { tools, pace, signal, note: (message, transactions) => note({ message, transactions }) });
-      return `Three payouts of ${distributor} were claimed through the website, which also computed them again with the same result.`;
+      const { distributor, claimedOnSite } = await payFirstEpoch(ops, { tools, pace, signal, note: (message, transactions) => note({ message, transactions }) });
+      const claims = claimedOnSite === 3
+        ? `Three payouts of ${distributor} were claimed through the website`
+        : `Of the three payouts of ${distributor}, ${claimedOnSite} were claimed through the website, and somebody else claimed the rest for their recipients`;
+      return `${claims}. The website computed them again with the same result.`;
     },
   });
   await work({

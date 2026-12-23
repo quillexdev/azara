@@ -1,5 +1,5 @@
 import { expect, it, test } from "vitest";
-import { findDoubtful, findForbidden, findOtherLanguages, findSecrets, kindOf, listStrangers, withoutHash } from "./rules.ts";
+import { findDoubtful, findForbidden, findOtherLanguages, findSecrets, kindOf, listStrangers, withoutHash, withoutTexts } from "./rules.ts";
 
 const on = (text: string) => [{ page: "/", text }];
 
@@ -58,4 +58,10 @@ it("knows the words and links that others have written", () => {
   expect([...texts]).toEqual(["Beta Labs", "https://Example.org/", "https://example.org/beta#team", "ipfs://ledger", "no address", "Example.org", "example.org/beta#team"]);
   expect([...links]).toEqual(["https://example.org/", "https://example.org/beta", "ipfs://ledger"]);
   expect(links.has(withoutHash("https://example.org/beta#jobs"))).toBe(true);
+});
+
+it("reads a page without what others have written into it", () => {
+  const { texts } = listStrangers(["Testnet", "Testnet Friends", ""], ["https://testnet.example.org/"]);
+  expect(withoutTexts("<b>Testnet Friends</b> of <i>Testnet</i> at testnet.example.org, on Robinhood Chain Testnet", texts)).toBe("<b></b> of <i></i> at , on Robinhood Chain ");
+  expect(withoutTexts("on the testnet", texts)).toBe("on the testnet");
 });

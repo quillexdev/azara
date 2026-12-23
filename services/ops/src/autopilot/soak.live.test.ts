@@ -1,17 +1,23 @@
 // What the watch over the three test distributors makes of the things that can happen in 72 hours.
 // The rows are written by hand, as the other services would leave them.
 import { createReader } from "@azara/chain/clients";
-import { chainHead, distributors, epochJobs, epochs, opsRuns } from "@azara/db/schema";
+import { startChain } from "@azara/chain/testing/anvil";
+import { chainHead, distributors, epochJobs, epochs, opsRuns, reviews } from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
 import type { TestDatabase } from "@azara/db/testing";
-import { ZERO_ADDRESS } from "@azara/protocol";
-import type { Address, Hex } from "@azara/protocol";
+import { hashPolicy, parsePolicy, ZERO_ADDRESS } from "@azara/protocol";
+import type { Address, Hex, Policy } from "@azara/protocol";
+import { distributorAbi } from "@azara/protocol/abi";
+import { encodeAbiParameters, erc20Abi, keccak256, toHex } from "viem";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, inject, it, vi } from "vitest";
 import { buildContracts } from "../contracts/build.ts";
 import type { ContractBuilds } from "../contracts/build.ts";
+import { deployFactory, deployTestAssets } from "../contracts/deploy.ts";
+import { planContracts } from "../contracts/plan.ts";
 import { openTestOps } from "../testing/environment.ts";
 import type { TestOps } from "../testing/environment.ts";
-import { COMMIT, newAddress } from "../testing/setup.ts";
+import { startServer } from "../testing/server.ts";
+import { COMMIT, ETHER, newAddress } from "../testing/setup.ts";
 import { paceOf } from "./pace.ts";
 import { watchTestNetwork } from "./soak.ts";
 import { NeedsAgent } from "./steps.ts";
@@ -37,6 +43,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   const { app: { db } } = database;
+  await database.attester.db.delete(reviews);
   for (const table of [epochJobs, epochs, distributors, opsRuns, chainHead]) await db.delete(table);
   ops = openTestOps({ appEnv: "staging", client: createReader({ chainId: 46_630, urls: ["http://127.0.0.1:9"] }), database: database.app, builds });
   stop = new AbortController();
@@ -58,7 +65,7 @@ const hoursAgo = (hours: number) => new Date(1_000 * secondsAgo(hours));
 /** The watch began so many hours ago. Since then, all three have opened an epoch every two hours, and every hour was compared. */
 const pretend = async (hours: number) => {
   const { db } = ops;
-  detail.watch = { since: 1_000 * secondsAgo(hours), distributors: three };
+  detail.watch = { since: 1_000 * secondsAgo(hours), distributors: three, dollars: three[2] };
   await db.insert(chainHead).values({ latestBlock: 9n, latestTime: BigInt(secondsAgo(0)), safeBlock: 9n, safeTime: BigInt(secondsAgo(0)) });
   const times = Array.from({ length: hours }, (_, i) => hours - i - 1);
   await db.insert(opsRuns).values(times.map((ago) => ({
@@ -70,12 +77,12 @@ const epochOf = (distributor: Address, id: number, ago: number) => ({
   distributor, id, publisher: ops.operators.publisher, status: "review" as const, root: HASH, dataHash: HASH, policyHash: HASH, dataUri: "", pool: 7n, total: 7n,
   recipients: 5n, periodStart: 0n, periodEnd: 1n, startBlock: 0n, endBlock: 1n, proposedBlock: 2n, proposedAt: 0n, claimableAt: BigInt(secondsAgo(ago)), expiresAt: 10n ** 12n, proposeTx: HASH,
 });
-const watch = () => {
+const watch = (at = pace) => {
   const progress = { detail, note: (change: object) => {
     Object.assign(detail, change);
     return Promise.resolve();
   } };
-  const watching = watchTestNetwork(ops, progress, stop.signal, pace);
+  const watching = watchTestNetwork(ops, progress, stop.signal, at);
   watching.catch(() => undefined); // most tests end before it does
   return watching;
 };
@@ -131,8 +138,64 @@ it("stops when one of them no longer pays", async () => {
   expectNewStart();
 });
 
+it("goes on when the attester has stopped an epoch only because of money that came right before it", async () => {
+  await pretend(73);
+  await ops.db.insert(epochs).values({ ...epochOf(three[1], 99, 1), status: "cancelled", cancelledAs: "attester", claimableAt: null });
+  const checks = [{ id: "A8", passed: false, detail: "The pool is 7, and should be at least 8." }, { id: "A9", passed: true, detail: "" }];
+  await database.attester.db.insert(reviews).values({
+    distributor: three[1], epochId: 99, dataHash: HASH, proposal: "", attempt: 1, verdict: "cancelled", checks, engineSha256: "",
+  });
+  await expect(watch()).resolves.toMatch(/^Three test distributors opened 108 epochs in 73 hours\./);
+});
+
 it("goes on when a proposal came to nothing because nobody answered in time", async () => {
   await pretend(73);
   await ops.db.insert(epochs).values({ ...epochOf(three[0], 99, 1), status: "cancelled", cancelledAs: "publisher", claimableAt: null });
   await expect(watch()).resolves.toMatch(/^Three test distributors opened 108 epochs in 73 hours\./);
 });
+
+it("can't run dry, although anybody can claim for the recipients", async () => {
+  const chain = await startChain(Math.floor(Date.now() / 1_000));
+  const policies: Policy[] = [];
+  const api = await startServer((_, body) => {
+    const policy = parsePolicy(JSON.parse(body));
+    policies.push(policy);
+    return { body: { policyHash: hashPolicy(policy) } };
+  });
+  try {
+    ops = openTestOps({ appEnv: "staging", client: chain.reader, database: database.app, builds, doors: { api: api.url } });
+    await chain.client.setBalance({ address: ops.treasury, value: ETHER });
+    await chain.client.mine({ blocks: 60 }); // the fee of a new chain falls for a while
+    await ops.withTreasury(stop.signal, async (context) => {
+      await deployFactory(context);
+      await deployTestAssets(context);
+    });
+    void watch({ ...pace, pollMs: 50 });
+    const { distributors: created, dollars } = await vi.waitFor(() => {
+      expect(detail.watch).toBeDefined();
+      return detail.watch as { distributors: Address[]; dollars: Address };
+    }, 60_000);
+    const available = () => Promise.all(created.map((address) => chain.client.readContract({ abi: distributorAbi, address, functionName: "available" })));
+    expect(await available()).toEqual([100_000_000_000_007n, 100_000_000_000_007n, 1_000_003n]);
+    expect(policies.map(({ mode, asset }) => [mode, asset === ZERO_ADDRESS])).toEqual([["fixed-split", true], ["holders-twab", true], ["fixed-split", false]]);
+
+    // Nobody can claim ETH for somebody who refuses it.
+    const [, dollar, token] = planContracts("staging", ops.treasury).map(({ address }) => address) as [Address, Address, Address];
+    const holders = await chain.client.getContractEvents({ abi: erc20Abi, address: token, eventName: "Transfer", fromBlock: 0n, strict: true });
+    const recipients = [...policies.flatMap((policy) => (policy.mode === "fixed-split" ? policy.shares.map(({ account }) => account) : [])), ...holders.map(({ args }) => args.to)];
+    expect(new Set(recipients.map((account) => account.toLowerCase())).size).toBe(3);
+    for (const account of recipients) await expect(chain.send(7, account, "0x", 1n), account).rejects.toThrow();
+
+    // Somebody has claimed most of the dollars. The first variable of the token is the table of balances.
+    const row = keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [dollars, 0n]));
+    await chain.client.setStorageAt({ address: dollar, index: row, value: toHex(3n, { size: 32 }) });
+    expect((await available())[2]).toBe(3n);
+    await vi.waitFor(async () => {
+      expect((await available())[2]).toBe(1_000_003n);
+    }, 30_000);
+  } finally {
+    stop.abort(new Error("the test is over"));
+    api.stop();
+    chain.stop();
+  }
+}, 120_000);

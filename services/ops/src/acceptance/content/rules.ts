@@ -58,6 +58,10 @@ export function withoutHash(href: string): string {
   return url.href;
 }
 
+/** What is left of a file without these texts. The longest go first, because one can be a part of another. */
+export const withoutTexts = (file: string, texts: ReadonlySet<string>): string =>
+  [...texts].filter((text) => text !== "").sort((a, b) => b.length - a.length).reduce((rest, text) => rest.replaceAll(text, ""), file);
+
 /** An address can stand on a page as it is, and without its beginning and its last slash. */
 export function listStrangers(names: readonly string[], addresses: readonly string[]): Strangers {
   const shown = addresses.map((address) => address.replace(/^https?:\/\//i, "").replace(/\/$/, ""));

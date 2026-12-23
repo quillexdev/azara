@@ -1,6 +1,7 @@
 // The Treasury pays for everything, and it has only one door: this one. Whatever is sent
 // passes the same check right before it is signed. Its first transactions belong to the
-// contracts whose addresses were announced, and its ETH only goes to wallets of Azara.
+// contracts whose addresses were announced, and its ETH only goes to wallets of Azara and into
+// distributors that it has created itself.
 import { Outbox } from "@azara/chain/tx";
 import type { OutboxTx, TxIntent } from "@azara/chain/tx";
 import type { ChainConfig } from "@azara/chain/config";
@@ -10,6 +11,7 @@ import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
 import type { Address, Hex } from "@azara/protocol";
 import { pause } from "@azara/shared";
 import type { Logger } from "@azara/shared";
+import { parseEventLogs } from "viem";
 import type { LocalAccount, PublicClient } from "viem";
 import { lowercase } from "./context.ts";
 import type { Operators } from "./context.ts";
@@ -20,7 +22,13 @@ import { operatorNeeds, readGasPrices } from "./gas.ts";
 const SETTLE_WITHIN_MS = 5 * 60_000;
 /** A receipt takes a second or two. After this long, the same bytes are sent once more. */
 const RECEIPT_WAIT_MS = 5_000;
+/** An RPC that is behind may not know a receipt yet that exists. */
+const RECEIPT_TIMEOUT_MS = 60_000;
 const TRY_AGAIN_MS = 2_000;
+
+const FUND = ":fund";
+/** The names of the two transactions that create a distributor and pay into it. The second one may pay no other. */
+export const purposesOf = (name: string) => ({ create: `${name}:create`, fund: `${name}${FUND}` });
 
 /** A transaction that is on chain and did what it should. */
 export type SettledTx = OutboxTx & { hash: Hex };
@@ -64,7 +72,7 @@ export async function withTreasury<T>(options: TreasuryOptions, use: (treasury: 
       const outbox = new Outbox({
         store, client, account, maxFee,
         receiptWaitMs: RECEIPT_WAIT_MS,
-        refuse: (tx, nonce) => whyNot(options, plan, tx, nonce),
+        refuse: (tx, nonce) => whyNot(options, plan, tx, nonce, (purpose) => outbox.find(purpose)),
         onEvent: (event) => {
           // One that is too expensive right now is tried again and again. Saying so once is enough.
           if (event.type !== "held" || !held.has(event.purpose)) log.info(event, `transaction ${event.type}`);
@@ -110,7 +118,9 @@ export async function withTreasury<T>(options: TreasuryOptions, use: (treasury: 
 }
 
 /** Why the Treasury may not sign this transaction with this nonce. Null when it may. */
-async function whyNot(options: TreasuryOptions, plan: ContractPlan, tx: OutboxTx, nonce: number): Promise<string | null> {
+async function whyNot(
+  options: TreasuryOptions, plan: ContractPlan, tx: OutboxTx, nonce: number, find: Treasury["find"],
+): Promise<string | null> {
   const { client, operators, wallets = [] } = options;
   const [factory] = plan;
   const planned = plan.find(({ purpose }) => purpose === tx.purpose);
@@ -134,9 +144,20 @@ async function whyNot(options: TreasuryOptions, plan: ContractPlan, tx: OutboxTx
     const balance = await client.getBalance({ address: to });
     return balance + tx.value <= limit ? null : `${to} would hold more than it needs in 30 days`;
   }
-  // The first payout of production comes from a distributor that the Treasury created.
+  // The first payout of production comes from a distributor of the Treasury. Anybody can create one
+  // in its name that pays somebody else, so its own transaction has to have created this one.
   const isDistributor = await client.readContract({ abi: factoryAbi, address: factory.address, functionName: "isDistributor", args: [to] });
   if (!isDistributor) return `${to} is not a wallet of this environment`;
   const issuer = await client.readContract({ abi: distributorAbi, address: to, functionName: "owner" });
-  return lowercase(issuer) === lowercase(options.account.address) ? null : `${to} belongs to somebody else`;
+  if (lowercase(issuer) !== lowercase(options.account.address)) return `${to} belongs to somebody else`;
+  const creation = tx.purpose.endsWith(FUND) ? await find(purposesOf(tx.purpose.slice(0, -FUND.length)).create) : null;
+  const created = creation?.status === "confirmed" && creation.hash !== null ? await createdIn(client, creation.hash) : null;
+  return created === to ? null : `${to} was not created for this payment`;
+}
+
+/** The distributor that a transaction has created. Null when it was for something else. */
+export async function createdIn(client: PublicClient, hash: Hex): Promise<Address | null> {
+  const { logs } = await client.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
+  const [created] = parseEventLogs({ abi: factoryAbi, eventName: "DistributorCreated", logs });
+  return created === undefined ? null : lowercase(created.args.distributor);
 }
