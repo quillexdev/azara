@@ -51,6 +51,8 @@ export type Plan =
   | { action: "wait" }
   | { action: "cancel"; epochId: bigint }
   | { action: "hold"; code: HoldCode; reason: string }
+  /** What held the job up is gone, and its period isn't over yet. */
+  | { action: "release" }
   /** Compute the epoch again, if need be from transfers that are read anew, and after a pause that grows with each attempt. */
   | { action: "try again"; readAgain: boolean; pauses: number }
   | { action: "roll over"; periodEnd: bigint }
@@ -101,7 +103,11 @@ export function plan(input: PlanInput): Plan {
     return { action: "hold", code: "POLICY_MISMATCH", reason };
   }
   const period = nextPeriod({ nextStart: nextPeriodStart, safeTime, period: BigInt(policy.periodSeconds) });
-  if (period === null) return { action: "wait" };
+  if (period === null) {
+    // Somebody has uploaded the file of the rules, or the issuer went back to rules with a longer period.
+    const isSolved = job?.state === "held" && (job.periodEnd ?? 0n) <= safeTime;
+    return { action: isSolved ? "release" : "wait" };
+  }
   // A period that had too little to pay is looked at again once the one after it has ended.
   if (job?.state === "rolled_over" && job.periodEnd === period.end) return { action: "wait" };
   const pool = poolOf(state.available, maxPool);

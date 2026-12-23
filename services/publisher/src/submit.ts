@@ -219,6 +219,9 @@ async function take(context: Publisher, { state, key, job, epochId, next }: Step
       await saveJob(db, key, { state: "held", epochId, lastErrorCode: next.code, lastError: next.reason });
       if (next.code !== "CANCELLED_BY_ISSUER") reportHold(context, state, state.available, next);
       return;
+    case "release":
+      await saveJob(db, key, { state: "building", epochId });
+      return;
     case "try again": {
       const { readAgain, pauses } = next;
       log.warn({ distributor: state.address, epochId, readAgain, pauses }, "the attester rejected an epoch, computing it again");

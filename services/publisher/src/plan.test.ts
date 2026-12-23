@@ -131,6 +131,21 @@ describe("plan", () => {
     expect(plan(input({ policy: { ...policy, chainId: "4663" } }))).toMatchObject({ action: "hold", code: "POLICY_MISMATCH" });
   });
 
+  it("ends a hold as soon as its reason is gone, also before the period is over", () => {
+    const early = { safeTime: START + 1n };
+    for (const lastErrorCode of ["POLICY_UNKNOWN", "POLICY_MISMATCH"]) {
+      const held = job({ state: "held", lastErrorCode });
+      expect(plan(input({ ...early, job: held, policy: null }))).toMatchObject({ action: "hold" });
+      expect(plan(input({ ...early, job: held }))).toEqual({ action: "release" });
+      expect(plan(input({ ...early, job: job({}) }))).toEqual({ action: "wait" });
+    }
+    // The issuer has cancelled new rules, and the ones before them have a longer period.
+    const held = job({ state: "held", lastErrorCode: "CAPACITY_EXCEEDED", periodEnd: START + 3_600n });
+    expect(plan(input({ safeTime: START + 3_600n, job: held }))).toEqual({ action: "release" });
+    // An RPC that is a little behind is no reason to forget it.
+    expect(plan(input({ safeTime: START + 3_599n, job: held }))).toEqual({ action: "wait" });
+  });
+
   describe("after a cancelled epoch", () => {
     const cancelled = { last: epoch("Cancelled") };
     const cancelledBy = (by: Cancellation["by"], change: Partial<Cancellation> = {}): Cancellation => ({ by, about: "other", forMoney: 0, rejections: 0, ...change });

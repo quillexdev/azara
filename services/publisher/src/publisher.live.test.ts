@@ -385,6 +385,21 @@ describe("a distributor whose policy nobody knows", () => {
     await round();
     expect(alerts).toEqual(["EPOCH_HELD"]);
   });
+
+  it("is no longer held once somebody has uploaded the file, also while its period still runs", async () => {
+    const azara = await deployAzara(chain);
+    const { db, round, jobs, epochs } = await start(azara);
+    const { address } = await azara.createDistributor({ policyHash: hashPolicy(fixed()), startAt: await chain.now() });
+    await chain.send(7, address, "0x", ETHER);
+    await round();
+    expect(await jobs(address)).toMatchObject([{ state: "held", lastErrorCode: "POLICY_UNKNOWN" }]);
+    await savePolicy(db, fixed());
+    await round();
+    expect(await jobs(address)).toMatchObject([{ state: "building", lastErrorCode: null, lastError: null }]);
+    await chain.wait(PERIOD);
+    await round();
+    expect(await epochs(address)).toMatchObject([{ status: "proposed" }]);
+  });
 });
 
 describe("a cancelled epoch", () => {
