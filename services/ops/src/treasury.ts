@@ -69,7 +69,7 @@ export async function withTreasury<T>(options: TreasuryOptions, use: (treasury: 
     async (signal) => {
       const held = new Map<string, string>();
       const store = createOutboxStore(database.db);
-      const outbox = new Outbox({
+      const outbox: Outbox = new Outbox({
         store, client, account, maxFee,
         receiptWaitMs: RECEIPT_WAIT_MS,
         refuse: (tx, nonce) => whyNot(options, plan, tx, nonce, (purpose) => outbox.find(purpose)),
