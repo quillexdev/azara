@@ -74,7 +74,7 @@ Distributor yang dibuat suite di `staging` hanya terlihat selama suite berjalan.
 - RPC A dan B memberi chain ID yang benar dan blok yang maju.
 - Staging: semua halaman terbuka, `/create` bisa diisi sampai langkah *Review*, dan tombol terakhir nonaktif dengan alasan yang benar (`08` §2).
 - `/launch` menampilkan alamat Treasury, jumlah, dan status. Alamatnya diturunkan ulang dari kunci di `ops` dan harus sama.
-- Production: halaman pembuka tampil, `/launch` menjawab 404.
+- Production: halaman pembuka tampil. Dengan cookie pratinjau, yang membuka situs sebelum waktunya (`08` §2), `/launch` menjawab 404, karena halaman itu tidak ada di production.
 - Backup dibuat dan bisa dibaca.
 
 ## 5. Web (Playwright terhadap URL Vercel)

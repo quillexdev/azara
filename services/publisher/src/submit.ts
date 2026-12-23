@@ -36,7 +36,7 @@ const MINUTE = 60_000;
 const LONGEST_PAUSE = 360 * MINUTE;
 /** The same after any other failure. An RPC that was away causes those too, and then nobody should have to wait long. */
 const PAUSE_AFTER_FAILURE = 30 * MINUTE;
-/** After so many failures in a row, which take about an hour, somebody should look. */
+/** After so many in a row, somebody should look. That takes about an hour for failed computations, and half as long for failed proposals. */
 const FAILURES_BEFORE_ALARM = 8;
 /** Reads that are made at the same moment share one request, and this many still fit into it. */
 const READ_TOGETHER = 40;
