@@ -2,23 +2,26 @@
 
 import { EmptyState } from "@/components/ui/empty-state.tsx";
 import { SkeletonLines } from "@/components/ui/skeleton.tsx";
-import { readAddress } from "@/lib/address.ts";
+import type { AddressReading } from "@/lib/address.ts";
 import type { FirstPages } from "@/lib/claims/payouts.ts";
 import type { First } from "@/lib/first-answer.ts";
 import { useWallet } from "@/lib/wallet.ts";
 import { AddressForm } from "./address-form.tsx";
 import { Payouts } from "./payouts.tsx";
 
+/** The address in a link, and what the server has read there. */
+export type Asked = AddressReading & { text: string };
+
 type Props = {
-  /** The address in the link. Without one, the page shows the payouts of the connected wallet. */
-  asked: string | null;
+  /** Without one, the page shows the payouts of the connected wallet. */
+  asked: Asked | null;
   /** The payouts of that address. */
   first: First<FirstPages> | null;
 };
 
 export function ClaimPage({ asked, first }: Props) {
   const { address: wallet, isRestoring } = useWallet();
-  const account = asked === null ? wallet : readAddress(asked).address;
+  const account = asked === null ? wallet : asked.address;
   return (
     <>
       <AddressForm asked={asked} wallet={wallet} />

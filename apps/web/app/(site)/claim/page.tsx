@@ -32,8 +32,9 @@ function firstPayouts(account: Address): Promise<First<FirstPages>> {
 
 export default async function Claim({ searchParams }: { searchParams: Promise<{ address?: string | string[] }> }) {
   const { address } = await searchParams;
-  const asked = typeof address === "string" && address !== "" ? address : null;
-  const account = readAddress(asked ?? "").address;
+  const text = typeof address === "string" ? address : "";
+  const asked = text === "" ? null : { text, ...readAddress(text) };
+  const account = asked?.address ?? null;
   return (
     <div className="page-width grid gap-8 pt-12 pb-18">
       <ChainClock at={chainTime(0)} />

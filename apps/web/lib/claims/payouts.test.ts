@@ -1,6 +1,6 @@
 import type { Address } from "@azara/protocol";
 import { describe, expect, test } from "vitest";
-import { byExpiry, countDistributors, isBehind, isEnding, payoutKey, totalsOf, withClaimed } from "./payouts.ts";
+import { addClaimed, byExpiry, countDistributors, isBehind, isEnding, payoutKey, totalsOf, withClaimed } from "./payouts.ts";
 import type { Payout, PayoutGroups } from "./payouts.ts";
 
 const [ROSE, FERN]: [Address, Address] = [`0x${"0a".repeat(20)}`, `0x${"0b".repeat(20)}`];
@@ -67,6 +67,15 @@ describe("what this visit has claimed", () => {
   test("leaves every other payout alone", () => {
     const given = groups({ claimable: [second], upcoming: [payout({ epochId: 3 })], expired: [payout({ epochId: 4 })] });
     expect(withClaimed(given, new Map())).toEqual(given);
+  });
+
+  test("keeps its transaction when a later look at the chain only tells that it is claimed", () => {
+    const seen = addClaimed(done, [first, second], null);
+    expect([...seen.values()].map(({ epochId, status, claim: by }) => [epochId, status, by])).toEqual([[1, "claimed", claim], [2, "claimed", null]]);
+  });
+
+  test("gets its transaction when the receipt comes after that look", () => {
+    expect(addClaimed(addClaimed(new Map(), [first], null), [first], claim)).toEqual(done);
   });
 
   test("tells whether the API has caught up", () => {

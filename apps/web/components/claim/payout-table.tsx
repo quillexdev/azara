@@ -4,6 +4,7 @@ import type { Address } from "@azara/protocol";
 import type { Asset } from "@azara/protocol/api";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { DistributorLink } from "@/components/domain/distributor-link.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { Amount } from "@/components/ui/amount.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -15,7 +16,7 @@ import { isEnding, payoutKey } from "@/lib/claims/payouts.ts";
 import type { Payout } from "@/lib/claims/payouts.ts";
 import { explorer } from "@/lib/config.ts";
 import type { Explanation } from "@/lib/errors.ts";
-import { dateText, shortHex } from "@/lib/format.ts";
+import { dateText } from "@/lib/format.ts";
 import { distributorPage, epochPage } from "@/lib/pages.ts";
 import { useNow } from "@/lib/use-now.ts";
 import { useSite } from "@/lib/use-site.ts";
@@ -51,9 +52,7 @@ export function PayoutTable({ account, asOf, caption, payouts, more, refusals, o
               const refusal = refusals?.get(payoutKey(payout));
               return (
                 <div className="grid gap-1">
-                  <Link className="flex min-h-11 items-center font-medium hover:text-leaf hover:underline" href={distributorPage(payout.distributor)}>
-                    {payout.distributorName ?? <span className="font-mono">{shortHex(payout.distributor)}</span>}
-                  </Link>
+                  <DistributorLink address={payout.distributor} href={distributorPage(payout.distributor)} name={payout.distributorName} />
                   {refusal !== undefined ? (
                     <Refusal explanation={refusal}>
                       {refusal.action === "claim-to" && onClaimed !== undefined && <ClaimElsewhere account={account} onClaimed={onClaimed} payout={payout} />}
@@ -68,7 +67,7 @@ export function PayoutTable({ account, asOf, caption, payouts, more, refusals, o
           {
             header: "Epoch",
             cell: ({ distributor, epochId }) => (
-              <Link className="text-link inline-flex min-h-11 min-w-11 items-center max-sm:justify-end" href={epochPage(distributor, epochId)}>
+              <Link className="text-link inline-flex min-h-11 min-w-11 items-center as-list:justify-end" href={epochPage(distributor, epochId)}>
                 <span className="sr-only">Epoch </span>
                 {epochId}
               </Link>
@@ -86,6 +85,8 @@ export function PayoutTable({ account, asOf, caption, payouts, more, refusals, o
           },
           { header: "Status", isNumber: true, cell: (payout) => <Status payout={payout} /> },
         ]}
+        hasNotes
+        isWide
         rowKey={payoutKey}
         rows={payouts}
       />

@@ -6,7 +6,7 @@ import { useState } from "react";
 import { EmptyState } from "@/components/ui/empty-state.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { SkeletonLines } from "@/components/ui/skeleton.tsx";
-import { payoutKey, withClaimed } from "@/lib/claims/payouts.ts";
+import { addClaimed, withClaimed } from "@/lib/claims/payouts.ts";
 import type { FirstPages, Payout } from "@/lib/claims/payouts.ts";
 import { explainError } from "@/lib/errors.ts";
 import type { First } from "@/lib/first-answer.ts";
@@ -33,11 +33,8 @@ export function Payouts({ account, first }: Props) {
 
   const settle: Settle = (payouts, txHash, sentTo = account) => {
     if (payouts.length === 0) return;
-    const at = Math.floor(Date.now() / 1_000);
-    setClaimed((known) => new Map([
-      ...known,
-      ...payouts.map((payout) => [payoutKey(payout), { ...payout, status: "claimed", claim: txHash === null ? null : { txHash, sentTo, at } }] as const),
-    ]));
+    const claim = txHash === null ? null : { txHash, sentTo, at: Math.floor(Date.now() / 1_000) };
+    setClaimed((known) => addClaimed(known, payouts, claim));
   };
 
   if (error !== null) return <ErrorState explanation={explainError(error)} onRetry={retry} />;

@@ -47,6 +47,18 @@ export function byExpiry(payouts: readonly Payout[]): Payout[] {
 }
 
 /**
+ * Adds payouts to those that this visit has seen being claimed. `claim` comes from a receipt. The
+ * chain itself only tells that a payout is claimed, so another look at it must not take that away.
+ */
+export function addClaimed(known: ReadonlyMap<string, Payout>, payouts: readonly Payout[], claim: Payout["claim"]): ReadonlyMap<string, Payout> {
+  const added = payouts.map((payout) => {
+    const key = payoutKey(payout);
+    return [key, { ...payout, status: "claimed", claim: claim ?? known.get(key)?.claim ?? null }] as const;
+  });
+  return new Map([...known, ...added]);
+}
+
+/**
  * The API is always some seconds behind the chain. So whatever this visit has seen being claimed
  * is taken out of the other groups and heads the claimed ones, until the API says the same.
  */
