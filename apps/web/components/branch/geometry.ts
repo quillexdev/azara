@@ -70,7 +70,7 @@ const LABEL_ANCHORS: readonly { anchor: Anchor; before: number }[] = [
 /** So that a single leaf doesn't fill the whole drawing. */
 const LONGEST_LEAF = 300;
 /** The only leaves that aren't to scale. Without a size they could be neither seen nor touched. */
-const SHORTEST_LEAF = 7;
+export const SHORTEST_LEAF = 7;
 
 const BARE_STEM = 1;
 const GAP = 0.05;

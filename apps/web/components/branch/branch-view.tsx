@@ -9,7 +9,7 @@ import { shortAddress } from "@/lib/address.ts";
 import { cx } from "@/lib/classes.ts";
 import { amountText, countOf, countText, shortHex } from "@/lib/format.ts";
 import type { Branch, BranchLeaf, Recompute } from "./branch.ts";
-import { anchorAt, FINE_VEINS_PATH, LEAF_PATH, VEINS_PATH, VIEW } from "./geometry.ts";
+import { anchorAt, FINE_VEINS_PATH, LEAF_PATH, SHORTEST_LEAF, VEINS_PATH, VIEW } from "./geometry.ts";
 import type { LabelPlace } from "./geometry.ts";
 
 type Props = {
@@ -55,6 +55,7 @@ export function BranchView({ branch, visitor = null, recompute = null }: Props) 
   };
   const only = leaves.length === 1 ? leaves[0] : undefined;
   const detail = leaves.find(({ account }) => account === pointed) ?? only;
+  const hasTiniest = leaves.some(({ length }) => length <= SHORTEST_LEAF);
 
   return (
     <figure className="grid gap-4">
@@ -115,9 +116,9 @@ export function BranchView({ branch, visitor = null, recompute = null }: Props) 
           value={Math.max(0, leaves.findIndex(({ account }) => account === detail?.account)) + 1}
         />
       </div>
-      <figcaption className="flex min-h-12 flex-wrap content-start items-center gap-x-4 text-15 text-muted">
+      <figcaption className={cx("flex flex-wrap content-start items-center gap-x-4 text-15 text-muted", hasTiniest ? "min-h-18" : "min-h-12")}>
         {detail === undefined ? (
-          <Legend looks={new Set(leaves.map(lookOf))} />
+          <Legend hasTiniest={hasTiniest} looks={new Set(leaves.map(lookOf))} />
         ) : (
           <>
             <span className="font-mono text-ink">{shortAddress(detail.account)}</span>
@@ -216,7 +217,7 @@ function Label({ at: { x, y, anchor, shift }, isMono = false, children }: { at: 
 }
 
 /** What the looks of the leaves mean. An epoch without any claim still shows what a claim would change. */
-function Legend({ looks }: { looks: ReadonlySet<Look> }) {
+function Legend({ looks, hasTiniest }: { looks: ReadonlySet<Look>; hasTiniest: boolean }) {
   const entries: { text: string; kind: GlyphKind; colour: string }[] = looks.has("wrong")
     ? [{ text: "No match", kind: "outline", colour: "text-danger" }]
     : looks.has("computed") || looks.has("pending")
@@ -228,7 +229,7 @@ function Legend({ looks }: { looks: ReadonlySet<Look> }) {
         ];
   return (
     <>
-      <span className="w-full">Each leaf is a payout. Its area is the amount.</span>
+      <span className="w-full">Each leaf is a payout. Its area is the amount{hasTiniest && ", except for the tiniest"}.</span>
       {entries.map(({ text, kind, colour }) => (
         <span className="flex items-center gap-1.5" key={text}>
           <LeafGlyph className={colour} kind={kind} />

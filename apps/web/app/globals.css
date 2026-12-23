@@ -52,7 +52,7 @@
   --radius-control: 4px;
   --radius-panel: 8px;
 
-  /* Only dialogs and menus float above the page. */
+  /* Only dialogs, menus and short messages float above the page. */
   --shadow-*: initial;
   --shadow-float: 0 12px 32px rgb(12 23 18 / 0.18), 0 2px 6px rgb(12 23 18 / 0.12);
 

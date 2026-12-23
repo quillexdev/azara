@@ -36,14 +36,14 @@ Tema mengikuti sistem, dengan tombol pilihan di kaki halaman.
 | Judul dan UI | **Schibsted Grotesk** 400/500/700 | Lewat `next/font`, di-host sendiri |
 | Alamat, hash, blok | **Spline Sans Mono** 400/500 | Tidak dipakai untuk label biasa |
 
-Skala: 13 / 15 / 17 / 21 / 28 / 38 / 56 px. Isi 17 px dengan tinggi baris 1,55. Judul 1,1 dengan spasi huruf −0,015em. Angka memakai `font-variant-numeric: tabular-nums`. Lebar baca maksimal 66 karakter. Label memakai *sentence case*, tidak huruf besar semua.
+Skala: 13 / 15 / 17 / 21 / 28 / 38 / 56 px. Isi 17 px dengan tinggi baris 1,55. Judul memakai spasi huruf −0,015em dan tinggi baris 1,1, kecuali judul 21 px (1,4) dan 17 px (1,55), yang sering terdiri dari dua baris. Kode di dalam kalimat 0,88 kali ukuran teksnya, karena Spline Sans Mono lebih lebar. Angka memakai `font-variant-numeric: tabular-nums`. Lebar baca maksimal 66 karakter. Label memakai *sentence case*, tidak huruf besar semua.
 
 ## 4. Ruang dan bentuk
 
-- Kelipatan 4: 4, 8, 12, 16, 24, 32, 48, 72, 112.
+- Kelipatan 4: 4, 8, 12, 16, 24, 32, 48, 72, 112. Di luar itu hanya 2, 3, 6, dan 10 px untuk meluruskan tanda atau tombol dengan baris teksnya, serta 28, 40, dan 64 px untuk ruang tanda atau satuan di dalam sebuah kolom isian.
 - Lebar isi 1.120 px, halaman baca 720 px.
 - Sudut: 4 px untuk input dan tombol, 8 px untuk panel, 0 untuk baris tabel.
-- Pemisah utama adalah garis dan jarak. Bayangan hanya untuk modal dan menu.
+- Pemisah utama adalah garis dan jarak. Bayangan hanya untuk yang melayang di atas halaman: modal, menu, dan pesan singkat.
 - Halaman tidak dibangun dari deretan kartu. Pakai tabel, daftar bergaris, dan dua kolom.
 
 ## 5. Komponen
@@ -60,7 +60,7 @@ Aturan penting:
 Gambar satu epoch sebagai cabang dengan daun.
 
 - Data: 48 payout terbesar. Sisanya menjadi satu tunas dengan label `+{n} more`.
-- Setiap daun = satu penerima. **Luas** daun sebanding dengan jumlah. Daun yang sudah diklaim terisi `leaf`, yang belum hanya garis. Daun milik alamat pengguna berwarna `blossom`.
+- Setiap daun = satu penerima. **Luas** daun sebanding dengan jumlah. Hanya payout terkecil yang tidak: daunnya berukuran tetap, supaya masih terlihat dan bisa disentuh, dan teks di bawah gambar menyebutnya. Daun yang sudah diklaim terisi `leaf`, yang belum hanya garis. Daun milik alamat pengguna berwarna `blossom`.
 - Percabangan mengikuti struktur pohon Merkle yang disederhanakan. Pangkal cabang memuat empat karakter pertama dan terakhir root.
 - Saat **Recompute** berjalan, daun terisi satu per satu mengikuti progres perhitungan yang sebenarnya, lalu cabang menebal sampai pangkal ketika root cocok. Bila tidak cocok, cabang berhenti di pangkal dan berubah `danger`.
 - Dibuat dengan SVG, posisi deterministik dari root, tanpa pustaka 3D.
@@ -93,4 +93,4 @@ Dua daun tidak sama besar di satu tangkai, membentuk kesan huruf A. Bentuk geome
 
 ## 10. Aksesibilitas (WCAG 2.2 AA)
 
-Semua bisa dioperasikan dengan papan tik. Fokus terlihat 2 px `leaf` dengan jarak 2 px. Sasaran sentuh ≥ 44 px. Galat formulir terhubung lewat `aria-describedby` dan fokus pindah ke galat pertama. Perubahan status transaksi diumumkan lewat `aria-live="polite"`. Zoom 200% tanpa kehilangan fungsi. `lang="en"`.
+Semua bisa dioperasikan dengan papan tik. Fokus terlihat 2 px `leaf` dengan jarak 2 px. Sasaran sentuh ≥ 44 px, kecuali tautan di dalam kalimat, yang setinggi barisnya. Galat formulir terhubung lewat `aria-describedby` dan fokus pindah ke galat pertama. Perubahan status transaksi diumumkan lewat `aria-live="polite"`. Zoom 200% tanpa kehilangan fungsi. `lang="en"`.
