@@ -50,7 +50,11 @@ export function Verifier({ asked }: { asked: string }) {
   return (
     <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-2">
       <form className="grid grid-cols-1 gap-6" method="get" noValidate onSubmit={verify}>
-        <Field error={problem} help="The link of an epoch, or an address and the number of the epoch: 0x52fa…91c4 6" label="Epoch">
+        <Field
+          error={problem}
+          help={<>The link of an epoch, or an address and the number of the epoch: <span className="whitespace-nowrap">0x52fa…91c4 6</span></>}
+          label="Epoch"
+        >
           {(control) => (
             <Input
               {...control}

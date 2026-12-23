@@ -47,7 +47,7 @@ type OperatorsProps = {
 function NewOperators({ change: { publisher, attester, effectiveAt }, current, served, now }: OperatorsProps) {
   const isDue = now >= effectiveAt;
   return (
-    <Notice title={isDue ? `New operators can take effect since ${dateText(effectiveAt)}.` : `New operators take effect ${dateText(effectiveAt)}.`}>
+    <Notice title={<>New operators {isDue ? "can take effect since" : "take effect"} <When at={effectiveAt} /></>}>
       <p className="max-w-measure">
         After that, <AddressChip address={publisher} label="New publisher" /> and <AddressChip address={attester} label="New attester" /> decide
         future payouts.
@@ -81,6 +81,9 @@ function NewOperators({ change: { publisher, attester, effectiveAt }, current, s
   );
 }
 
+/** A date in two halves is hard to read. */
+const When = ({ at }: { at: number }) => <span className="whitespace-nowrap">{dateText(at)}.</span>;
+
 type RulesProps = {
   change: NonNullable<DistributorResponse["pendingPolicy"]>;
   distributor: DistributorResponse;
@@ -92,7 +95,7 @@ function NewRules({ change: { policy, recipients, policyHash, effectiveAt }, dis
   const before = distributor.policy === null ? null : { policy: distributor.policy, recipients: distributor.recipients };
   const isDue = now >= effectiveAt;
   return (
-    <Notice title={isDue ? `New rules apply to the first period that starts after ${dateText(effectiveAt)}.` : `New rules take effect ${dateText(effectiveAt)}.`}>
+    <Notice title={<>New rules {isDue ? "apply to the first period that starts after" : "take effect"} <When at={effectiveAt} /></>}>
       <p className="max-w-measure">
         {!isDue && "They apply to the first period that starts after that. "}
         They never change an epoch that exists or a period that has already started.
