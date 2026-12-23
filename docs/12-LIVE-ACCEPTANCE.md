@@ -36,7 +36,7 @@ Periode 60 detik di `rehearsal`, 600 detik di `staging`.
 | C3 | Epoch otomatis penuh: propose → attest → review → open | Tanpa campur tangan. Diusulkan ≤ 3 menit setelah blok aman |
 | C4 | Klaim sendiri, klaim untuk orang lain, `Claim all` 5 epoch lewat Multicall3 | Saldo penerima naik tepat sesuai `amount` |
 | C5 | `holders-twab` atas token uji, 25 dompet, transfer acak selama jendela | Jatah sama dengan perhitungan `ops` yang ditulis terpisah |
-| C6 | Dompet membeli besar beberapa detik sebelum periode berakhir (3 di `rehearsal`, 10 di `staging`) | Jatahnya mendekati nol dan persis sesuai rumus. Pembelian yang masuk lebih dari seperdua puluh periode sebelum akhir diulang |
+| C6 | Dompet membeli besar beberapa detik sebelum periode berakhir (3 di `rehearsal`, 10 di `staging`) | Jatahnya mendekati nol dan persis sesuai rumus. Pembelian yang masuk lebih dari seperdua puluh periode sebelum akhir, atau sesudah akhir, menggagalkan skenario, dan suite diulang dengan distributor baru |
 | C7 | Pengecualian pool dan burn, serta distributor yang memegang token yang sama | Semuanya tidak ada di pohon |
 | C8 | Issuer membatalkan saat review, lalu *Propose again* | Periode sama, ID baru, klaim berhasil |
 | C9 | Pool di bawah minimum | Tidak ada epoch, periode bergabung |
@@ -49,7 +49,7 @@ Periode 60 detik di `rehearsal`, 600 detik di `staging`.
 | C16 | Pool di atas batas `13` §5 | Dipotong sesuai batas, sisanya ikut epoch berikutnya |
 | C17 | Hanya chain asli: factory, 2 distributor, 1 splitter terverifikasi di explorer | Sumber tampil |
 
-Distributor yang dibuat suite di `staging` hanya terlihat selama suite berjalan. Setelah itu alamatnya masuk `settings.hidden_distributors`, termasuk tiga distributor masa pengamatan 72 jam, sehingga Explore dan statistik publik tidak berisi data uji.
+Distributor yang dibuat suite di `staging` hanya terlihat selama suite berjalan. Setelah itu alamatnya masuk `settings.hidden_distributors`, termasuk tiga distributor masa pengamatan 72 jam, sehingga Explore dan statistik publik tidak berisi data uji. Yang tertinggal dari suite yang terhenti di tengah disembunyikan suite berikutnya, karena pemiliknya dompet uji. W13 menyembunyikan distributornya sendiri sebelum menyerahkannya ke pemilik lain.
 
 ## 3. Uji gangguan (`rehearsal`)
 

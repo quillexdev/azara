@@ -81,6 +81,8 @@ export type World = Site & {
   limits: { roleDelay: bigint; staleAfter: bigint; minReviewPeriod: bigint; minClaimWindow: bigint };
   /** Every distributor that this run has created. */
   created: Set<Address>;
+  /** Takes these out of the public directory of staging, which strangers look at. */
+  hide: (addresses: readonly Address[]) => Promise<void>;
 };
 
 export async function openSite({ env, database, log, signal }: SiteRun): Promise<Site> {
@@ -119,6 +121,9 @@ export async function withWorld<T>(run: WorldRun, use: (world: World) => Promise
     stranger: at(10),
     period: present(config.allowedPeriods[0], "no period is allowed"),
     limits: { roleDelay, staleAfter, minReviewPeriod, minClaimWindow },
+    hide: async (addresses) => {
+      if (config.appEnv === "staging") await hideDistributors(database.db, addresses);
+    },
   };
   try {
     return await use(world);

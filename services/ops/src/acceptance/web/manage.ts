@@ -120,6 +120,8 @@ async function changeEverything(web: Web, lab: Lab, policy: FixedPolicy, { trans
     await changeProfile(page, place);
     await returnTokens(page, place);
     await changeOperators(page, place, publisher, attester);
+    // The next owner isn't a test wallet. If this run gets killed, no other one will find the distributor.
+    await lab.hide([address]);
     await offerOwnership(page, place, heir.address);
   }, { wallet: place.wallet });
   const offered = { nextOwner: heir.address, nextPublisher: publisher, nextAttester: attester };
