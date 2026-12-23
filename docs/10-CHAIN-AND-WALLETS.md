@@ -37,7 +37,7 @@ Bila USDG testnet resmi tidak ada, agent mendeploy `StagingUSD` (ERC-20, 6 desim
 
 ## 4. RPC
 
-- `RPC_URLS_A` (api, indexer, publisher) dan `RPC_URLS_B` (attester): daftar URL dipisah koma, dipakai lewat `fallback` viem. `RPC_URL_PRIMARY` dan `RPC_URL_SECONDARY` dari `owner.env` menjadi yang pertama di daftar masing-masing.
+- `RPC_URLS_A` (api, indexer, publisher) dan `RPC_URLS_B` (attester): daftar URL dipisah koma, dipakai lewat `fallback` viem. RPC yang membiarkan sebuah permintaan kehabisan waktu tidak dipakai selama semenit, asalkan ada yang lain. RPC yang belum menjawab saat service mulai harus menyebut chain ID yang benar dulu sebelum dipakai (`16` D-114). `RPC_URL_PRIMARY` dan `RPC_URL_SECONDARY` dari `owner.env` menjadi yang pertama di daftar masing-masing.
 - Calon tanpa API key untuk mainnet: RPC resmi dan `https://rpc.ordofi.network` (bawaan viem). Penyedia yang disarankan dokumentasi resmi adalah Alchemy, dan yang lain mencakup Chainstack, QuickNode, dan dRPC. Semuanya butuh akun pemilik.
 - **S1:** ukur tiap calon dengan `ops preflight-rpc`: `getLogs` 1.000, 10.000, 100.000 blok; log berumur 30 hari; tag `safe`; `eth_call` di blok 1 jam lalu; 5 permintaan per detik selama 60 detik. Tulis tabelnya di `reports/run-1/S1.md`.
 - Bila tidak ada RPC B independen yang memadai untuk mainnet, **jangan bertanya dan jangan berhenti**. Siapkan production seperti biasa. Butir RPC di gerbang mainnet akan gagal, dan `/launch` menampilkan: `Mainnet needs a second RPC from another provider. Put its address into owner.env as RPC_URL_SECONDARY.`
@@ -56,10 +56,10 @@ Treasury harus **baru dan belum pernah mengirim transaksi**, karena alamat facto
 
 **Pembuatan.** Skrip `services/ops/scripts/create-wallets.mjs`, dijalankan sekali per lingkungan di komputer kerja:
 
-1. Buat kunci dengan `generatePrivateKey()` dari viem. Viem dipasang di folder kerja terpisah yang sudah dibuat: `pnpm --dir .run/wallets --ignore-workspace add --save-exact viem@2.58.14`. Skrip menolak bila satu saja paket di folder itu tidak ada di `pnpm-lock.yaml` repo dengan versi dan checksum yang sama.
+1. Buat kunci dengan `generatePrivateKey()` dari viem. Viem dipasang di folder kerja terpisah yang sudah dibuat: `pnpm --dir .run/wallets --ignore-workspace add --save-exact viem@2.58.14`. Skrip menolak bila satu saja paket di folder itu tidak ada di `pnpm-lock.yaml` repo dengan versi dan checksum yang sama, dan mencetak perintah yang memperbaikinya.
 2. Kirim setiap kunci lewat **stdin** ke `railway variable set <NAME> --stdin --service <svc> --environment <env> --skip-deploys`. Kunci publisher hanya ada di service `publisher`, attester hanya di `attester`.
 3. Tulis cadangan terenkripsi (scrypt + AES-256-GCM) ke `.secrets/<env>.wallets.enc`, dan kata sandi acaknya ke `.secrets/<env>.password.txt`. Folder `.secrets/` diabaikan git.
-4. Cetak **alamat saja**, termasuk alamat factory, `StagingUSD`, dan `StagingToken` yang dihitung dari nonce 0, 1, dan 2.
+4. Cetak **alamat saja**, termasuk alamat factory, `StagingUSD`, dan `StagingToken` yang dihitung dari nonce 0, 1, dan 2. Setelah semuanya berhasil, daftar yang sama ditulis ke `.run/<env>.wallets.txt`, yang dibaca `set-environment.mjs`.
 5. Menolak berjalan bila variabelnya sudah ada. `--rotate` mengganti semua dompet. `--rotate-treasury` hanya mengganti Treasury, untuk factory berikutnya: publisher dan attester diambil dari cadangan dan tetap sama, karena distributor yang sudah ada menyebut mereka. Cadangan lama tidak pernah dihapus.
 
 Pesan penutup Run 1 meminta pemilik memindahkan kedua berkas ke tempat penyimpanan terpisah lalu menghapusnya dari komputer kerja. Tanpa cadangan ini, sisa ETH operasional hilang bila project Railway terhapus. Dana di distributor tidak terpengaruh, karena issuer bisa menjadwalkan operator baru.
@@ -80,4 +80,4 @@ kebutuhan = 3 × (deploy factory + acceptance penuh)
 
 Bila saldo masuk kurang dari kebutuhan, `/launch` menampilkan kekurangannya. Bila lebih, kelebihannya tetap menjadi cadangan gas.
 
-**Batas transfer internal:** maksimal kebutuhan 30 hari per dompet operator. Di luar itu Treasury hanya mengirim ke dompet uji atau canary lingkungannya dan ke distributor miliknya sendiri. `ops` menolak menandatangani transfer lain.
+**Batas transfer internal:** maksimal kebutuhan 30 hari per dompet operator, untuk saldonya dan juga untuk semua yang dikirim ke sana dalam tujuh hari. `gas-watch` menghitung kebutuhan dari harga gas terendah selama tiga jam terakhir, supaya lonjakan singkat tidak memindahkan cadangan Treasury ke dompet operator. Di luar itu Treasury hanya mengirim ke dompet uji atau canary lingkungannya dan ke distributor miliknya sendiri. `ops` menolak menandatangani transfer lain.

@@ -36,9 +36,9 @@
 - Satu kunci hanya ada di satu service. Tidak ada kunci di Vercel.
 - Publisher dan attester tidak pernah berada di proses, container, atau role database yang sama.
 - Treasury tidak punya kuasa atas factory atau distributor orang lain setelah deploy. Ia hanya pemilik distributor pembayaran pertamanya sendiri (`12` §7), seperti issuer mana pun.
-- Saldo operator dibatasi kebutuhan 30 hari.
+- Saldo operator dibatasi kebutuhan 30 hari, dan dalam seminggu Treasury mengirim paling banyak sejumlah itu ke satu operator. Tanpa batas kedua, pencuri kunci yang terus mengosongkan dompetnya mendapat seluruh isi Treasury.
 - Rotasi kunci operator membutuhkan factory baru untuk distributor baru. Distributor lama dialihkan oleh issuer masing-masing lewat *Schedule new operators*. UI menampilkan ajakan itu bila alamat operator sudah masuk daftar pensiun.
-- Bila kunci publisher dan attester bocor bersamaan, kedua service tetap menyala sampai factory baru siap, karena hanya pembatalan mereka dan issuer yang menahan epoch palsu (`14` §2).
+- Bila kunci publisher dan attester bocor bersamaan, kedua service tetap menyala dengan kunci lama sampai gerbang lulus dan Treasury baru terisi, karena hanya pembatalan mereka dan issuer yang menahan epoch palsu (`14` §2).
 - Mnemonic uji hanya ada di `rehearsal` dan `staging`. Mnemonic canary hanya di `production`.
 - `workbench` dan `rattle-forge` tidak memegang rahasia apa pun. `chain` hanya memegang `CHAIN_ADMIN_SECRET`, yang membuka metode uji chain privat itu sendiri (`16` D-40).
 - `api`, satu-satunya service yang bisa dicapai dari luar di `staging` dan `production` (di `rehearsal` juga `chain`), tidak memegang kunci chain dan tidak punya peran database yang bisa mengubah tabel atau skema `attester`.

@@ -8,7 +8,7 @@
 - `SIGTERM`: berhenti mengambil pekerjaan, selesaikan yang berjalan (maks 25 detik), tutup koneksi.
 - **`awaiting_contracts`:** bila `eth_getCode(FACTORY_ADDRESS)` kosong, service tetap `ready`, menulis detak dengan keadaan itu, dan memeriksa lagi setiap 60 detik. Tidak ada service yang gagal mulai karena kontrak belum ada.
 - **`awaiting_engine`:** selama mesin kedua belum bisa dimuat, attester menulis detak dengan keadaan itu, dan `/status` menampilkannya sebagai `delayed`, karena tidak ada epoch yang bisa disetujui. Alarmnya `ENGINE_HASH` bila mesin itu bukan yang dikunci, dan `TASK_FAILING` setelah 5 menit (`14` §1).
-- Worker tunggal memegang `pg_advisory_lock` di koneksi khusus. Bila dua instance menyala saat deploy, yang kedua menunggu.
+- Worker tunggal memegang `pg_advisory_lock` di koneksi khusus. Bila dua instance menyala saat deploy, yang kedua menunggu. Pemegangnya berhenti bila koneksi itu diam selama 10 detik, dan Postgres melepas kuncinya sekitar semenit setelah mesin pemegangnya hilang (`16` D-114).
 - Migrasi database dijalankan `ops`: oleh `autopilot` saat mulai, dan oleh `database-setup`, `rehearsal-reset`, serta `restore`. Service lain tidak punya peran yang bisa mengubah tabel (`16` D-79).
 
 ## 2. Role database
@@ -143,7 +143,7 @@ Gagal berarti token mengubah saldo tanpa event, atau ada log yang hilang: `held:
 | Job | Service | Jadwal | Isi |
 |---|---|---|---|
 | `verify-source` | `indexer` | Saat ada kontrak baru, ulangi 5× dengan jeda naik | Verifikasi di Blockscout. Mati bila `EXPLORER_API_URL` kosong |
-| `gas-watch` | `ops` | 5 menit | Saldo publisher dan attester. Di bawah kebutuhan 7 hari → `distribute-gas` dari Treasury, lalu alarm bila Treasury juga kurang |
+| `gas-watch` | `ops` | 5 menit | Saldo publisher dan attester. Di bawah kebutuhan 7 hari → `distribute-gas` dari Treasury, lalu alarm bila Treasury juga kurang atau batas `10` §6 tercapai |
 | `drift-check` | `ops` | 1 jam, 30 detik di `rehearsal` | Bandingkan database dengan kontrak: `reserved`, `claimed`, `epochCount`, `nextPeriodStart`, pemilik, calon pemilik, operator, dan policy |
 | `recompute-audit` | `ops` | Harian | Ambil 5 epoch lama secara acak, unduh ledger lewat API publik, hitung ulang, bandingkan root di chain |
 | `backup` | `ops` | Harian | `pg_dump` terkompresi ke volume `ops`, simpan 7. Versi klien sama dengan server |

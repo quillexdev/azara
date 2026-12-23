@@ -1,15 +1,22 @@
 # Operations
 
-`ops` deploys Azara, tests it, and keeps it going. It is one program with many commands:
+`ops` deploys Azara, tests it, and keeps it going. It is one program with many commands. In staging
+and production its container runs `autopilot`, and every other command runs beside it:
 
 ```
-node services/ops/src/main.ts <command> [words]
+railway ssh --service ops --environment <environment> -- node /repo/services/ops/src/main.ts <command> [words]
 ```
 
-On Railway the command comes from the variable `OPS_COMMAND`. A command needs the variables of
-its service (docs/11, section 7), names the ones that are missing, and never shows their values.
-It ends with 0 when it succeeded, with 1 when it failed, and with 2 when there is no such command.
-What it found is a line in the log and a row in the table `ops_runs`.
+A text goes into double quotes, and must not contain `"`, `$` or a backtick. The variable
+`OPS_COMMAND` names what the container itself runs. Leave it at `autopilot`: any other command there
+ends the launch, the regular jobs and the watch over the services. Only `restore` needs it, because
+it replaces the database under everybody else. In the rehearsal it changes from run to run.
+
+A command needs the variables of its service (docs/11, section 7), names the ones that are missing,
+and never shows their values. It ends with 0 when it succeeded, with 1 when it failed, and with 2
+when there is no such command. The last line says `finished`, with `"passed":true` or `"passed":false`
+and with what it found. The same goes into a row of the table `ops_runs`. `autopilot`,
+`preflight-rpc` and `contracts-build` write no such row.
 
 | Command | What it does |
 |---|---|
@@ -24,7 +31,7 @@ What it found is a line in the log and a row in the table `ops_runs`.
 | `acceptance <suite\|all> [ID …]` | Plays the scenarios of docs/12. With IDs it plays only those, which never counts as a run |
 | `compare-engines <distributor> <epoch>` | Runs both engines over the ledger of an epoch, and compares them with the contract |
 | `release-hold <distributor>` | Has a held period computed again |
-| `notice <text>`, `notice --clear` | Shows a text on every page of the website, and takes it away |
+| `notice "<text>"`, `notice --clear` | Shows a text on every page of the website, and takes it away. An open page shows it within a minute |
 | `preflight-rpc`, `estimate-funding` | Measure the RPCs, and say how much ETH the Treasury needs |
 | `database-setup` | Creates the roles and brings the tables up to date. `autopilot` does the same when it starts, so only the rehearsal needs it |
 | `contracts-build`, `contracts-deploy`, `contracts-verify`, `distribute-gas` | Do by hand what the autopilot does on its own. `contracts-deploy` refuses mainnet |
@@ -73,8 +80,8 @@ says how many payouts were claimed through the website, and T7 pays contracts th
 makes test dollars again when some were claimed.
 
 Production sends nothing before staging has passed the gate with the very same commit **and** the
-Treasury holds the amount that `/launch` asks for. Until then nobody sees its address. Both
-environments ask each other every minute through `GET /v1/internal/launch`, signed with
+Treasury holds the amount that `/launch` asks for. The page shows the address of that Treasury only once
+the gate has passed. It is no secret, though: `deployments/4663.json` has it as well. Both environments ask each other every minute through `GET /v1/internal/launch`, signed with
 `INTERNAL_HMAC_SECRET`.
 
 `SOAK_SECONDS` shortens step T7, in the rehearsal only. The other environments refuse to start
@@ -101,9 +108,10 @@ railway ssh --service ops --environment <environment> -- node /repo/services/ops
 ```
 
 **The cause is in the code**: fix it, prove it with `acceptance all` in the rehearsal, make a new
-release tag, and deploy that commit to staging and production with
-`services/ops/scripts/set-environment.mjs <environment> --commit <sha>`. A new commit is a new
-release, and the autopilot starts these steps again by itself:
+release tag, and bring that commit to staging and production. For each of them,
+`services/ops/scripts/set-environment.mjs <environment> --commit <sha>` sets the variables, which changes
+nothing that runs yet. Then `railway up` deploys the services, `ops` first, and `vercel deploy --prod`
+the website (docs/11). A new commit is a new release, and the autopilot starts these steps again by itself:
 
 | Where | What a new release starts again |
 |---|---|
@@ -114,15 +122,23 @@ release, and the autopilot starts these steps again by itself:
 **The contracts change**: repeat S3, S9, S10 and S11 of docs/15. If the Treasury has sent its first
 transaction already, that address is used up, and the next factory needs another Treasury:
 
-1. `node services/ops/scripts/create-wallets.mjs --environment <environment> --rotate-treasury > .run/<environment>.wallets.txt`
-   makes a new Treasury and leaves the operators alone, because every distributor that exists names
-   them. It needs the backup in `.secrets/`. The Treasury before keeps its ETH, and its key is only in
-   the old backup from then on, which stays under the name `<time>.<environment>.wallets.enc`.
+1. `node services/ops/scripts/create-wallets.mjs --environment <environment> --rotate-treasury` makes a
+   new Treasury and leaves the operators alone, because every distributor that exists names them. It
+   needs the backup in `.secrets/`. Once it has succeeded, the new addresses are in
+   `.run/<environment>.wallets.txt`, where `set-environment.mjs` reads them. The Treasury before keeps
+   its ETH, and its key is only in the old backup from then on, which stays under the name
+   `<time>.<environment>.wallets.enc`. After the theft of an operator's key this is not enough. Then
+   `--rotate` replaces all of the wallets, and docs/14, section 2, has its own order for the services.
 2. Write the address of the factory before into `olderFactories` of the environment in
    `set-environment.mjs`, so that everything goes on serving its distributors.
-3. Set the variables again and deploy, beginning with `ops` of production. Staging tests a new version
+3. Write the new addresses into `deployments/<chainId>.json` and into the table of the README in the
+   root, as step S12 of docs/15 did. Whoever wonders whether a website is an imitation compares it with these.
+4. For production, take `MAX_POOL` out of `owner.env` until step M3 is done. The gate refuses more than
+   the table in docs/13, section 5, which also says which service has to be deployed first when a limit changes.
+5. Set the variables again and deploy, beginning with `ops` of production. Staging tests a new version
    from the beginning only while the launch of mainnet is not over, and it finds that out when its `ops`
    starts. If that one was first, start it once more.
+6. Play `acceptance pre-contract` in both environments, before anybody sends money.
 
 Another `FACTORY_ADDRESS` is another launch, so every step starts again. Until the new factory
 exists, the distributors of the one before are paid and claimed as always. Only their operators get no
@@ -254,12 +270,13 @@ they are due again after a restart.
 
 | Job | How often | What it does | Alarm |
 |---|---|---|---|
-| `gas-watch` | 5 minutes | Fills up an operator that has gas for less than 7 days, up to 30 days. Begins after T4 or M4. While a factory is being replaced, it only raises the alarm until then | `LOW_GAS` with the address, and with the amount when the Treasury needs it |
+| `gas-watch` | 5 minutes | Fills up an operator that has gas for less than 7 days, up to 25 days, at the lowest price of the last three hours. Within a week, an operator gets gas for 30 days at most. Begins after T4 or M4. While a factory is being replaced, it only raises the alarm until then | `LOW_GAS` with the cause and the address, and with the amount when the Treasury needs it. docs/14, section 4, says what to do |
+| Services | 5 minutes | Looks whether `api`, `indexer`, `publisher` and `attester` still give a sign of life | `TASK_FAILING` after 15 minutes of silence |
 | `drift-check` | 1 hour | Compares every distributor and epoch in the database with the contracts | `DRIFT` |
 | `recompute-audit` | 1 day | Downloads up to five random ledgers, computes them again, and compares them with the contracts. `/status` adds up `summary.checks` and `summary.matches` | `RECOMPUTE_MISMATCH` |
 | `backup` | 1 day | Writes a copy of the database | `BACKUP_FAILED` |
 | Funding | 1 hour | Computes the amount for the Treasury again, until the first money arrives | |
-| Gate | 10 minutes | Checks the gate again, until mainnet is open | |
+| Gate | 10 minutes | Checks the gate again, until mainnet has its contracts | |
 | Peer | 1 minute | Asks the other environment | |
 
 A task that keeps failing raises `TASK_FAILING`.

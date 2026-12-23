@@ -14,7 +14,7 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 | `RECOMPUTE_MISMATCH` | Kritis | `recompute-audit` gagal, atau ledger sebuah epoch hilang dan tidak bisa dihitung lagi |
 | `EPOCH_HELD` | Tinggi | Job berstatus `held` selain `CANCELLED_BY_ISSUER`, epoch yang gagal dihitung 8 kali berturut-turut (sekitar satu jam), usulan yang gagal 8 kali berturut-turut (sekitar 35 menit), atau tidak ada yang mencapai pembayaran minimum walau pool sudah sebesar batas per epoch, bila distributornya berisi paling sedikit seperseribu batas per epoch |
 | `NO_VERDICT` | Tinggi | Attester belum menjawab usulan setelah 2 jam atau setengah `staleAfter` |
-| `LOW_GAS` | Tinggi | Saldo operator < kebutuhan 7 hari dan Treasury tidak bisa mengisinya |
+| `LOW_GAS` | Tinggi | Saldo operator < kebutuhan 7 hari dan Treasury tidak mengisinya: isinya kurang, operator itu sudah mendapat gas untuk 30 hari dalam seminggu, kontrak barunya belum ada, atau satu langkah peluncuran butuh perhatian |
 | `LOW_SPACE` | Tinggi | Database memakai lebih dari 70% `DATABASE_MAX_GB`. Di atas itu, epoch yang besar dibanding pembayarannya menunggu, dan di atas 97% semua epoch (`16` D-72) |
 | `FEE_TOO_HIGH` | Tinggi | Biaya satu transaksi publisher atau attester di atas `MAX_TX_FEE_WEI`, jadi belum dikirim. Treasury menunggu 5 menit, lalu langkahnya gagal |
 | `INDEXER_LAG` | Tinggi | > 5 menit di belakang chain, atau event sebuah distributor maupun transfer sebuah token tidak bisa dibaca selama 5 menit |
@@ -25,28 +25,39 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 
 ## 2. Penanganan insiden
 
+**Menjalankan perintah `ops`**
+Selalu di samping autopilot, di container yang sama:
+
+```
+railway ssh --service ops --environment <lingkungan> -- node /repo/services/ops/src/main.ts <perintah>
+```
+
+`OPS_COMMAND` tetap `autopilot`. Mengubahnya menghentikan peluncuran, pengisian gas, dan pengawasan service. Hanya `restore` yang dijalankan lewat variabel itu. Perintah yang berhasil ditutup baris `finished` yang memuat `"passed":true`.
+
 **Setiap insiden yang memengaruhi dana**
-Dalam 1 jam setelah dikonfirmasi: `ops notice <teks>`. Teks biasa berbahasa Inggris, paling banyak 600 karakter: apa yang terjadi, siapa yang terdampak, apa yang harus dilakukan. Dalam beberapa detik ia tampil di atas setiap halaman web. Setelah selesai: `ops notice --clear`.
+Dalam 1 jam setelah dikonfirmasi: `notice "<teks>"`. Teks biasa berbahasa Inggris, paling banyak 600 karakter dan tanpa `"`, `$`, atau backtick: apa yang terjadi, siapa yang terdampak, apa yang harus dilakukan. Dalam beberapa detik ia tampil di atas setiap halaman yang dibuka, dan paling lambat semenit kemudian di halaman yang sudah terbuka. Selama API mati, halaman yang baru dibuka tidak menampilkannya. Setelah selesai: `notice --clear`.
 
 **Usulan, persetujuan, atau pembatalan yang tidak dikenal (kemungkinan kunci bocor)**
 
 `UNEXPECTED_PROPOSAL` berarti kunci publisher, `UNEXPECTED_ATTESTATION` berarti kunci attester, dan `UNEXPECTED_CANCELLATION` menyebut kunci yang dipakai.
 
 1. Kunci yang masih aman segera `cancel` semua epoch `Proposed` dan `Review` yang tidak dikenal. Service melakukan ini otomatis untuk usulan dan persetujuan. Pembatalan tidak memindahkan dana, hanya menunda pembayaran, dan publisher mengusulkan lagi dengan jeda yang tumbuh.
-2. Hentikan service yang kuncinya dicurigai, hanya selama kunci yang lain aman. **Bila keduanya bocor, biarkan keduanya menyala:** pencuri bisa mengusulkan dan menyetujui sendiri, dan pembatalan dari kedua service itulah yang masih menahannya. Minta semua issuer lewat `ops notice` untuk membatalkan epoch yang tidak mereka kenal di halaman Manage dan menjadwalkan operator lain. Ganti dompetnya baru saat factory baru siap (langkah 4), karena service dengan kunci baru tidak bisa membatalkan apa pun di distributor lama.
-3. Biarkan sisa ETH di dompet operator itu. Isinya paling banyak gas untuk 30 hari, service menolak mengirimnya, dan memindahkannya dengan tangan berarti membuka kunci di komputer lain.
-4. Buat dompet baru dengan `create-wallets.mjs --rotate`, lalu deploy factory baru (`11` §8). Operator lama lalu tercatat pensiun, dan setiap distributor yang masih menyebutnya menampilkan ajakan mengganti operator dengan tautan ke halaman Manage.
-5. Tulis laporan kejadian di `reports/incidents/`.
+2. Hentikan service yang kuncinya dicurigai, hanya selama kunci yang lain aman. **Bila keduanya bocor, biarkan keduanya menyala dengan kunci lamanya:** pencuri bisa mengusulkan dan menyetujui sendiri, dan pembatalan dari kedua service itulah yang masih menahannya. Service dengan kunci baru tidak bisa membatalkan apa pun di distributor lama.
+3. Biarkan sisa ETH di dompet operator itu. Service menolak mengirimnya, dan memindahkannya dengan tangan berarti membuka kunci di komputer lain. Pencuri mendapat paling banyak gas untuk 30 hari, karena Treasury tidak mengirim lebih dari itu dalam seminggu (`10` §6). Bila dompetnya terus dikosongkan, `LOW_GAS` memberi tahu. Service yang harus tetap membatalkan lalu butuh ETH sedikit demi sedikit, langsung dari Anda. Setiap kiriman bisa ikut dicuri, jadi cukup untuk beberapa transaksi saja.
+4. Buat dompet baru dengan `create-wallets.mjs --environment <lingkungan> --rotate`. Service yang berjalan tetap memakai kunci lama sampai deploy berikutnya. `--rotate-treasury` tidak cukup, karena ia mempertahankan kedua operator.
+5. Beri tahu semua issuer dengan `notice`: batalkan epoch yang tidak dikenal di halaman Manage, dan jadwalkan operator baru di sana. Sebut kedua alamat baru yang dicetak langkah 4. Jeda 7 hari berjalan sejak issuer menjadwalkannya, jadi setiap hari yang dihemat berarti. Halaman distributor belum mengajak mereka sebelum factory baru ada.
+6. Siapkan factory baru menurut "The contracts change" di `services/ops/README.md`, tetapi deploy `publisher` dan `attester` paling akhir: sesudah gerbang lulus dan Treasury baru terisi, dan bila bisa sesudah jeda para issuer lewat. Bila M3 sudah berhenti karena keduanya masih memakai kunci lama, jalankan `retry-step M3` setelah itu. Begitu factory baru ada, operator lama tercatat pensiun, dan setiap distributor yang masih menyebutnya menampilkan ajakan mengganti operator dengan tautan ke halaman Manage.
+7. Tulis laporan kejadian di `reports/incidents/`.
 
 **Attester menolak**
 1. Bandingkan alasan A2–A10 di `attester.reviews`.
-2. `ops compare-engines <distributor> <epoch>` menjalankan kedua mesin atas ledger epoch itu, dan membandingkan hasilnya dengan kontrak.
+2. `compare-engines <distributor> <epoch>` menjalankan kedua mesin atas ledger epoch itu, dan membandingkan hasilnya dengan kontrak.
 3. Bila mesin berbeda hasil: hentikan publisher untuk **semua** distributor, karena satu di antaranya salah. Temukan ledger terkecil yang menimbulkan perbedaan, tambahkan ke vektor, perbaiki, uji ulang, lanjutkan.
 4. Bila masukan berbeda: periksa RPC dan kursor. Attester dan publisher sudah membaca ulang transfer token itu sekali.
-5. Setelah penyebabnya hilang: `ops release-hold <distributor>`. Publisher lalu menghitung periode itu lagi.
+5. Setelah penyebabnya hilang: `release-hold <distributor>`. Publisher lalu menghitung periode itu lagi.
 
 **Epoch tertahan karena kapasitas**
-Satu periode berisi lebih banyak transfer atau penerima daripada batasnya. Naikkan `MAX_EPOCH_TRANSFERS` atau `MAX_EPOCH_RECIPIENTS` di `api`, `indexer`, `publisher`, **dan** `attester`, lalu `ops release-hold <distributor>`. Jangan pernah menurunkannya lagi. Periksa dulu memori service dan ruang database.
+Satu periode berisi lebih banyak transfer atau penerima daripada batasnya. Naikkan `MAX_EPOCH_TRANSFERS` atau `MAX_EPOCH_RECIPIENTS` di `api`, `indexer`, `publisher`, **dan** `attester`, lalu `release-hold <distributor>`. Jangan pernah menurunkannya lagi. Periksa dulu memori service dan ruang database.
 
 **Database hampir penuh**
 Perbesar volume (atau pindah paket Railway), lalu naikkan `DATABASE_MAX_GB` di `publisher`.
@@ -59,7 +70,7 @@ Tidak ada tindakan. `close` otomatis dan sisanya ikut epoch berikutnya. Jangan m
 
 **Azara berhenti beroperasi**
 1. Umumkan minimal 60 hari sebelumnya.
-2. Terbitkan arsip semua ledger dan CLI di GitHub Release. Belum ada perintah yang mengumpulkannya. Daftarnya ada di `/v1/distributors` dan `/v1/distributors/{address}/epochs`, dan setiap ledger di `/v1/ledgers/{dataHash}`.
+2. Terbitkan arsip semua ledger dan CLI di GitHub Release. Belum ada perintah yang mengumpulkannya. Ambil semuanya dari tabel `ledgers`, atau cari distributornya lewat event `DistributorCreated` dari setiap factory, epoch-nya di `/v1/distributors/{address}/epochs`, dan ledgernya di `/v1/ledgers/{dataHash}`. Jangan memakai daftar `/v1/distributors`: distributor yang disembunyikan tidak ada di sana, padahal penerimanya juga butuh ledger untuk mengklaim.
 3. Panduan *Claim without this website* dan bagian *New operators* di *Roles and limits* tetap daring selama mungkin.
 
 ## 3. Rutin
@@ -72,8 +83,15 @@ Tidak ada tindakan. `close` otomatis dan sisanya ikut epoch berikutnya. Jangan m
 
 ## 4. Mengisi gas
 
-`gas-watch` membagikan gas dari Treasury secara otomatis. Bila Treasury sendiri kurang, alarm `LOW_GAS` menyebut alamat dan jumlah yang perlu dikirim. Saat factory diganti, Treasury baru belum boleh mengirim apa pun sebelum kontraknya ada. Bila operator kekurangan gas di masa itu, alarm yang sama menyebut alamat operator, dan gasnya dikirim langsung ke sana.
+`gas-watch` membagikan gas dari Treasury secara otomatis. Bila ia tidak bisa, alarm `LOW_GAS` menyebut sebabnya:
+
+| Sebab | Yang dilakukan |
+|---|---|
+| Isi Treasury kurang | Kirim jumlah yang disebut ke alamat Treasury |
+| Operator itu sudah mendapat gas untuk 30 hari dalam seminggu, dan hampir habis lagi | Cari dulu ke mana ETH-nya pergi. Bukan ke transaksi Azara berarti kuncinya dicuri (§2). Bila semuanya wajar, misalnya karena harga gas naik berkali lipat, kirim ETH langsung ke operator itu |
+| Factory diganti, dan kontrak barunya belum ada | Treasury baru belum boleh mengirim apa pun. Kirim ETH langsung ke alamat operator yang disebut |
+| Satu langkah peluncuran butuh perhatian | Selesaikan langkah itu (§5) |
 
 ## 5. Bila autopilot berhenti
 
-Keadaan `needs_agent` selalu aman: tidak ada transaksi baru yang dikirim. Pemilik membuka folder proyek dengan agent dan mengirim: **"Read PROGRESS.md and fix the launch."** Agent membaca `/v1/launch` dan log `ops`, memperbaiki penyebabnya, membuktikannya di `rehearsal`, membuat tag baru, lalu menyetel ulang langkah yang gagal. Bila yang berubah adalah kontrak, S3, S9, S10, dan S11 diulang, dan Treasury baru dibuat bila nonce 0 sudah terpakai (`create-wallets.mjs --rotate-treasury`, `10` §5).
+Keadaan `needs_agent` selalu aman: tidak ada transaksi baru yang dikirim. Pemilik membuka folder proyek dengan agent dan mengirim: **"Read PROGRESS.md and fix the launch."** Agent membaca `/v1/launch` dan log `ops`, memperbaiki penyebabnya, membuktikannya di `rehearsal`, lalu membuat tag baru dan mendeploynya. Versi baru memulai langkah yang gagal dengan sendirinya. `retry-step` hanya untuk penyebab di luar kode, saat versinya tetap sama. Bila yang berubah adalah kontrak, S3, S9, S10, dan S11 diulang, dan Treasury baru dibuat bila nonce 0 sudah terpakai (`create-wallets.mjs --rotate-treasury`, `10` §5).
