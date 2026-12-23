@@ -2,6 +2,9 @@
 
 export type Passage = { page: string; text: string };
 
+/** What others have written into our pages. Azara can't answer for these words, or for where these links lead. */
+export type Strangers = { texts: ReadonlySet<string>; links: ReadonlySet<string> };
+
 /** Words that claim more than anybody can keep, and words that only an unfinished page has. */
 const FORBIDDEN = new RegExp(
   `\\b(?:${[
@@ -47,3 +50,19 @@ export function findSecrets(file: string, variables: Readonly<Record<string, str
 
 /** For example `/d/[address]/epochs/[id]`, so that a few pages can stand for thousands. */
 export const kindOf = (path: string): string => path.replace(/\/0x[0-9a-fA-F]{40}(?=\/|$)/g, "/[address]").replace(/\/\d+(?=\/|$)/g, "/[id]");
+
+/** The same page has the same address, wherever a link jumps to in it. */
+export function withoutHash(href: string): string {
+  const url = new URL(href);
+  url.hash = "";
+  return url.href;
+}
+
+/** An address can stand on a page as it is, and without its beginning and its last slash. */
+export function listStrangers(names: readonly string[], addresses: readonly string[]): Strangers {
+  const shown = addresses.map((address) => address.replace(/^https?:\/\//i, "").replace(/\/$/, ""));
+  return {
+    texts: new Set([...names, ...addresses, ...shown].map((text) => text.replace(/\s+/g, " ").trim())),
+    links: new Set(addresses.filter((address) => URL.canParse(address)).map(withoutHash)),
+  };
+}

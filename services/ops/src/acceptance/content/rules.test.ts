@@ -1,5 +1,5 @@
 import { expect, it, test } from "vitest";
-import { findDoubtful, findForbidden, findOtherLanguages, findSecrets, kindOf } from "./rules.ts";
+import { findDoubtful, findForbidden, findOtherLanguages, findSecrets, kindOf, listStrangers, withoutHash } from "./rules.ts";
 
 const on = (text: string) => [{ page: "/", text }];
 
@@ -51,4 +51,11 @@ it("puts pages of the same kind together", () => {
   expect(kindOf(`/d/${address}/epochs/12`)).toBe("/d/[address]/epochs/[id]");
   expect(kindOf(`/manage/${address}`)).toBe("/manage/[address]");
   expect(kindOf("/docs/faq")).toBe("/docs/faq");
+});
+
+it("knows the words and links that others have written", () => {
+  const { texts, links } = listStrangers(["Beta  Labs"], ["https://Example.org/", "https://example.org/beta#team", "ipfs://ledger", "no address"]);
+  expect([...texts]).toEqual(["Beta Labs", "https://Example.org/", "https://example.org/beta#team", "ipfs://ledger", "no address", "Example.org", "example.org/beta#team"]);
+  expect([...links]).toEqual(["https://example.org/", "https://example.org/beta", "ipfs://ledger"]);
+  expect(links.has(withoutHash("https://example.org/beta#jobs"))).toBe(true);
 });

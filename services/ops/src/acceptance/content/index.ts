@@ -5,7 +5,7 @@ import { epochs, payouts, profiles, tokens } from "@azara/db/schema";
 import { ZERO_ADDRESS } from "@azara/protocol";
 import { configResponse } from "@azara/protocol/api";
 import { pause } from "@azara/shared";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, notLike } from "drizzle-orm";
 import type { z } from "zod";
 import { withBrowser } from "../../autopilot/browser.ts";
 import type { Outcome, Run } from "../../command.ts";
@@ -15,8 +15,8 @@ import { EVERYWHERE, once, runScenarios, stageOf } from "../runner.ts";
 import type { Notes, Scenario } from "../runner.ts";
 import { crawl, findBroken, PAGES } from "./crawl.ts";
 import type { Crawl } from "./crawl.ts";
-import { findDoubtful, findForbidden, findOtherLanguages, findSecrets, kindOf } from "./rules.ts";
-import type { Passage } from "./rules.ts";
+import { findDoubtful, findForbidden, findOtherLanguages, findSecrets, kindOf, listStrangers, withoutHash } from "./rules.ts";
+import type { Passage, Strangers } from "./rules.ts";
 
 const variables = { ...siteAccess, ...peerAccess };
 type ContentRun = Run<z.infer<z.ZodObject<typeof variables>> & { APP_ENV: AppEnv }>;
@@ -31,6 +31,7 @@ const TURNS_PROGRAMS_AWAY = [401, 403, 405, 429];
 type Reader = {
   run: ContentRun;
   read: () => Promise<Crawl>;
+  strangers: () => Promise<Strangers>;
   /** The texts of every page, without what strangers have written. */
   passages: () => Promise<Passage[]>;
 };
@@ -45,13 +46,16 @@ async function pagesOfNewestEpoch(db: Db): Promise<string[]> {
   return payout === undefined ? ofDistributor : [...ofDistributor, `/claim?address=${payout.account}`];
 }
 
-/** Names that anybody can choose. */
-async function readStrangers(db: Db): Promise<Set<string>> {
-  const [ofDistributors, ofTokens] = await Promise.all([db.select().from(profiles), db.select().from(tokens)]);
-  const texts = [
-    ...ofDistributors.flatMap(({ name, description }) => [name, description]), ...ofTokens.flatMap(({ name, symbol }) => [name, symbol]),
-  ];
-  return new Set(texts.map((text) => text.replace(/\s+/g, " ").trim()));
+/** Issuers and tokens choose their names, and a publisher that is not Azara's says where its ledger is. */
+async function readStrangers(db: Db, apiUrl: string): Promise<Strangers> {
+  const [ofDistributors, ofTokens, ofEpochs] = await Promise.all([
+    db.select().from(profiles), db.select().from(tokens),
+    db.selectDistinct({ dataUri: epochs.dataUri }).from(epochs).where(notLike(epochs.dataUri, `${apiUrl}/%`)),
+  ]);
+  return listStrangers(
+    [...ofDistributors.flatMap(({ name, description }) => [name, description]), ...ofTokens.flatMap(({ name, symbol }) => [name, symbol])],
+    [...ofDistributors.flatMap(({ website }) => website ?? []), ...ofEpochs.map(({ dataUri }) => dataUri)],
+  );
 }
 
 async function openPages({ read }: Reader, { evidence }: Notes): Promise<void> {
@@ -94,18 +98,19 @@ async function keepSecrets({ read }: Reader, { evidence }: Notes): Promise<void>
   evidence({ files: files.length, hosts: [...new Set(hosts)].sort() });
 }
 
-async function followLinks({ run: { env, signal }, read }: Reader, { evidence }: Notes): Promise<void> {
-  const { pages } = await read();
+async function followLinks({ run: { env, signal }, read, strangers }: Reader, { evidence }: Notes): Promise<void> {
+  const [{ pages }, { links: ofStrangers }] = [await read(), await strangers()];
   const { origin } = new URL(env.WEB_URL);
   const from = new Map<string, string>();
   const beginnings = new Map<string, number>();
   for (const { path, links } of pages) {
-    for (const link of links.filter((href) => URL.canParse(href)).map((href) => new URL(href))) {
-      link.hash = "";
+    for (const href of links.filter((link) => URL.canParse(link)).map(withoutHash)) {
+      const link = new URL(href);
       const beginning = `${link.origin}${kindOf(link.pathname).replace(/0x[0-9a-fA-F]{64}/g, "[hash]")}`;
-      if (!link.protocol.startsWith("http") || link.origin === origin || from.has(link.href) || (beginnings.get(beginning) ?? 0) >= PER_BEGINNING) continue;
+      const leadsAway = link.origin !== origin && link.protocol.startsWith("http");
+      if (!leadsAway || ofStrangers.has(href) || from.has(href) || (beginnings.get(beginning) ?? 0) >= PER_BEGINNING) continue;
       beginnings.set(beginning, (beginnings.get(beginning) ?? 0) + 1);
-      from.set(link.href, path);
+      from.set(href, path);
     }
   }
   const answers = await Promise.all([...from.keys()].map(async (href) => [href, await askFor(href, signal)] as const));
@@ -152,11 +157,12 @@ export const contentSuite = {
         const paths = [...PAGES, ...(env.APP_ENV === "production" ? [] : ["/launch"]), ...(await pagesOfNewestEpoch(db))];
         return await crawl(context, env.WEB_URL, paths, signal);
       });
+      const strangers = once(() => readStrangers(db, env.PUBLIC_API_URL));
       const passages = once(async () => {
-        const [{ pages }, strangers] = [await read(), await readStrangers(db)];
-        return pages.flatMap(({ path, texts }) => texts.filter((text) => !strangers.has(text)).map((text) => ({ page: path, text })));
+        const [{ pages }, { texts: ofStrangers }] = [await read(), await strangers()];
+        return pages.flatMap(({ path, texts }) => texts.filter((text) => !ofStrangers.has(text)).map((text) => ({ page: path, text })));
       });
-      return await runScenarios(SCENARIOS, { world: { run, read, passages }, ...stageOf(run) });
+      return await runScenarios(SCENARIOS, { world: { run, read, strangers, passages }, ...stageOf(run) });
     });
   },
 } as const;
