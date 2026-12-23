@@ -4,7 +4,7 @@ import type { HeartbeatDetail } from "@azara/db";
 import { statusResponse } from "@azara/protocol/api";
 import type { StatusResponse } from "@azara/protocol/api";
 import { createRoute } from "@hono/zod-openapi";
-import { and, count, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, count, eq, exists, inArray, lte, sql } from "drizzle-orm";
 import { CACHE } from "../caching.ts";
 import type { ApiContext, App } from "../context.ts";
 import { isListed } from "../directory.ts";
@@ -33,8 +33,8 @@ export function addStatus(app: App, context: ApiContext): void {
   app.openapi(route, async (c) => {
     const head = await readHead(db);
     const listed = await isListed(context);
-    const [[factory], [clock], beats, attesterBeats, [held], [opened], [recomputed], { engine, rpcIndependent }] = await Promise.all([
-      db.select({ address: factories.address }).from(factories).where(eq(factories.address, config.factory)),
+    const [factory] = await db.select({ address: factories.address }).from(factories).where(eq(factories.address, config.factory));
+    const [[clock], beats, attesterBeats, [held], [opened], [recomputed], { engine, rpcIndependent }] = await Promise.all([
       db.select({ now: sql<number>`extract(epoch from now())::float8` }).from(sql`(values (1)) as one`),
       readBeats(heartbeats),
       readBeats(attesterHeartbeats),
@@ -42,8 +42,9 @@ export function addStatus(app: App, context: ApiContext): void {
         .select({ epochs: count() })
         .from(epochJobs)
         .innerJoin(distributors, and(eq(distributors.address, epochJobs.distributor), eq(distributors.nextPeriodStart, epochJobs.periodStart)))
-        // One that names another publisher than Azara's of today doesn't wait for Azara.
-        .innerJoin(factories, and(eq(factories.address, config.factory), eq(factories.publisher, distributors.publisher)))
+        // One that names another publisher than Azara's of today doesn't wait for Azara. While the newest
+        // factory isn't on chain, Azara goes on with the operators of the older ones.
+        .innerJoin(factories, and(eq(factories.address, factory?.address ?? distributors.factory), eq(factories.publisher, distributors.publisher)))
         .where(and(listed, eq(epochJobs.state, "held"))),
       db
         .select({
@@ -52,11 +53,12 @@ export function addStatus(app: App, context: ApiContext): void {
         })
         .from(epochs)
         .innerJoin(distributors, eq(distributors.address, epochs.distributor))
-        // Other operators keep their own time.
-        .innerJoin(factories, and(
-          eq(factories.address, distributors.factory), eq(factories.publisher, epochs.publisher), eq(factories.attester, distributors.attester),
-        ))
-        .where(and(listed, inArray(epochs.status, ["review", "closed"]), lte(epochs.claimableAt, head.latestTime))),
+        .where(and(
+          listed, inArray(epochs.status, ["review", "closed"]), lte(epochs.claimableAt, head.latestTime),
+          // Other operators keep their own time. Azara's own ones can be those of any factory, because an issuer can move on to newer ones.
+          exists(db.select().from(factories).where(eq(factories.publisher, epochs.publisher))),
+          exists(db.select().from(factories).where(eq(factories.attester, distributors.attester))),
+        )),
       db
         .select({ checks: total("checks"), matches: total("matches") })
         .from(opsRuns)

@@ -1,11 +1,11 @@
 import { ISSUER } from "@azara/chain/testing/azara";
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
-import { attesterHeartbeats, chainHead, epochJobs, heartbeats, opsRuns } from "@azara/db/schema";
+import { attesterHeartbeats, chainHead, epochJobs, factories, heartbeats, opsRuns } from "@azara/db/schema";
 import { distributorAbi } from "@azara/protocol/abi";
 import { statusResponse } from "@azara/protocol/api";
 import type { Verdict } from "@azara/protocol/api";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import bundled from "../../../../engine/verdict.json" with { type: "json" };
 import { COMMIT, createWorld, fixed, get, PERIOD } from "../testing/world.ts";
@@ -143,6 +143,13 @@ describe("the metrics", () => {
     await world.index();
     const app = world.another({ hidden: [hidden.address] });
     expect(await read(app)).toMatchObject({ heldEpochs: 0, metrics: { onTimeEpochs: 1, totalEpochs: 2 } });
+    // They count again when they turn out to be Azara's own ones, those of its next factory.
+    const newest = { address: `0x${"fa".repeat(20)}`, publisher: chain.address(5), attester: chain.address(6) } as const;
+    const [today] = await world.db.select().from(factories);
+    if (today === undefined) throw new Error("there is no factory");
+    await world.db.insert(factories).values({ ...today, ...newest });
+    expect((await read(app)).metrics).toMatchObject({ onTimeEpochs: 2, totalEpochs: 3 });
+    await world.db.delete(factories).where(eq(factories.address, newest.address));
 
     const next = ({ address, startAt }: typeof late) => ({ distributor: address, periodStart: startAt + PERIOD });
     await world.db.insert(epochJobs).values([
@@ -153,5 +160,8 @@ describe("the metrics", () => {
       { ...next(late), periodStart: late.startAt, state: "held", lastErrorCode: "ATTESTER_REJECTED" }, // an old one
     ]);
     expect((await read(app)).heldEpochs).toBe(1);
+    // Until the next factory is on chain, Azara goes on with the operators of this one.
+    const waiting = world.another({ hidden: [hidden.address], config: { ...world.config, factory: newest.address, olderFactories: [world.config.factory] } });
+    expect(await read(waiting)).toMatchObject({ contractsReady: false, heldEpochs: 1 });
   });
 });

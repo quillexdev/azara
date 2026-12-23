@@ -44,7 +44,7 @@ export const configResponse = z.object({
   env: z.enum(["rehearsal", "staging", "production"]),
   chainId: z.number().int(),
   factory: address,
-  /** False until the factory has code. Every list is empty until then. */
+  /** False until the newest factory has code. Until then, only distributors of older ones are listed. */
   contractsReady: z.boolean(),
   siteOpen: z.boolean(),
   /** What everybody has to know at the moment, for example during an incident. */
