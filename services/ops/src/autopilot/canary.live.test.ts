@@ -2,7 +2,7 @@
 // and the test plays the publisher, the attester, the indexer, the API and the website.
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
-import { distributors, epochs, reviews } from "@azara/db/schema";
+import { distributors, epochs, outboxTxs, reviews } from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
 import type { TestDatabase } from "@azara/db/testing";
 import { computeEpoch, hashPolicy, parsePolicy, proofFor, writeLedger, ZERO_ADDRESS } from "@azara/protocol";
@@ -62,7 +62,7 @@ afterAll(async () => {
 beforeEach(async () => {
   const { app: { db } } = database;
   await database.attester.db.delete(reviews);
-  for (const table of [epochs, distributors]) await db.delete(table);
+  for (const table of [epochs, distributors, outboxTxs]) await db.delete(table);
   chain = await startChain(Math.floor(Date.now() / 1_000));
   ops = openTestOps({ appEnv: "rehearsal", client: chain.reader, database: database.app, builds, doors: { api: api.url } });
   stop = new AbortController();

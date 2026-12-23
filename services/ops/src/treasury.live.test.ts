@@ -204,10 +204,11 @@ describe("estimateFunding", () => {
     const { deploy, tests, reserve, canary, required, prices, balance } = estimate;
     expect(balance).toBe(0n);
     expect(deploy / prices.price).toBeGreaterThan(3n * 4_000_000n);
-    expect(required).toBeGreaterThanOrEqual(deploy + tests + reserve + canary);
-    expect(required).toBeLessThan(((deploy + tests + reserve + canary) * 111n) / 100n);
+    expect(deploy + tests + reserve + canary).toBe(required);
     const needs = operatorNeeds(prices);
-    expect(reserve).toBe(90n * (needs.publisher + needs.attester));
+    const gas = 90n * (needs.publisher + needs.attester);
+    expect(reserve).toBeGreaterThanOrEqual(gas);
+    expect(reserve - gas, "what comes from rounding up").toBeLessThan(required / 10n);
   });
 
   it("counts the L1 share of every byte", async () => {
