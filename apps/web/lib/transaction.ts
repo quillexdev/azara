@@ -102,7 +102,10 @@ async function simulate(client: ChainClient, request: Request): Promise<bigint> 
   const [estimate, { maxFeePerGas }] = await Promise.all([client.estimateGas(request), client.estimateFeesPerGas()]);
   const gas = (estimate * GAS_MARGIN_PERCENT) / 100n;
   const cost = gas * maxFeePerGas;
-  if (balance < request.value + cost) throw new WalletError({ text: gasText(amountText(cost, ETH_DECIMALS).short) });
+  // Somebody else can pay for the gas of a wallet with code, and a contract that rejects ETH never has any.
+  if (balance < request.value + cost && (await client.getCode({ address: request.account })) === undefined) {
+    throw new WalletError({ text: gasText(amountText(cost, ETH_DECIMALS).short) });
+  }
   return gas;
 }
 

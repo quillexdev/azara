@@ -24,9 +24,10 @@ export function logOf(at, abi, eventName, args) {
   return { address: at, topics: encodeEventTopics({ abi, eventName, args }), data: encodeAbiParameters(inputs, inputs.map(({ name }) => args[name])) };
 }
 
-/** Everybody starts with a quarter of each token, except for the one who has nothing. */
+/** Everybody starts with a quarter of each token, except for the one who has nothing, and the contract that rejects ETH. */
 export function balanceOf({ balances }, token, account) {
-  return balances.get(`${token.address} ${account}`) ?? (account === PENNILESS ? 0n : (25n * 10n ** BigInt(token.decimals)) / 100n);
+  const hasNone = account === PENNILESS || (account === REJECTING && token === ETH);
+  return balances.get(`${token.address} ${account}`) ?? (hasNone ? 0n : (25n * 10n ** BigInt(token.decimals)) / 100n);
 }
 
 export const move = (world, token, from, to, amount) => () => {

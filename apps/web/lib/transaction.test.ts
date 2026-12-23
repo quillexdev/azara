@@ -25,6 +25,7 @@ type Answer = (params: readonly unknown[]) => unknown;
 function network(answers: Record<string, Answer> = {}): ChainClient {
   const healthy: Record<string, Answer> = {
     eth_getBalance: () => "0xde0b6b3a7640000", // 1 ETH
+    eth_getCode: () => "0x",
     eth_call: () => "0x",
     eth_estimateGas: () => "0x186a0", // 100,000
     eth_getBlockByNumber: () => ({ baseFeePerGas: "0x3b9aca00", number: "0x10", hash: BLOCK_HASH, transactions: [] }),
@@ -93,6 +94,11 @@ test("a transaction is simulated, confirmed in the wallet, sent and awaited", as
 test("a plain transfer carries its value and no data", async () => {
   const { send } = await run(network(), { call: { to: DISTRIBUTOR, value: 7n } });
   expect(send).toHaveBeenCalledWith({ to: DISTRIBUTOR, data: "0x", value: 7n, gas: 130_000n });
+});
+
+test("a contract wallet needs no ETH, because whoever signs for it pays for the gas", async () => {
+  const { steps } = await run(network({ eth_getBalance: () => "0x0", eth_getCode: () => "0x6080" }));
+  expect(steps).toEqual(["checking", "confirming", "sending", "confirmed"]);
 });
 
 describe("the wallet isn't asked", () => {
