@@ -15,6 +15,7 @@ import { Action, loadCalls } from "./action.tsx";
 import { rulesSince, stoppable } from "./catch-up.ts";
 import { blockedText, RULES_REVERTS } from "./new-rules.ts";
 import type { OnChain } from "./on-chain.ts";
+import { PublishRules } from "./publish-rules.tsx";
 import { RulesForm } from "./rules-form.tsx";
 import type { Rules } from "./rules-form.tsx";
 import { Pending, Section } from "./section.tsx";
@@ -38,11 +39,12 @@ export function RulesSection({ distributor, onChain, config, onChanged }: Props)
   return (
     <Section title="Rules">
       <PolicySentence asset={asset} policy={current.policy} recipients={current.recipients} />
+      {current.policy === null && <PublishRules hash={current.policyHash} key={current.policyHash} onPublished={onChanged} />}
       {change !== null && now !== null && (
         <Pending>
           <h3 className="text-17">{since === null ? "New rules are scheduled" : "New rules have taken effect"}</h3>
           <p className="max-w-measure">{since === null ? startText(change.effectiveAt, now) : sinceText(since, epoch !== null)}</p>
-          <Comparison asset={asset} hash={change.policyHash} isDone={since !== null} named={named} next={next} />
+          <Comparison asset={asset} hash={change.policyHash} isDone={since !== null} named={named} next={next} onPublished={onChanged} />
           {since === null && (
             <Action
               onDone={onChanged}
@@ -97,16 +99,22 @@ type ComparisonProps = {
   next: Rules | null;
   /** They count already, so the page shows them as the current ones. */
   isDone: boolean;
+  onPublished: () => void;
 };
 
 /** The scheduled rules next to those that the contract names. */
-function Comparison({ asset, named: { policy, recipients }, hash, next, isDone }: ComparisonProps) {
+function Comparison({ asset, named: { policy, recipients }, hash, next, isDone, onPublished }: ComparisonProps) {
   if (next === null) return <SkeletonLines count={4} label="Reading the new rules" />;
   if (next.policy === null) {
+    // Rules that count already have their form at the top of the section.
+    if (isDone) return null;
     return (
-      <p className="max-w-measure">
-        Nobody has published them yet. Only their hash is known: <span className="font-mono text-15 break-all">{hash}</span>
-      </p>
+      <>
+        <p className="max-w-measure">
+          Nobody has published them yet. Only their hash is known: <span className="font-mono text-15 break-all">{hash}</span>
+        </p>
+        <PublishRules hash={hash} key={hash} onPublished={onPublished} />
+      </>
     );
   }
   if (policy === null) return isDone ? null : <PolicySentence asset={asset} policy={next.policy} recipients={next.recipients} />;

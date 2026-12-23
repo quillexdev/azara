@@ -2,8 +2,8 @@ import "@/test/settings.ts";
 import { hashPolicy } from "@azara/protocol";
 import type { Policy } from "@azara/protocol";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ApiError, STILL_READING, WALLET_TEXT } from "@/lib/errors.ts";
-import { publishPolicy } from "./publish.ts";
+import { ApiError, POLICY_FILE_TEXT, STILL_READING, WALLET_TEXT } from "@/lib/errors.ts";
+import { MOST_FILE_BYTES, publishPolicy, readPolicyFile } from "./publish.ts";
 
 const policy: Policy = {
   version: "azara-policy-1", mode: "fixed-split", chainId: "4663", asset: `0x${"00".repeat(20)}`, periodSeconds: "604800",
@@ -49,4 +49,20 @@ test("a refusal is final", async () => {
   const upload = vi.fn().mockRejectedValue(new ApiError("POLICY_INVALID", "minPool"));
   await expect(publishPolicy(policy, upload)).rejects.toMatchObject({ code: "POLICY_INVALID" });
   expect(upload).toHaveBeenCalledTimes(1);
+});
+
+test("a file holds the rules of a contract however it is written, as long as their hash is right", async () => {
+  const reversed = Object.fromEntries(Object.entries(policy).reverse());
+  for (const text of [JSON.stringify(policy), JSON.stringify(policy, null, 2), JSON.stringify(reversed, null, "\t")]) {
+    expect(await readPolicyFile(new Blob([text]), stored.policyHash)).toEqual(policy);
+  }
+});
+
+test("any other file is of no use, and the page says why", async () => {
+  const other = JSON.stringify({ ...policy, periodSeconds: "86400" });
+  await expect(readPolicyFile(new Blob([other]), stored.policyHash)).rejects.toThrow(POLICY_FILE_TEXT.otherRules);
+  const long = JSON.stringify(policy) + " ".repeat(MOST_FILE_BYTES);
+  for (const text of ["", "not JSON", "null", "[]", JSON.stringify({ ...policy, note: "mine" }), long]) {
+    await expect(readPolicyFile(new Blob([text]), stored.policyHash), text.slice(0, 20)).rejects.toThrow(POLICY_FILE_TEXT.notRules);
+  }
 });

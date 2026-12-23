@@ -24,6 +24,8 @@ const [WETH, USDG, ROSE, FERN] = TOKENS;
 const ROSE_GARDEN = address("distributor Rose Garden");
 const FERN_EXCHANGE = address("distributor The Fern and Bracken Exchange Fee Return");
 const JUNIPER = address("distributor Juniper");
+const OXALIS = address("distributor Oxalis");
+const FOXGLOVE = address("distributor Foxglove");
 const [MEADOW_3, MEADOW_4, MEADOW_6, MEADOW_8] = [3, 4, 6, 8].map((number) => address(`distributor Meadow ${number}`));
 const DECLINED = "You declined the request. Nothing was sent.";
 /** Long enough to see that the page waits, and to load it again in the meantime. */
@@ -850,6 +852,33 @@ const managing = {
     await button(page, "Take the new rules back").click();
     await toast(page, "New rules taken back");
     await expect(place.getByText("New rules are scheduled")).toHaveCount(0);
+    return page;
+  },
+  async "takes the file with rules that nobody has published, and no other one"() {
+    // Two issuers chose the same rules, and only one of them has published its own.
+    const [{ policy }, { owner, policyHash, policy: missing }] = await Promise.all([OXALIS, FOXGLOVE].map((at) => get(`/distributors/${at}`)));
+    expect(missing).toBeNull();
+    const page = await manage(FOXGLOVE, { account: owner });
+    const rules = section(page, "Rules");
+    const forms = rules.locator("form").filter({ has: page.getByLabel("Policy file") });
+    const [current, next] = [forms.first(), forms.last()];
+    const upload = async (form, text) => {
+      await form.getByLabel("Policy file").setInputFiles({ name: "policy.json", mimeType: "application/json", buffer: Buffer.from(text) });
+      await form.getByRole("button", { name: "Upload policy file" }).click();
+    };
+    await current.getByRole("button", { name: "Upload policy file" }).click();
+    await says(page, "Choose the file first.");
+    await expect(current.getByLabel("Policy file")).toBeFocused();
+    await upload(current, "not a policy");
+    await says(page, "This file doesn't hold the rules of a distributor.");
+    // The scheduled rules are others, and only their hash is known.
+    await upload(next, JSON.stringify(policy));
+    await says(page, "This file holds other rules. Their hash isn't the one in the contract.");
+    await upload(current, JSON.stringify(policy, null, 2));
+    await toast(page, "Policy file uploaded");
+    await expect(forms).toHaveCount(1);
+    await expect(rules).toContainText(ROSE.symbol);
+    expect(await get(`/distributors/${FOXGLOVE}`)).toMatchObject({ policy, policyHash });
     return page;
   },
   async "schedules other operators, and takes them back"() {

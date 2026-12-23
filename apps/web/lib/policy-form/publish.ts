@@ -1,8 +1,8 @@
 // Rules have to be public before a contract can point to them.
-import { hashPolicy } from "@azara/protocol";
+import { hashPolicy, parsePolicy } from "@azara/protocol";
 import type { Hex, Policy } from "@azara/protocol";
 import { api } from "@/lib/api.ts";
-import { ApiError, STILL_READING, WALLET_TEXT, WalletError } from "@/lib/errors.ts";
+import { ApiError, POLICY_FILE_TEXT, STILL_READING, WALLET_TEXT, WalletError } from "@/lib/errors.ts";
 
 /** How often to ask again by itself. The API needs up to 45 seconds each time, and longer for an old token. */
 export const REPEATS = 3;
@@ -28,4 +28,20 @@ export async function publishPolicy(policy: Policy, upload: typeof api.createPol
     }
     await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
   }
+}
+
+/** The longest list of recipients needs less than half of this, also with a line for every value. */
+export const MOST_FILE_BYTES = 200_000;
+
+/** Reads the rules behind this hash from a file. A contract accepts no others. */
+export async function readPolicyFile(file: Blob, hash: Hex): Promise<Policy> {
+  let policy: Policy;
+  try {
+    if (file.size > MOST_FILE_BYTES) throw new Error(`${file.size} bytes`);
+    policy = parsePolicy(JSON.parse(await file.text()));
+  } catch (error) {
+    throw new WalletError({ text: POLICY_FILE_TEXT.notRules }, null, { cause: error });
+  }
+  if (hashPolicy(policy) !== hash) throw new WalletError({ text: POLICY_FILE_TEXT.otherRules });
+  return policy;
 }

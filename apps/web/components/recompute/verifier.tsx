@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import type { SyntheticEvent } from "react";
 import { EpochStatus } from "@/components/domain/statuses.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Field, focusFirstError, Input } from "@/components/ui/field.tsx";
+import { Field, FileInput, focusFirstError, Input } from "@/components/ui/field.tsx";
 import { bytesText, shortHex } from "@/lib/format.ts";
 import { epochPage } from "@/lib/pages.ts";
 import type { Job, Outcome } from "@/lib/recompute/run.ts";
@@ -72,15 +72,13 @@ export function Verifier({ asked }: { asked: string }) {
         </Field>
         <Field help="Only if you have the ledger yourself. The file stays in this browser, nothing is uploaded." label="Ledger file (optional)">
           {(control) => (
-            <input
+            <FileInput
               {...control}
-              className="min-h-11 w-full min-w-0 text-15 text-muted file:mr-4 file:min-h-11 file:cursor-pointer file:rounded-control file:border file:border-solid file:border-line-strong file:bg-surface file:px-4 file:font-medium file:text-ink hover:file:border-leaf hover:file:text-leaf"
               onChange={(event) => {
                 setFile(event.target.files?.[0] ?? null);
                 setProblem(null);
               }}
               ref={picker}
-              type="file"
             />
           )}
         </Field>

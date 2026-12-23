@@ -172,12 +172,16 @@ export function release({ released }, splitter) {
 
 // ------------------------------------------------------- posts
 
-export function publishPolicy({ policies }, body) {
+export function publishPolicy({ policies, entries }, body) {
   const policy = parsePolicy(body);
   const token = TOKENS.find((item) => item.address === policy.token);
   const recipients = policy.mode === "fixed-split" ? { kind: "fixed", count: policy.shares.length } : token === undefined ? { kind: "unknown" } : { kind: "holders", token };
   const policyHash = hashPolicy(policy);
   policies.set(policyHash, { policy, recipients });
+  // Whoever knew only the hash can read the rules from now on.
+  for (const { of } of entries) {
+    for (const rules of [of, of.pendingPolicy]) if (rules?.policyHash === policyHash) Object.assign(rules, { policy, recipients });
+  }
   return { policyHash };
 }
 

@@ -113,6 +113,16 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
   );
 }
 
+export function FileInput(props: Omit<ComponentPropsWithRef<"input">, "type" | "className">) {
+  return (
+    <input
+      {...props}
+      className="min-h-11 w-full min-w-0 text-15 text-muted file:mr-4 file:min-h-11 file:cursor-pointer file:rounded-control file:border file:border-solid file:border-line-strong file:bg-surface file:px-4 file:font-medium file:text-ink hover:file:border-leaf hover:file:text-leaf"
+      type="file"
+    />
+  );
+}
+
 /** The browser's own boxes have greys that aren't in the palette. */
 const BOX = "size-5 appearance-none border border-line-strong bg-surface aria-invalid:border-danger";
 

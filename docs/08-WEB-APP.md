@@ -164,6 +164,7 @@ Daftar distributor milik dompet. Halaman detail:
 - `Schedule new rules`: editor policy yang sama dengan wizard, dengan perbandingan lama dan baru: `Takes effect for the first period that starts after {date}.` Di bawahnya: aturan baru mulai setelah sebuah epoch menutup semua periode sebelumnya, dan dana yang masuk sebelum epoch itu masih dibagi menurut aturan lama.
 - `Schedule new operators`, di bagian `Advanced`: `Azara's engines stop serving this distributor after the change.`
 - `Transfer ownership` dua langkah.
+- `Upload policy file`, hanya selama aturan di balik hash di kontrak belum diterbitkan: `The JSON file with exactly the rules that the contract has the hash of. Everyone can read them afterwards.` Browser mencocokkan hash sebelum file dikirim.
 - `Edit profile`.
 - `Return other tokens`: `rescue` untuk token selain aset payout.
 
@@ -212,6 +213,9 @@ Bagian *Launch* ada di §16.
 | `held: ATTESTER_REJECTED` | `The two engines didn't agree, so nothing was paid. The pool is still in the distributor.` |
 | `held: CANCELLED_BY_ISSUER` | `The issuer stopped this epoch.` |
 | `held: CAPACITY_EXCEEDED` | `This period has more transfers than one epoch can hold.` |
+| Berkas policy: belum dipilih | `Choose the file first.` |
+| · bukan policy | `This file doesn't hold the rules of a distributor.` |
+| · hash lain | `This file holds other rules. Their hash isn't the one in the contract.` |
 | API mati | `We can't load this right now. Your funds aren't affected.` + `Try again` |
 | Tidak ditemukan | `We couldn't find that page.` + tautan Explore |
 

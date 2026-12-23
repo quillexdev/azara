@@ -57,6 +57,13 @@ export const PREFLIGHT_TEXT: Record<PreflightReason, string> = {
   BALANCES_DONT_RECONCILE: "This token changes balances without transfer events, so shares can't be computed.",
 };
 
+/** Why a file is of no use to a contract that holds only the hash of its rules. */
+export const POLICY_FILE_TEXT = {
+  missing: "Choose the file first.",
+  notRules: "This file doesn't hold the rules of a distributor.",
+  otherRules: "This file holds other rules. Their hash isn't the one in the contract.",
+} as const;
+
 /** The API answers 503 for a token while it goes on reading. */
 export const STILL_READING = "Azara is still reading this token's history. Try again in a few minutes.";
 
