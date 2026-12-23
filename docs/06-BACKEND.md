@@ -20,7 +20,7 @@
 
 ## 3. Skema (Postgres)
 
-Sumbernya `packages/db/migrations/*.sql`, dengan tipe TypeScript di `packages/db/src/schema.ts`. Migrasi yang sudah berjalan tidak pernah diubah. Jumlah token `numeric(78,0)`, alamat dan hash teks huruf kecil, waktu blok detik Unix (`bigint`).
+Sumbernya `packages/db/migrations/*.sql`, dengan tipe TypeScript di `packages/db/src/schema.ts`. Migrasi yang sudah berjalan tidak pernah diubah. Jumlah token `numeric(78,0)`, alamat dan hash teks huruf kecil, waktu blok detik Unix (`bigint`). Pengecualiannya `balance_checkpoints.balance`, yaitu `numeric` tanpa batas, karena jumlah semua transfer yang dilaporkan token jahat bisa lebih dari 78 digit.
 
 | Tabel | Isi | Kunci |
 |---|---|---|
@@ -91,7 +91,7 @@ stateDiagram-v2
 6. Simpan `ledgers` dan `payouts` dalam satu transaksi, baru kirim `propose`. API **menyembunyikan** `payouts` sampai indexer melihat `EpochProposed` dengan `data_hash` yang sama. Bila `propose` gagal final, hapus baris itu.
 7. `dataURI` = `${PUBLIC_API_URL}/v1/ledgers/{dataHash}`.
 
-**Setelah pembatalan:** bila `cancelled_by` adalah owner, jangan mengusulkan ulang isi yang sama secara otomatis. Tandai `held: CANCELLED_BY_ISSUER`. Issuer melanjutkan dari halaman Manage lewat tombol *Propose again* (pesan bertanda tangan, `07` §4). Untuk periode yang sama, permintaan kedua dan seterusnya menunggu lebih lama setiap kali, dari 1 menit sampai 1 hari (`16` D-97). Bila dibatalkan attester: susun ledger baru dan usulkan **sekali** lagi. Bila catatan attester menyebut A6 atau A10, transfer token itu dibaca ulang dari RPC lebih dulu. Penolakan kedua → `held: ATTESTER_REJECTED` dan alarm. Penolakan yang hanya menyangkut A8 tidak dihitung: ada dana baru yang masuk, dan epoch diusulkan lagi dengan jeda yang tumbuh dari 1 menit sampai 1 jam (`16` D-66).
+**Setelah pembatalan:** bila `cancelled_by` adalah owner, jangan mengusulkan ulang isi yang sama secara otomatis. Tandai `held: CANCELLED_BY_ISSUER`. Issuer melanjutkan dari halaman Manage lewat tombol *Propose again* (pesan bertanda tangan, `07` §4). Untuk periode yang sama, permintaan kedua dan seterusnya menunggu lebih lama setiap kali, dari 1 menit sampai 1 hari (`16` D-97). Bila dibatalkan attester: susun ledger baru dan usulkan **sekali** lagi. Bila catatan attester menyebut A6 atau A10, transfer token itu dibaca ulang dari RPC lebih dulu. Penolakan kedua → `held: ATTESTER_REJECTED` dan alarm. Penolakan yang hanya menyangkut A8 tidak dihitung: ada dana baru yang masuk, dan epoch diusulkan lagi. Yang pertama langsung, sesudah itu dengan jeda yang tumbuh dari 1 menit sampai 1 jam (`16` D-66).
 
 **Perawatan:** `cancel` untuk epoch basi, `close` untuk epoch yang berakhir, dan `release` pada splitter bila bagian distributornya ≥ 10× perkiraan biaya gas, paling banyak 20 splitter per jam (`16` D-96).
 

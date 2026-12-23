@@ -148,7 +148,7 @@ const ABOUT = `Revenue payouts that anyone can recompute.
 
 Token amounts, weights and block numbers are decimal strings. Times are numbers, in seconds since 1970. Addresses in answers are lowercase. Any website can call the \`GET\` paths. The \`POST\` paths are for Azara's own website.
 
-One IP address can make 120 \`GET\` and 10 \`POST\` requests per minute.`;
+One IP address can make 120 \`GET\` and 10 \`POST\` requests per minute. All addresses of an IPv6 network of the size /64 count as one.`;
 
 const TAGS = [
   { name: "Site", description: "Settings, totals and the state of the system." },

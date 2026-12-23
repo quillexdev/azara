@@ -105,6 +105,7 @@ Karena itu `FACTORY_ADDRESS` dan `NEXT_PUBLIC_FACTORY_ADDRESS` sudah benar sejak
 | `ALLOWED_PERIODS` | `60,600` | `600,86400,604800,2592000` | `86400,604800,2592000` |
 | `INTERNAL_HMAC_SECRET` | acak | acak, sama dengan production | acak, sama dengan staging |
 | `ALERT_WEBHOOK_URL` | kosong | opsional | opsional |
+| `RPC_REQUESTS_PER_SECOND` | `200` | `5` | `5`. Batas permintaan setiap service ke RPC, bawaan 5 |
 | `MAX_EPOCH_TRANSFERS`, `MAX_EPOCH_RECIPIENTS` | bawaan 500.000 dan 100.000 | sama | sama. Hanya boleh naik, dan harus sama di semua service |
 
 `StagingUSD` dan `StagingToken` dideploy autopilot setelah factory (nonce 1 dan 2), jadi alamatnya juga dihitung di muka. Sebelum kodenya ada, API tidak menampilkannya sebagai pilihan.
@@ -128,7 +129,7 @@ Setiap service memvalidasi variabelnya dengan Zod saat mulai dan berhenti dengan
 ## 8. Kontrak
 
 1. `ops contracts-deploy` membuat kontrak lewat viem (`16` D-28). Kuncinya datang dari environment, tidak pernah dari argumen. Parameter dari `03` §4 ada di `contracts/limits.json`.
-2. `deployments/<chainId>.json` di repo memuat alamat publik setiap lingkungan. Alamatnya sudah diketahui sebelum deploy (§6), jadi berkas itu di-commit di S12. `/v1/config` menyajikan factory, operator, dan aset dari database.
+2. `deployments/<chainId>.json` di repo memuat alamat publik setiap lingkungan. Alamatnya sudah diketahui sebelum deploy (§6), jadi berkas itu di-commit di S12. `/v1/config` menyajikan factory dan aset dari variabel (§7), dan setiap aset baru tampil setelah kontraknya ada. Operator dan batas parameternya datang dari tabel `factories`, yang diisi indexer dari kontrak.
 3. Verifikasi: `ops contracts-verify` mengirim standard JSON input ke Blockscout, lalu ke Sourcify (`16` D-58).
 4. **Cek pasca-deploy** lewat RPC: alamat sama dengan perhitungan, semua `immutable` benar, bytecode sama dengan artefak.
 
@@ -140,5 +141,5 @@ Factory berikutnya butuh Treasury baru, sedangkan operatornya tetap (`create-wal
 |---|---|
 | Web | Promote deployment Vercel sebelumnya |
 | Service | Redeploy image Railway sebelumnya |
-| Database | Migrasi selalu maju dan kompatibel satu versi ke belakang. `ops` menjalankannya, jadi versi baru dimulai dengan `ops` |
+| Database | Migrasi selalu maju dan kompatibel satu versi ke belakang. `ops` menjalankannya, jadi versi baru dimulai dengan `ops`. Aturan ini berlaku sejak rilis pertama: `0004_which_proposal.sql` belum memenuhinya, tetapi versi sebelumnya tidak pernah berjalan di staging atau production |
 | Kontrak | Tidak bisa ditarik. Terbitkan factory baru, arahkan UI ke sana, distributor lama tetap dilayani |

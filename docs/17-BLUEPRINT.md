@@ -12,15 +12,20 @@ Dokumen ini menghilangkan tebakan. Nama berkas, tanda tangan, dan ABI di sini me
 
 ## 2. Daftar berkas
 
+Uji (`*.test.ts`), folder `testing/`, `package.json`, dan `tsconfig.json` tidak disebut. Setiap berkas menjelaskan dirinya di baris pertamanya.
+
 ```
 /
   .gitattributes .gitignore .npmrc .nvmrc package.json pnpm-workspace.yaml pnpm-lock.yaml
-  tsconfig.base.json eslint.config.js README.md LICENSE NOTICE SECURITY.md
+  tsconfig.base.json eslint.config.js vitest.config.ts README.md LICENSE NOTICE SECURITY.md
   AGENTS.md CLAUDE.md PROGRESS.md KNOWN_LIMITS.md
+deployments/<chainId>.json   alamat publik setiap lingkungan (docs/11 §8)
+reports/run-<n>/             laporan setiap langkah
 packages/protocol/src/
   index.ts        ekspor publik
   errors.ts       AzaraError, daftar kode
-  types.ts        Address, Hex, Policy, LedgerInput, EpochResult
+  values.ts       Address, Hex, dan nilai dasar lain, tanpa Zod
+  types.ts        Policy, LedgerInput, EpochResult
   policy.ts       skema Zod, bentuk kanonik, hash
   ledger.ts       tulis dan baca ledger
   engine.ts       perhitungan (docs/04 §9)
@@ -30,39 +35,62 @@ packages/protocol/src/
   period.ts       perhitungan periode, murni
   abi.ts          §4, lewat parseAbi viem
   format.ts       bigint ↔ teks desimal
+  fields.ts api.ts      semua jawaban dan masukan API sebagai skema Zod
+  launch.ts       langkah peluncuran dan gerbangnya
 packages/chain/src/
   config.ts       chain, aset, batas, dari variabel
-  clients.ts      klien publik dengan fallback, klien wallet
+  clients.ts      klien publik dengan fallback dan batas laju
+  rpc-errors.ts   mengapa sebuah RPC tidak menjawab (docs/06 §9.5)
+  strangers.ts    pertanyaan kepada kontrak yang bisa ditulis siapa saja
   logs.ts         pembaca log adaptif
   blocks.ts       pencarian blok menurut waktu, blok aman
+  transfers.ts    salinan semua transfer sebuah token
   balances.ts     memutar transfer menjadi saldo
   reconcile.ts    docs/06 §6.4
   snapshot.ts     membuat LedgerInput dari chain
+  distributor.ts  keadaan sebuah distributor, dibaca di satu blok
+  token.ts        nama, simbol, dan desimal token
+  turns.ts        urutan kerja yang tidak bisa dikuasai orang lain
   tx.ts           pengirim lewat outbox
-  explorer.ts     Blockscout: blok pembuatan, pemegang, verifikasi
+  explorer.ts sourcify.ts   Blockscout dan Sourcify: blok pembuatan, pemegang, verifikasi
 packages/db/
-  src/schema.ts src/client.ts src/lock.ts migrations/*.sql
+  src/schema.ts src/client.ts src/lock.ts src/migrate.ts src/roles.ts migrations/*.sql
+  src/outbox.ts src/transfers.ts   penyimpanan untuk Outbox dan salinan transfer
+  src/settings.ts src/reviews.ts   nilai bersama antar-service, catatan attester
 packages/cli/src/main.ts
 services/_shared/   service.ts env.ts log.ts alerts.ts health.ts repeat.ts watch.ts lag.ts
                     contracts.ts peer.ts transactions.ts entrypoint.sh build.mjs
-services/api/src/        main.ts app.ts routes/*.ts middleware/*.ts openapi.ts
-services/indexer/src/    main.ts factory.ts contracts.ts events.ts token.ts jobs/*.ts
-services/publisher/src/  main.ts plan.ts build.ts jobs.ts space.ts submit.ts upkeep.ts
-services/attester/src/   main.ts follow.ts review.ts engine.ts submit.ts
-services/ops/src/        main.ts commands/*.ts autopilot/*.ts acceptance/**/*.ts
-services/ops/scripts/    create-wallets.mjs
-services/workbench/      Dockerfile run.mjs
+services/api/src/        main.ts server.ts app.ts context.ts openapi.ts descriptions.ts errors.ts
+                         routes/{site,status,launch,distributors,distributor,epochs,accounts,issuer,
+                                 policies,ledgers,tokens}.ts
+                         middleware/{headers,log,rate-limit}.ts
+                         flow.ts caching.ts page.ts stored-file.ts proofs.ts signatures.ts
+                         preflight.ts directory.ts totals.ts epoch-state.ts engine.ts assets.ts policies.ts
+services/indexer/src/    main.ts factory.ts contracts.ts events.ts token.ts jobs/{prune,verify-source}.ts
+services/publisher/src/  main.ts plan.ts build.ts jobs.ts round.ts space.ts submit.ts upkeep.ts
+services/attester/       fetch-engine.mjs src/{main,follow,review,engine,submit}.ts
+services/ops/src/        main.ts command.ts context.ts commands/*.ts jobs/*.ts contracts/*.ts
+                         autopilot/*.ts acceptance/**/*.ts
+                         wallets.ts treasury.ts funding.ts gas.ts database.ts backup.ts
+                         engines.ts holds.ts hidden.ts rehearsal-chain.ts
+services/ops/scripts/    create-wallets.mjs open-wallets.mjs set-environment.mjs
+                         stack.mjs (seluruh Azara di workbench) shots.mjs
+services/workbench/      Dockerfile run.mjs call.mjs (docs/11 §3)
 services/rattle-forge/   Dockerfile forge.sh
-services/chain/          Dockerfile (anvil, hanya rehearsal)
-contracts/               docs/03
-engine/rust engine/vectors
+services/chain/          Dockerfile serve.mjs (anvil, hanya rehearsal)
+contracts/               docs/03, check-abi.ts limits.json mutate.mjs mutations.json
+engine/                  rust/ vectors/ release.json verdict.json
 apps/web/
   app/(site)/…           rute docs/08 §2
   app/(site)/launch/page.tsx   hanya staging dan rehearsal
-  components/ui components/domain components/branch
-  lib/api.ts lib/wagmi.ts lib/config.ts lib/errors.ts lib/format.ts
+  app/(site)/opening/page.tsx  sebelum production dibuka
+  components/ui components/domain components/branch components/shell
+  components/{create,claim,manage,policy}            halaman dengan dompet
+  components/{distributor,epoch,recompute,status,launch,content,mdx}
+  lib/api.ts lib/wagmi.ts lib/config.ts lib/errors.ts lib/format.ts lib/…
+  lib/{claims,policy-form,recompute,og}/             logika tanpa React
   workers/recompute.worker.ts
-  content/docs/*.mdx
+  content/docs/*.mdx content/legal/*.mdx content/security.mdx
   proxy.ts               header dan CSP
 ```
 
@@ -77,7 +105,7 @@ export function writeLedger(input: LedgerInput): Uint8Array;               // me
 export function hashLedger(bytes: Uint8Array): Hex;
 export function computeEpoch(bytes: Uint8Array, onProgress?: (p: Progress) => void): EpochResult;
 export function writeResult(r: EpochResult): Uint8Array;                   // azara-result,1
-export function buildTree(leaves: readonly Uint8Array[]): MerkleTree;      // daun belum diurutkan
+export function buildTree(leaves: readonly Uint8Array[], onProgress?: (done: number, of: number) => void): MerkleTree;  // daun belum diurutkan
 export function proofFor(tree: MerkleTree, account: Address): Hex[];
 export function verifyProof(root: Hex, leaf: Hex, proof: readonly Hex[]): boolean;
 export function nextPeriod(a: { nextStart: bigint; safeTime: bigint; period: bigint }): { start: bigint; end: bigint; covered: number } | null;
@@ -90,16 +118,18 @@ type EpochResult = {
 type Progress = { stage: "parse" | "weights" | "leaves" | "tree"; done: number; of: number };
 
 // @azara/chain
-export function readLogs(c: PublicClient, q: LogQuery, sink: (logs: Log[], upTo: bigint) => Promise<void>): Promise<void>;
-export function firstBlockAtOrAfter(c: PublicClient, timestamp: bigint): Promise<bigint>;
+export function readLogs(c: PublicClient, q: LogQuery, sink: (logs: Log[], upTo: bigint) => Promise<unknown>): Promise<void>;  // sink yang menjawab false menghentikannya
+export function firstBlockAtOrAfter(c: PublicClient, timestamp: bigint, options?: { within?: bigint }): Promise<bigint>;
 export function safeBlock(c: PublicClient, mode: SafeMode): Promise<{ number: bigint; timestamp: bigint }>;
-export function balancesAt(store: TransferStore, token: Address, block: bigint): Promise<Map<Address, bigint>>;
-export function reconcile(c: PublicClient, token: Address, expected: Map<Address, bigint>, seed: Hex): Promise<ReconcileReport>;
+export function balancesAt(view: TransferView, token: Address, block: bigint): Promise<Map<Address, bigint>>;  // satu potret dari TransferStore
+export function reconcile(c: PublicClient, token: Address, expected: Map<Address, bigint>, seed: Hex, blockNumber: bigint): Promise<ReconcileReport>;
 export function buildLedgerInput(ctx: SnapshotContext): Promise<LedgerInput>;
-export class Outbox { enqueue(t: TxIntent): Promise<bigint>; pump(): Promise<void>; }
+export class Outbox { enqueue(t: TxIntent): Promise<bigint>; pump(signal?: AbortSignal): Promise<boolean>; }  // false: masih menunggu receipt
 
 // @azara/db
-export function withSingleton<T>(name: string, run: (signal: AbortSignal) => Promise<T>): Promise<T>;  // advisory lock
+export function openDatabase(options: DatabaseOptions): Database;
+type Database = { db: Db; close(): Promise<void>;
+  withSingleton<T>(name: string, run: (signal: AbortSignal) => Promise<T>, options?: LockOptions): Promise<T> };  // advisory lock
 ```
 
 ## 4. ABI

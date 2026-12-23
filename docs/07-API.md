@@ -5,7 +5,7 @@
 - Basis: `${PUBLIC_API_URL}/v1`. JSON UTF-8. Kerangka: Hono + Zod, skema OpenAPI 3.1 dihasilkan dari Zod dan disajikan di `/v1/openapi.json`.
 - Jumlah token: string desimal dalam satuan terkecil. Waktu: detik Unix (number). Alamat: huruf kecil.
 - CORS: `GET` terbuka untuk semua origin. `POST` hanya dari `WEB_ORIGIN`.
-- Batas laju per IP: 120/menit untuk `GET`, 10/menit untuk `POST`. Respons 429 menyertakan `Retry-After`. Server situs web, yang meminta data untuk semua pengunjung dari beberapa IP saja, menyertakan `SITE_SERVER_KEY` di header `X-Azara-Site` dan mendapat 3.000/menit per IP untuk `GET`.
+- Batas laju per IP: 120/menit untuk `GET`, 10/menit untuk `POST`. Satu jaringan IPv6 /64 dihitung sebagai satu IP, karena satu pelanggan biasanya mendapat jaringan utuh. Respons 429 menyertakan `Retry-After`. Server situs web, yang meminta data untuk semua pengunjung dari beberapa IP saja, menyertakan `SITE_SERVER_KEY` di header `X-Azara-Site` dan mendapat 3.000/menit per IP untuk `GET`.
 - Paginasi: `?limit=` (bawaan 25, maks 100) dan `?cursor=`. Respons: `{ "items": [...], "nextCursor": "…" | null }`.
 - Setiap respons data chain menyertakan `asOfBlock` dan `asOfTime`.
 - Cache: berkas ledger `public, max-age=31536000, immutable`. Daftar 10 detik dengan `stale-while-revalidate=60`.

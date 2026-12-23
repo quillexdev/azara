@@ -51,7 +51,7 @@ Aturan:
 - Periode bersambung: `periodStart` epoch baru harus sama dengan `periodEnd` epoch valid terakhir. Pembatalan mengembalikan titik itu, jadi periode yang batal bisa diusulkan ulang dengan ID baru.
 - `total` adalah jumlah semua payout, bukan pool. Sisa pembulatan tidak pernah dicadangkan dan ikut epoch berikutnya.
 - Policy baru aktif otomatis pada epoch pertama yang `periodStart`-nya ≥ waktu efektif.
-- Begitu periode itu mulai, issuer tidak bisa lagi menarik atau menggantinya: `cancelScheduledPolicy` gagal dengan `NothingScheduled`, dan `schedulePolicy` lebih dulu memberlakukan policy yang sudah diumumkan. Selama epoch sebelumnya masih bisa dibatalkan (`Proposed`, `Stale`, `Review`), keduanya gagal dengan `EpochPending`, karena pembatalan menggeser awal periode kembali ke masa policy lama. Tanpa aturan ini, issuer bisa melihat saldo semua orang dulu, lalu memilih policy mana yang berlaku.
+- Begitu periode itu mulai, issuer tidak bisa lagi menarik atau menggantinya: `cancelScheduledPolicy` gagal dengan `NothingScheduled`, dan `schedulePolicy` lebih dulu memberlakukan policy yang sudah diumumkan. Selama epoch sebelumnya masih bisa dibatalkan (`Proposed`, `Stale`, `Review`), keduanya gagal dengan `EpochPending`, karena pembatalan menggeser awal periode kembali ke masa policy lama. Tanpa aturan ini, issuer bisa melihat saldo semua orang dulu, lalu memilih policy mana yang berlaku. Yang menentukan adalah awal periode berikutnya di kontrak, bukan jam: sebelum epoch terakhir di bawah policy lama diusulkan, atau setelah epoch itu dibatalkan, awal itu masih berada di masa policy lama, jadi policy yang diumumkan masih bisa ditarik atau diganti.
 - Policy baru hanya bisa mulai setelah sebuah epoch menutup semua periode sebelumnya. Epoch terakhir itu tidak menunggu `minPool` lama (`04` §2).
 
 ## 4. Parameter
@@ -727,7 +727,11 @@ Factory membawa kode kedua kontrak. Targetkan tetap di bawah 24 KB supaya portab
 [profile.default]
 src = "src"
 out = "out"
-libs = ["lib", "node_modules"]
+libs = ["node_modules"]
+remappings = [
+  "@openzeppelin/contracts/=node_modules/@openzeppelin/contracts/",
+  "forge-std/=node_modules/forge-std/src/",
+]
 solc = "0.8.30"
 evm_version = "cancun"
 optimizer = true
@@ -743,6 +747,13 @@ runs = 10000
 runs = 256
 depth = 100
 fail_on_revert = false
+
+[lint]
+exclude_lints = ["block-timestamp"]   # setiap jeda berukuran menit sampai bulan
+ignore = ["test/**"]
+
+[fmt]
+line_length = 120
 ```
 
 ## 10. Uji wajib (dijalankan di `workbench` dan `ops`)
@@ -759,7 +770,7 @@ fail_on_revert = false
 | I6 | Tidak ada epoch `Open` tanpa `EpochAttested` dari attester aktif saat itu |
 | I7 | `cancel` dan `close` tidak memindahkan aset |
 | I8 | Splitter: saldo ≥ `owed`, dan `totalShared + pending()` ≥ `totalReceived · shareBps / 10000`. Tidak ada dana yang hilang atau dihitung dua kali, juga saat distributor sementara tidak bisa menerima |
-| I9 | Policy sebuah periode yang sudah mulai tidak pernah berubah |
+| I9 | Begitu epoch sebelumnya tidak bisa dibatalkan lagi, policy sebuah periode yang sudah mulai tidak pernah berubah (§3) |
 
 Handler invariant melibatkan: publisher jahat (root acak, total acak), attester jahat, issuer, penerima, penyumbang, dan lompatan waktu.
 

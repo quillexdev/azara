@@ -12,7 +12,7 @@ The API makes the chain easier to read. It decides nothing. The contract checks 
 - `asOfBlock` and `asOfTime` name the block that an answer describes.
 - A list has 25 items, or up to 100 with `?limit=100`. If `nextCursor` isn't `null`, repeat the request with `?cursor=` and that value to get the next ones.
 - Any website can call the `GET` paths. The `POST` paths are for this website.
-- One IP address can make 120 `GET` and 10 `POST` requests per minute. Above that, the answer has the status 429, and its header `Retry-After` says how many seconds to wait.
+- One IP address can make 120 `GET` and 10 `POST` requests per minute. All addresses of an IPv6 network of the size /64 count as one. Above that, the answer has the status 429, and its header `Retry-After` says how many seconds to wait.
 
 ## Endpoints
 
