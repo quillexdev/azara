@@ -2,7 +2,7 @@
 // outbox, one transaction after the other.
 import { blockTime } from "@azara/chain/blocks";
 import { Rounds } from "@azara/chain/turns";
-import { checkLag } from "@azara/shared";
+import { checkLag, createWatch, reasonOf } from "@azara/shared";
 import { publishRound } from "./submit.ts";
 import type { Publisher } from "./submit.ts";
 import { checkCancellations, checkProposals, closeEnded, releaseSplitters, removeReplaced } from "./upkeep.ts";
@@ -16,10 +16,11 @@ export function createRound(
   context: Publisher,
   { slotSeconds }: { slotSeconds: bigint },
 ): (signal: AbortSignal) => Promise<{ served: number } | null> {
-  const { client, outbox, space, alert } = context;
+  const { client, outbox, space, log, alert } = context;
   const strangers: Strangers = { later: new Map(), readAgain: new Set() };
   const rounds = new Rounds();
   const releases = new Rounds();
+  const watch = createWatch(alert, "TASK_FAILING");
   let lastSlot: bigint | null = null;
   return async (signal) => {
     const latest = await blockTime(client, "latest");
@@ -31,8 +32,16 @@ export function createRound(
     const slot = latest.timestamp / slotSeconds;
     if (slot !== lastSlot) {
       await space.look(alert);
-      await releaseSplitters(context, releases, slot, signal);
-      lastSlot = slot;
+      try {
+        await releaseSplitters(context, releases, slot, signal);
+        lastSlot = slot;
+        watch.worked("splitters");
+      } catch (error) {
+        if (signal.aborted) throw error;
+        // The next round tries again. Epochs and cancellations don't wait for that.
+        log.warn({ err: error }, "could not empty the splitters");
+        watch.failed("splitters", "the splitters could not be emptied for minutes, so any money in them waits", { reason: reasonOf(error) });
+      }
     }
     // Money from a splitter has to arrive before the next epoch counts what there is.
     if (!(await outbox.pump(signal))) return null;

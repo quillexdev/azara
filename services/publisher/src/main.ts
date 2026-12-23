@@ -36,12 +36,13 @@ await startService({
     // `ops` reads both before it deploys a factory, which names this wallet for good.
     report({ wallet: account.address.toLowerCase(), maxPools: listMaxPools(config) });
     const hasNewest = await waitForFactory({ log, signal, report }, client, config);
+    const finder = new BlockFinder(client);
     const outbox = new Outbox({
       store: createOutboxStore(db),
       client,
       account,
       maxFee: env.MAX_TX_FEE_WEI,
-      refuse: (tx) => refuse({ db, client, config }, tx),
+      refuse: (tx) => refuse({ db, client, config, finder }, tx),
       onEvent: noteTransactions({ log, alert }),
     });
     if (hasNewest) {
@@ -50,8 +51,7 @@ await startService({
     }
 
     const context: Publisher = {
-      db, client, config, outbox, publicApiUrl: env.PUBLIC_API_URL, log, alert, space: createSpace(db, env.DATABASE_MAX_GB),
-      finder: new BlockFinder(client),
+      db, client, config, outbox, publicApiUrl: env.PUBLIC_API_URL, log, alert, space: createSpace(db, env.DATABASE_MAX_GB), finder,
     };
     const isRehearsal = config.appEnv === "rehearsal";
     const work = createRound(context, { slotSeconds: isRehearsal ? 30n : 3_600n });

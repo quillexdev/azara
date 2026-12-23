@@ -3,8 +3,8 @@ import type { TransferStore } from "@azara/chain/balances";
 import { reconcileLedger } from "@azara/chain/reconcile";
 import { buildLedgerInput } from "@azara/chain/snapshot";
 import type { BlockWindow } from "@azara/chain/snapshot";
-import { AzaraError, computeEpoch, writeLedger } from "@azara/protocol";
-import type { EpochResult, LedgerInput } from "@azara/protocol";
+import { AzaraError, computeEpoch, writeLedger, ZERO_ADDRESS } from "@azara/protocol";
+import type { Address, EpochResult, LedgerInput } from "@azara/protocol";
 import type { PublicClient } from "viem";
 import type { EpochOrder } from "./plan.ts";
 
@@ -13,11 +13,33 @@ export type BuiltEpoch = { input: LedgerInput; bytes: Uint8Array; result: EpochR
 /** From docs/02 section 7. */
 const LARGEST_LEDGER = 120_000_000;
 
-function compute(bytes: Uint8Array): EpochResult {
+/**
+ * Whether there was anybody to pay. The engine stops with the same code when there was not, and when nobody gets
+ * enough. An account that passes tokens on within the same block has held them for no time at all.
+ */
+function hasHolder(input: LedgerInput): boolean {
+  if (input.mode === "fixed-split") return true;
+  const { distributor, exclude, opening, transfers, startBlock, endBlock } = input;
+  const weights = new Map<Address, bigint>();
+  const add = (account: Address, weight: bigint) => weights.set(account, (weights.get(account) ?? 0n) + weight);
+  for (const { account, balance } of opening) add(account, balance * (endBlock - startBlock));
+  for (const { block, from, to, amount } of transfers) {
+    add(from, -amount * (endBlock - block));
+    add(to, amount * (endBlock - block));
+  }
+  const excluded = new Set<Address>([ZERO_ADDRESS, distributor, ...exclude]);
+  return [...weights].some(([account, weight]) => weight > 0n && !excluded.has(account));
+}
+
+function compute(input: LedgerInput, bytes: Uint8Array): EpochResult {
   try {
     return computeEpoch(bytes);
   } catch (error) {
     if (!(error instanceof AzaraError)) throw error;
+    if (error.code === "NO_RECIPIENTS") {
+      const reason = hasHolder(input) ? "nobody reaches the minimum payout" : "nobody held the token, or only excluded accounts did";
+      throw new AzaraError(error.code, reason, { cause: error });
+    }
     // The ledger is well-formed, so these two say something about the token.
     if (error.code === "NEGATIVE_BALANCE") {
       throw new AzaraError("RECONCILIATION_FAILED", "an account sent more tokens than it had", { cause: error });
@@ -35,7 +57,7 @@ export type BuildContext = { store: TransferStore; chainId: number; maxTransfers
 export async function computeOrder({ store, chainId, maxTransfers }: BuildContext, order: EpochOrder, window: BlockWindow): Promise<BuiltEpoch> {
   const input = await buildLedgerInput({ store, chainId: BigInt(chainId), window, maxTransfers, ...order });
   const bytes = writeLedger(input);
-  return { input, bytes, result: compute(bytes) };
+  return { input, bytes, result: compute(input, bytes) };
 }
 
 /** Computes a new epoch and checks its balances against the token. */

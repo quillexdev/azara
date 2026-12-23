@@ -22,7 +22,7 @@ export function servedBy(publisher: Address, assets: readonly Address[]): SQL | 
   return and(eq(distributors.publisher, publisher), inArray(distributors.asset, [...assets]));
 }
 
-export async function readJob(db: Db, { distributor, periodStart }: JobKey): Promise<JobRow | null> {
+export async function readJob(db: Db | Tx, { distributor, periodStart }: JobKey): Promise<JobRow | null> {
   const [row] = await db
     .select()
     .from(epochJobs)
@@ -33,22 +33,35 @@ export async function readJob(db: Db, { distributor, periodStart }: JobKey): Pro
 type JobChange = Pick<JobRow, "state" | "epochId"> &
   Partial<Pick<JobRow, "periodEnd" | "dataHash" | "attempt" | "lastErrorCode" | "lastError" | "nextRunAt">>;
 
-/** Replaces everything that is known about a job. Writes nothing when nothing changed. */
-export async function saveJob(db: Db | Tx, key: JobKey, change: JobChange): Promise<void> {
+/** What tells one row of a job from another. */
+const CONTENTS = ["state", "epochId", "periodEnd", "dataHash", "attempt", "lastErrorCode", "lastError"] as const;
+
+/** The issuer has asked for another proposal, or an operator has released the job, since the publisher read it. */
+export class JobChanged extends Error {}
+
+/**
+ * Replaces everything that is known about a job, and returns the new row. `known` is the row that this was decided
+ * from, or null when there was none. When it is not the stored one any more, nothing is written, so that no
+ * request to go on gets lost. Then it throws JobChanged, and the next round decides again. Writes nothing when
+ * nothing changed.
+ */
+export async function saveJob(db: Db | Tx, key: JobKey, known: JobRow | null, change: JobChange): Promise<JobRow> {
   const values = {
     periodEnd: null, dataHash: null, attempt: 0, lastErrorCode: null, lastError: null, nextRunAt: new Date(), ...change,
   };
-  const { state, epochId, periodEnd, dataHash, attempt, lastErrorCode, lastError } = epochJobs;
-  await db
-    .insert(epochJobs)
-    .values({ ...key, ...values })
-    .onConflictDoUpdate({
-      target: [epochJobs.distributor, epochJobs.periodStart],
-      set: { ...values, updatedAt: sql`now()` },
-      setWhere: sql`(${state}, ${epochId}, ${periodEnd}, ${dataHash}, ${attempt}, ${lastErrorCode}, ${lastError})
-        is distinct from (excluded.state, excluded.epoch_id, excluded.period_end, excluded.data_hash, excluded.attempt,
-          excluded.last_error_code, excluded.last_error)`,
-    });
+  if (known !== null && CONTENTS.every((name) => known[name] === values[name])) return known;
+  const { distributor, periodStart, state, epochId, periodEnd, dataHash, attempt, lastErrorCode, lastError } = epochJobs;
+  const [saved] = known === null
+    ? await db.insert(epochJobs).values({ ...key, ...values }).onConflictDoNothing().returning()
+    : await db
+        .update(epochJobs)
+        .set({ ...values, updatedAt: sql`now()` })
+        .where(and(eq(distributor, key.distributor), eq(periodStart, key.periodStart), sql`
+          (${state}, ${epochId}, ${periodEnd}, ${dataHash}, ${attempt}, ${lastErrorCode}, ${lastError}) is not distinct from
+          (${known.state}, ${known.epochId}, ${known.periodEnd}, ${known.dataHash}, ${known.attempt}, ${known.lastErrorCode}, ${known.lastError})`))
+        .returning();
+  if (saved === undefined) throw new JobChanged(`the job of ${key.distributor} is no longer what the publisher has read`);
+  return saved;
 }
 
 /** Takes over what the chain says about the epochs that jobs have proposed. */
