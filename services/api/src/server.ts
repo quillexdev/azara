@@ -7,6 +7,8 @@ import { Hono } from "hono";
 const KEEP_ALIVE_MS = 65_000;
 /** A slower request is not a person. */
 const RECEIVE_WITHIN_MS = 30_000;
+/** Whoever takes nothing for this long is gone, and may not keep a download in memory. The check of a token says nothing for up to 45 seconds. */
+const STALLED_AFTER_MS = 60_000;
 /** Downloads may finish. The frame ends the process after 25 seconds. */
 const FINISH_WITHIN_MS = 20_000;
 
@@ -20,7 +22,7 @@ export type WebServer = {
 };
 
 /** Listens at once, and answers 503 until there is an app. */
-export async function startServer(port: number): Promise<WebServer> {
+export async function startServer(port: number, stalledAfterMs = STALLED_AFTER_MS): Promise<WebServer> {
   const starting = new Hono();
   starting.get("/healthz", (c) => c.json({ ok: true }));
   starting.all("*", (c) => c.json({ ok: false }, 503));
@@ -31,6 +33,7 @@ export async function startServer(port: number): Promise<WebServer> {
     overrideGlobalObjects: false,
     serverOptions: { keepAliveTimeout: KEEP_ALIVE_MS, requestTimeout: RECEIVE_WITHIN_MS },
   }) as Server;
+  server.setTimeout(stalledAfterMs);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     // Railway's private network uses IPv6. This address takes both.

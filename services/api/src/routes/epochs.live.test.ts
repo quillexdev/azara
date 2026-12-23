@@ -333,8 +333,8 @@ describe("the files of an epoch", () => {
     // The rest of a file that disappears never looks like its end.
     const { body } = await download(world, path, "gzip");
     const reader = body?.getReader();
-    expect((await reader?.read())?.value).toHaveLength(1_048_576);
+    expect((await reader?.read())?.value).toHaveLength(131_072);
     await world.db.delete(ledgers);
-    await expect(reader?.read()).rejects.toThrow("ended after 1048576");
+    await expect(reader?.read()).rejects.toThrow("ended after 131072");
   });
 });

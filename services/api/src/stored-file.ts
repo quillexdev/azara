@@ -8,8 +8,8 @@ import type { Context } from "hono";
 import { CACHE } from "./caching.ts";
 import type { AppEnv } from "./context.ts";
 
-/** A slow download holds only this much of a file in memory. */
-const SLICE_BYTES = 1_048_576;
+/** A slow download holds two or three of these in memory, however large the file is. */
+const SLICE_BYTES = 131_072;
 
 /**
  * Nothing here looks at the content. Whoever downloads a file hashes it, and has to see it when
