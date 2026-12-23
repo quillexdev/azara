@@ -45,7 +45,8 @@ export async function Directory({ query, assets }: Props) {
           { header: "Recipients", cell: ({ recipients }) => recipientsText(recipients) },
           { header: "Claimed", isNumber: true, cell: ({ claimed, asset: paid }) => <Amount asset={paid} isCompact value={claimed} /> },
           { header: "Last epoch", cell: (item) => <LastEpoch {...item} /> },
-          { header: "Next epoch", isNumber: true, cell: ({ nextPeriodEnd }) => <NextEpoch at={nextPeriodEnd} /> },
+          // Not "Next epoch": whether one comes then depends on its funds and its operators.
+          { header: "Period ends", isNumber: true, cell: ({ nextPeriodEnd }) => <PeriodEnd at={nextPeriodEnd} /> },
         ]}
         isWide
         rowKey={({ address }) => address}
@@ -91,7 +92,7 @@ function LastEpoch({ address, lastEpoch }: DistributorSummary) {
   );
 }
 
-function NextEpoch({ at }: { at: number | null }) {
+function PeriodEnd({ at }: { at: number | null }) {
   if (at === null) return "Not known";
   return (
     <span className="max-lg:whitespace-normal">
