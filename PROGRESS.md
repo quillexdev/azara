@@ -6,29 +6,33 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 
 ## Now
 
-- **Active step:** S8, the pages of the web app. S0 to S7 have passed their gates. S3 passed
-  again on 2026-12-23, because the contracts changed after a review (D-91 to D-93)
-- **Rehearsal:** made anew at `909ee72` with the changed contracts. Passed there on 2026-12-23:
-  `acceptance chain`, `web` (all 18 flows, Lighthouse included), `content` and `canary`. A complete
-  `acceptance all` runs there since 03:32 UTC, for practice. The three that count for S9 are
-  played on the release commit
-- **Next action:** take over the results of the two workflows below, finish the points about pages,
-  check everything at the newest commit, tag a release candidate and play S9 on it
-- **In parallel**, all on this branch, each in a folder of its own:
-  1. Workflow `wf_ad7c660d-07d`: the pages of the web app, the browser suite, then two visual
-     reviews and a look at the speed
-  2. Workflow `wf_c2b55510-eed`: second round of S11 without the pages, as a comparison of the
-     documents with the code. Its matrices lie in `.run/trace2/` and become `reports/run-1/TRACE.md`
-- **First round of S11 has ended** (`wf_205ef764-225`): 964 statements of docs 02 to 07 and 10 to
-  14 compared with the code, the contracts attacked, everything found checked by two others.
-  The repairs are D-78 to D-102. Docs 01, 08 and 09 follow when the pages are finished
-- **A first try of the second round** (`wf_4d421683-c8e`) ended early: the safety filter of the
-  model stopped the two reviewers whose task was to attack. What they had proven until then is
-  repaired in `76f8dd8` (D-104). Don't start such a task again. Reviews compare and check instead
-- **Left about pages:** a place on `/manage` to hand in the file of rules that Azara doesn't know,
-  what a minimum payout means for a holder, and a word about liquidity pools at the exclusions
+- **Active steps:** S8, the pages of the web app, and S11, the second round of the review. S0 to S7
+  have passed their gates. S3 passed again on 2026-12-23, because the contracts changed after a
+  review (D-91 to D-93)
+- **Rehearsal:** made anew at `909ee72` with the changed contracts. A complete `acceptance all` passed
+  there on 2026-12-23 in 48 minutes, for practice: every suite, F1 to F10, LARGE, W1 to W18 and the
+  canary. The three that count for S9 are played on the release commit
+- **Next action:** take over the results of the two workflows below, repair what they confirm, and
+  review again until a round finds nothing new. Then check everything at the newest commit, write
+  `S8.md`, tag a release candidate and play S9 on it
+- **In parallel**, both only read and report:
+  1. Workflow `wf_999a6063-4f2`: every page in four widths and both themes, compared with docs 01, 08
+     and 09, and used for the first time by an issuer, a recipient and a checker
+  2. Workflow `wf_fe75fccf-f92`: docs 12, 13 and 14 compared with what is built, and the code of all
+     packages and services
+- **First round of S11 has ended**: 964 statements of docs 02 to 07 and 10 to 14 compared with the
+  code, the contracts attacked, everything found checked by two others. The repairs are D-78 to D-102
+- **Second round of S11:** its matrices lie in `.run/trace2/` and become `reports/run-1/TRACE.md`. Docs
+  02 to 07, 10 and 11 are compared, and what was wrong there is repaired up to `165660a` (D-103 to
+  D-108). Reviews are written as a comparison and a check, because the safety filter of the model
+  stops a reviewer whose task is to attack
+- **Everything about pages that was open is finished**: the file of rules can be handed in on
+  `/manage`, and the pages say what a minimum payout means and what a liquidity pool as a holder does
 - **No secret was found** in 20.6 MB of git objects, the working folder, the logs of all services
   and the records of this run (`.run/secret-scan.mjs`, not in the repository)
+- **Not allowed without the owner:** the settings of this computer refuse `railway up` and
+  `vercel --prod` to an agent that works by itself. Everything before S9 needs neither. S9 on the
+  release commit and S12 need both
 
 ## Steps
 
@@ -44,7 +48,7 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | S7 API | done | [S7](reports/run-1/S7.md) |
 | S8 Web app | in progress | |
 | S9 Full rehearsal | practice runs, see above | |
-| S10 Faults and load | F1 to F9 and LARGE passed, F10 open | |
+| S10 Faults and load | F1 to F10 and LARGE passed in practice, see above | |
 | S11 Full review | first round done and repaired, second one runs | |
 | S12 Staging and production | not started | |
 | S13 Close | not started | |
@@ -72,9 +76,8 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | Vercel project `azara-staging` | `prj_tCMFMZUyMkyRLGRjNhxEARDYXAcB` |
 | Vercel project `azara-rehearsal` | `prj_uHv9HqkQP1DcJHT9Cyu0MTpyoTkF` |
 
-Running cloud jobs: `acceptance all` on the service `ops` of the rehearsal, and the jobs of the two
-workflows on both workbenches. `workbench-web` moved to another host at 03:49 UTC. Stop both
-workbenches when they are idle for more than an hour.
+Running cloud jobs: those of the two workflows on both workbenches. Stop both workbenches when they
+are idle for more than an hour.
 
 ## Facts a new session needs
 
