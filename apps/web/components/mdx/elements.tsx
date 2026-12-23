@@ -1,6 +1,6 @@
 // How the plain Markdown of content/ looks: headings, lists, tables, links and code.
 import Link from "next/link";
-import { isValidElement } from "react";
+import { Fragment, isValidElement } from "react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { CodeBlock } from "@/components/ui/code-block.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
@@ -53,6 +53,24 @@ async function TextLink({ href = "", children }: ComponentPropsWithoutRef<"a">) 
   );
 }
 
+/** What fits into every line, also on a phone. */
+const SHORT_WORD = /^\S{1,24}$/;
+
+/** Code breaks at its spaces. A browser would also break it after signs, and "--ledger" would lose its dashes. */
+function Code({ children, ...props }: ComponentPropsWithoutRef<"code">) {
+  const words = typeof children === "string" ? children.split(" ") : null;
+  return (
+    <code {...props} className="rounded-control bg-line/60 px-1 py-0.5 font-mono text-[0.88em] break-words">
+      {words?.map((word, index) => (
+        <Fragment key={index}>
+          {index > 0 && " "}
+          <span className={cx(SHORT_WORD.test(word) && "whitespace-nowrap")}>{word}</span>
+        </Fragment>
+      )) ?? children}
+    </code>
+  );
+}
+
 const LIST = "my-4 max-w-measure pl-6 [&_li]:my-2 [&_li]:pl-1";
 const CELL = "pr-4 last:pr-0 sm:pr-6";
 
@@ -86,8 +104,6 @@ export const elements = {
     // The first of two columns keeps its words together. With more columns, a phone needs every pixel.
     <td {...props} className={cx(CELL, "py-3 align-top first:nth-last-2:min-w-32", alignmentOf(style))} />
   ),
-  code: (props: ComponentPropsWithoutRef<"code">) => (
-    <code {...props} className="rounded-control bg-line/60 px-1 py-0.5 font-mono text-[0.88em] break-words" />
-  ),
+  code: Code,
   pre: Fence,
 };
