@@ -5,6 +5,7 @@ import type { Address, Hex } from "@azara/protocol";
 import { distributorsResponse, epochResponse, epochsResponse, payoutsResponse } from "@azara/protocol/api";
 import type { EpochState } from "@azara/protocol/api";
 import type { z } from "zod";
+import { MOST_BYTES } from "../../../../../apps/web/lib/recompute/limits.ts";
 import { must, mustEqual, present } from "../check.ts";
 import { createDistributor, fixedRules, HOUR, payIn, POOL, publishRules, startSoon, untilOpen } from "../distributors.ts";
 import { NOWHERE, once, Skipped } from "../runner.ts";
@@ -77,9 +78,9 @@ export async function findSample(site: Site): Promise<Sample> {
     const { items: epochs } = await site.api.get(`${page(distributor)}/epochs?limit=100`, epochsResponse);
     const epoch = epochs.find(({ status }) => HAS_OPENED.includes(status));
     if (epoch === undefined) continue;
-    // Azara doesn't know the payouts of an epoch that somebody else has computed.
-    const { items: payouts } = await site.api.get(`${page(distributor)}/epochs/${epoch.id}/payouts?limit=1`, payoutsResponse);
-    if (payouts.length > 0) return await describeEpoch(site, distributor, epoch.id);
+    // Azara has no ledger of an epoch that somebody else has computed, and a browser doesn't take every size.
+    const { ledgerBytes } = await site.api.get(`${page(distributor)}/epochs/${epoch.id}`, epochResponse);
+    if (ledgerBytes !== null && ledgerBytes <= MOST_BYTES) return await describeEpoch(site, distributor, epoch.id);
   }
   throw new Skipped("no epoch here has opened yet");
 }
