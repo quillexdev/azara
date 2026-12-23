@@ -8,11 +8,18 @@ export type LockOptions = {
 };
 
 const PULSE_MS = 10_000;
+const ANSWER_WITHIN_MS = 10_000;
+/**
+ * Lets Postgres end the session, and with it the lock, about a minute after the machine of its holder has
+ * vanished. By default it would take more than two hours. The holder itself has to notice a dead connection
+ * earlier than that, which takes it two times ten seconds at most.
+ */
+const NOTICE_DEAD_HOLDER = "-c tcp_keepalives_idle=30 -c tcp_keepalives_interval=10 -c tcp_keepalives_count=3";
 
 /**
  * Holds a Postgres advisory lock on a connection of its own while `run` works. The
- * signal given to `run` fires when that connection breaks, because from then on
- * another process may hold the lock.
+ * signal given to `run` fires when that connection breaks or goes silent, because from
+ * then on another process may hold the lock.
  */
 export async function holdLock<T>(
   connection: pg.ClientConfig,
@@ -21,7 +28,7 @@ export async function holdLock<T>(
   { signal, onWaiting }: LockOptions = {},
 ): Promise<T> {
   signal?.throwIfAborted();
-  const client = new pg.Client(connection);
+  const client = new pg.Client({ ...connection, options: `${connection.options ?? ""} ${NOTICE_DEAD_HOLDER}` });
   const lost = new AbortController();
   const lose = (reason: Error) => {
     if (!lost.signal.aborted) lost.abort(reason);
@@ -48,7 +55,14 @@ export async function holdLock<T>(
       signal?.removeEventListener("abort", stopWaiting);
     }
     signal?.throwIfAborted();
-    pulse = setInterval(() => void client.query("select 1").catch(lose), PULSE_MS);
+    pulse = setInterval(() => {
+      const silent = setTimeout(() => {
+        lose(new Error(`the connection holding the lock "${name}" went silent`));
+      }, ANSWER_WITHIN_MS);
+      void client.query("select 1").catch(lose).finally(() => {
+        clearTimeout(silent);
+      });
+    }, PULSE_MS);
     return await run(signal === undefined ? lost.signal : AbortSignal.any([signal, lost.signal]));
   } finally {
     clearInterval(pulse);

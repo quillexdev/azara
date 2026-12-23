@@ -1,3 +1,5 @@
+import { connect, createServer } from "node:net";
+import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Address, Hex, Transfer } from "@azara/protocol";
 import { balancesAt } from "@azara/chain/balances";
@@ -10,7 +12,7 @@ import type { Candidate, TokenRounds } from "@azara/chain/turns";
 import { eq, getTableColumns, is, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import type { PublicClient } from "viem";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { openDatabase, schemaVersion } from "./client.ts";
 import { migrate } from "./migrate.ts";
 import * as schema from "./schema.ts";
@@ -491,6 +493,54 @@ describe("singleton lock", () => {
       return rows.length;
     }).toBeGreaterThan(0);
     await outcome;
+  });
+
+  it("stops the work when the connection that holds the lock goes silent", async () => {
+    let [answers, isSilent] = [0, false];
+    const proxy = createServer((near) => {
+      const far = connect({ port: inject("postgresPort"), host: "127.0.0.1" });
+      near.on("data", (part) => {
+        if (!isSilent) far.write(part);
+      });
+      far.on("data", (part) => {
+        answers += 1;
+        if (!isSilent) near.write(part);
+      });
+      near.on("error", () => undefined).on("close", () => far.destroy());
+      far.on("error", () => undefined).on("close", () => near.destroy());
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+    const url = new URL(database.urls.app);
+    url.port = String((proxy.address() as AddressInfo).port);
+    const throughProxy = openDatabase({ url: url.href });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+    try {
+      const held = Promise.withResolvers<AbortSignal>();
+      const work = throughProxy.withSingleton("silent", (signal) =>
+        new Promise((_, reject) => {
+          signal.addEventListener("abort", () => {
+            reject(signal.reason as Error);
+          });
+          held.resolve(signal);
+        }));
+      const outcome = expect(work).rejects.toThrow("went silent");
+      const signal = await held.promise;
+      const before = answers;
+      await vi.advanceTimersByTimeAsync(10_000);
+      while (answers === before) await new Promise((resolve) => setImmediate(resolve));
+      for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve)); // until the client has read the answer
+
+      isSilent = true;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(signal.aborted).toBe(true);
+      await outcome;
+    } finally {
+      vi.useRealTimers();
+      await throughProxy.close();
+      proxy.close();
+    }
   });
 
   it("stops waiting when the process shuts down", async () => {
