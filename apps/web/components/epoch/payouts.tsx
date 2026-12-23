@@ -27,6 +27,7 @@ export function PayoutTable({ epoch, token, payouts }: Props) {
         { header: "Amount", isNumber: true, cell: ({ amount }) => <Amount asset={epoch.asset} isCompact value={amount} /> },
         { header: "Claim", isNumber: true, cell: (item) => <Claim payout={item} status={epoch.status} /> },
       ]}
+      isWide
       rowKey={({ account }) => account}
       rows={payouts}
     />
@@ -65,7 +66,7 @@ function Claim({ payout: { account, claim }, status }: { payout: Item; status: E
   const url = explorer.transaction(claim.txHash);
   const text = `Claimed ${dayText(claim.at)}`;
   return (
-    <span className="inline-flex flex-col sm:items-end">
+    <span className="inline-flex flex-col items-end">
       <span className="inline-flex items-center gap-1.5">
         <LeafGlyph className="text-leaf" kind="full" />
         {url === null ? text : (

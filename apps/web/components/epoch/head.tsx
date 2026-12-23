@@ -23,7 +23,7 @@ export function EpochHead({ epoch, times, isServed }: Props) {
         <p>
           <Link className="text-link inline-flex min-h-11 items-center wrap-anywhere" href={distributorPage(distributor)}>
             <span>
-              {distributorName ?? "Distributor"} <span className="font-mono text-15">{shortHex(distributor)}</span>
+              {distributorName ?? "Distributor"} <span className="font-mono text-15 whitespace-nowrap">{shortHex(distributor)}</span>
             </span>
           </Link>
         </p>
@@ -89,9 +89,9 @@ function StatusText({ epoch: { status, claimableAt, expiresAt }, times, isServed
 function EpochFigures({ epoch: { asset, pool, recipients, status, claimed, claimedCount, total } }: { epoch: EpochResponse }) {
   const hasOpened = status === "open" || status === "ended" || status === "closed";
   return (
-    <dl className="grid grid-cols-1 gap-x-12 gap-y-6 border-y border-line py-6 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-line">
+    <dl className="grid grid-cols-1 gap-x-12 gap-y-6 border-y border-line py-6 sm:grid-cols-[3fr_2fr_3fr] sm:gap-0 sm:divide-x sm:divide-line">
       <Figure label="Pool">
-        <Amount asset={asset} value={pool} />
+        <Amount asset={asset} className="whitespace-normal!" value={pool} />
       </Figure>
       <Figure label="Recipients">{countText(recipients)}</Figure>
       <Figure label={hasOpened ? `Claimed by ${countOf(claimedCount, "recipient")}` : "Claims"}>

@@ -47,6 +47,7 @@ export async function Directory({ query, assets }: Props) {
           { header: "Last epoch", cell: (item) => <LastEpoch {...item} /> },
           { header: "Next epoch", isNumber: true, cell: ({ nextPeriodEnd }) => <NextEpoch at={nextPeriodEnd} /> },
         ]}
+        isWide
         rowKey={({ address }) => address}
         rows={items}
       />
@@ -62,7 +63,7 @@ export async function Directory({ query, assets }: Props) {
 /** Anybody can use any name, so the address always stands next to it. */
 function Name({ address, name }: DistributorSummary) {
   return (
-    <Link className="group/name flex min-h-11 flex-col justify-center max-sm:pb-1" href={distributorPage(address)} prefetch={false}>
+    <Link className="group/name flex min-h-11 flex-col justify-center as-list:pb-1" href={distributorPage(address)} prefetch={false}>
       {name !== null && <span className="font-medium group-hover/name:text-leaf group-hover/name:underline">{name}</span>}
       <span className={cx("font-mono whitespace-nowrap", name === null ? "group-hover/name:text-leaf group-hover/name:underline" : "text-13 text-muted")}>
         {shortHex(address)}
@@ -77,7 +78,7 @@ function LastEpoch({ address, lastEpoch }: DistributorSummary) {
   const { id, status } = lastEpoch;
   return (
     <Link
-      className="group/epoch inline-flex min-h-11 items-center gap-x-3 sm:max-lg:flex-col sm:max-lg:items-start sm:max-lg:justify-center"
+      className="group/epoch inline-flex min-h-11 items-center gap-x-3 md:max-lg:flex-col md:max-lg:items-start md:max-lg:justify-center"
       href={epochPage(address, id)}
       prefetch={false}
     >
@@ -93,7 +94,7 @@ function LastEpoch({ address, lastEpoch }: DistributorSummary) {
 function NextEpoch({ at }: { at: number | null }) {
   if (at === null) return "Not known";
   return (
-    <span className="sm:max-lg:whitespace-normal">
+    <span className="max-lg:whitespace-normal">
       <Moment at={at} />
     </span>
   );
