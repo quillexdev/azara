@@ -17,13 +17,15 @@ import { openWalletDialog, useWallet } from "@/lib/wallet.ts";
 type Splitter = DistributorResponse["splitters"][number];
 
 type Props = {
+  /** Which of them these are. Only assistive technology reads it. */
+  caption: string;
   distributor: Address;
   asset: Asset;
   splitters: readonly Splitter[];
 };
 
-/** The splitters that lead to a distributor. Anybody can release what has arrived in them. */
-export function Splitters({ distributor, asset, splitters }: Props) {
+/** Splitters that lead to a distributor. Anybody can release what has arrived in them. */
+export function Splitters({ caption, distributor, asset, splitters }: Props) {
   const { transactionsOff } = useSite();
   const { address: wallet } = useWallet();
   const { state, isBusy, send } = useTransaction();
@@ -59,7 +61,7 @@ export function Splitters({ distributor, asset, splitters }: Props) {
   return (
     <div className="grid grid-cols-1 gap-4">
       <DataTable
-        caption="Splitters"
+        caption={caption}
         columns={[
           { header: "Splitter", isTitle: true, cell: ({ address }) => <AddressChip address={address} label="Splitter" /> },
           { header: "Share", isNumber: true, cell: ({ shareBps }) => bpsText(shareBps) },

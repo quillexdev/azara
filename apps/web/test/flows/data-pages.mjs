@@ -53,7 +53,7 @@ async function open(path, { hasWallet = false, waitUntil = "load", prepare, ...o
 
 const recompute = (page) => page.getByRole("button", { name: "Recompute" }).first();
 const says = (page, text) => expect(page.getByText(text, { exact: true }).first()).toBeVisible();
-const rows = (page, caption) => page.getByRole("table", { name: caption }).getByRole("row");
+const rows = (page, caption) => page.getByRole("table", { name: caption, exact: true }).getByRole("row");
 
 async function saved(page, press) {
   const [download] = await Promise.all([page.waitForEvent("download"), press()]);
@@ -357,6 +357,8 @@ const flows = {
     await expect(dialog).toBeHidden();
     await table.nth(1).getByRole("button", { name: /^Release/ }).click();
     await expect(page.getByRole("status").last()).toContainText("Released the funds");
+    // Not the one that came with the distributor. Anybody can have made it.
+    await expect(rows(page, "Splitters created later")).toHaveCount(2);
     await expect.poll(() => table.nth(1).innerText()).not.toBe(before);
     await table.nth(1).getByRole("button", { name: /^Release/ }).click();
     await says(page, "There is nothing to release right now.");

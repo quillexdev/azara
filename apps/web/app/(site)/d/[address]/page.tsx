@@ -12,7 +12,7 @@ import { NextEpochSection } from "@/components/distributor/next-epoch-section.ts
 import { runByAzara, servedBy } from "@/components/distributor/next-epoch.ts";
 import { PendingChanges } from "@/components/distributor/pending-changes.tsx";
 import { currentRules } from "@/components/distributor/rules.ts";
-import { Splitters } from "@/components/distributor/splitters.tsx";
+import { SplitterGroups } from "@/components/distributor/splitter-groups.tsx";
 import { Strangers } from "@/components/distributor/strangers.tsx";
 import { PolicySentence } from "@/components/domain/policy-sentence.tsx";
 import { policySentences } from "@/components/domain/policy-text.ts";
@@ -170,7 +170,7 @@ export default async function DistributorPage({ params, searchParams }: Props) {
           text={`A splitter passes on a fixed share of what it receives. Only ${asset.symbol} is shared. Other tokens belong to the beneficiary. Anyone can release the funds that wait in it${served.publisher ? ", and Azara does it about once an hour when the amount is worth the gas" : ""}.`}
           title="Splitters"
         >
-          <Splitters asset={asset} distributor={address} splitters={splitters} />
+          <SplitterGroups distributor={distributor} />
         </List>
       )}
       <Control distributor={distributor} served={served} />

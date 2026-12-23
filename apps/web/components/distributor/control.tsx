@@ -30,7 +30,7 @@ export function Control({ distributor, served }: { distributor: DistributorRespo
             Computes each epoch again and confirms it, or stops it. {served.attester ? "Run by Azara." : "Not run by Azara."}
           </Role>
           <Time name="Delay" value={durationText(roleDelay)}>
-            New rules and new operators wait this long, and this page shows them all the while.
+            New rules and new operators are announced at least this long before they count.
           </Time>
           <Time name="Review period" value={durationText(reviewPeriod)}>
             The time between the confirmation of an epoch and the first claim.

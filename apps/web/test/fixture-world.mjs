@@ -242,7 +242,7 @@ export function createWorld(now) {
     epoch(rose, { id: 7, index: 6, covered: 2, pool: units("6.4", ETH), opening: roses }),
   ], units("2.318845120093711", ETH));
 
-  // A long name, a long symbol, a scheduled change of everything, and two splitters.
+  // A long name, a long symbol, a scheduled change of everything, and two splitters. The second one was made later.
   const fern = makeDistributor(now, {
     name: "The Fern and Bracken Exchange Fee Return", asset: WETH, periodSeconds: MONTH, periods: 3,
     ...holdersOf(FERN, [address("fern pool"), BURN]), changes: { owner: VISITOR, pendingOwner: address("new owner"), claimWindow: 3 * MONTH },
@@ -250,10 +250,10 @@ export function createWorld(now) {
   const nextPolicy = { ...fern.policy, periodSeconds: String(WEEK), minPool: String(units("0.5", WETH)), exclude: [address("fern pool"), address("fern vault"), BURN].sort() };
   fern.pendingPolicy = { policyHash: hashPolicy(nextPolicy), effectiveAt: now + 3 * DAY, policy: nextPolicy, recipients: fern.recipients };
   fern.pendingOperators = { publisher: address("new publisher"), attester: address("new attester"), effectiveAt: now + 5 * DAY };
-  fern.splitters = [1_250, 5_000].map((shareBps) => ({
+  fern.splitters = [1_250, 5_000].map((shareBps, index) => ({
     address: address(`splitter ${shareBps}`), beneficiary: address(`beneficiary ${shareBps}`), shareBps,
     totalReceived: String(units("120.5", WETH)), totalShared: String((units("120.5", WETH) * BigInt(shareBps)) / 10_000n),
-    createdTx: hash(`splitter ${shareBps}`),
+    createdTx: index === 0 ? fern.createdTx : hash(`splitter ${shareBps}`),
   }));
   const ferns = holders(FERN, 31);
   add(fern, [epoch(fern, { id: 1, index: 0, pool: units("48.123456789012345678", WETH), opening: ferns, claimed: 0.3 })], units("0.000000000000000001", WETH));
