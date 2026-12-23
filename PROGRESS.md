@@ -17,18 +17,24 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
   wrong in packages, documents and scripts is repaired up to `ed8b9a3` (D-103 to D-114)
 - **The pages** were read in four widths and both themes and compared with docs 01, 08 and 09. Repaired
   so far, up to `1c3c057`: addresses with their checksum (D-115), notices on open pages (D-116), the
-  weight of `/claim`, and texts
-- **Next action:** take over the results of the three workflows below, each patch read in full before
-  it goes to `main`, then a third and complete round of the review, and more until one finds nothing
-  new. Then check everything at the newest commit, write `S8.md` and `S11.md`, tag a release candidate
-  and play S9 on it
+  weight of `/claim`, and texts. In `ead4f6f`: what the drawing says about its leaves (D-118)
+- **The publisher and the autopilot** are repaired: `7105972`, `e0e0b4b` (D-117) and `e12a64f` (D-119).
+  After that types, lint, 198 unit tests and 147 live tests of the autopilot, 67 of the publisher
+- **Next action:** take over the results of the four workflows below, each patch read in full before
+  it goes to `main`, then a third and complete round of the review (`.run/round3.js`), and more until
+  one finds nothing new. Then check everything at the newest commit, write `S8.md` and `S11.md`, tag a
+  release candidate and play S9 on it
 - **In parallel:**
-  1. `wf_00ebebcb-56f`: 14 findings about the indexer, the publisher, the attester and the autopilot
-     are repaired in working copies of their own, and a second engineer checks each patch. Patches in
-     `.run/repairs/`
+  1. `wf_00ebebcb-56f`: findings about the indexer and the attester are repaired in working copies of
+     their own, and a second engineer checks each patch. Patches in `.run/repairs/`, and the ones to
+     take over are `<group>.final.patch`. Publisher and autopilot are in `main` already
   2. `wf_7f9e3ab5-cf3`: 40 findings about the pages, in the groups payees, funding and claiming. What
-     was decided about them stands in `.run/repairs/decisions-<group>.md`
-  3. `wf_999a6063-4f2`: a second reader tries to refute the findings about the pages
+     was decided about them stands in `.run/repairs/decisions-<group>.md`, and what a second reader
+     corrected in `.run/repairs/second-reader.md`
+  3. `wf_18c8d120-7f1`: what doesn't look or react well on the public pages, in the groups look and moves
+  4. `wf_999a6063-4f2`: a second reader tries to refute the findings about the public pages. The one for
+     the wallet pages has ended
+- Code that isn't pushed is tried on the workbench with `.run/repairs/try2.sh` (not in the repository)
 - **No secret was found** on 2026-12-23 at `1c3c057` in the git objects, the working folder, the logs of
   all services and the records of this run (`.run/secret-scan.mjs`, not in the repository)
 - **Not allowed without the owner:** the settings of this computer refuse `railway up` and
@@ -77,7 +83,7 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | Vercel project `azara-staging` | `prj_tCMFMZUyMkyRLGRjNhxEARDYXAcB` |
 | Vercel project `azara-rehearsal` | `prj_uHv9HqkQP1DcJHT9Cyu0MTpyoTkF` |
 
-Running cloud jobs: those of the three workflows on both workbenches. Stop both workbenches when they
+Running cloud jobs: those of the four workflows on both workbenches. Stop both workbenches when they
 are idle for more than an hour.
 
 ## Facts a new session needs
