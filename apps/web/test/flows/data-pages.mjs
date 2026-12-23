@@ -21,6 +21,7 @@ const ROSE = address("distributor Rose Garden");
 const FERN = address("distributor The Fern and Bracken Exchange Fee Return");
 const SAGE = address("distributor Sage Collective");
 const FOXGLOVE = address("distributor Foxglove");
+const MEADOW_5 = address("distributor Meadow 5");
 const ROSE_6 = `/d/${ROSE}/epochs/6`;
 
 const get = async (path) => await (await fetch(`${API}/v1${path}`)).json();
@@ -77,6 +78,7 @@ const changeChain = (change) => async (page) => {
 const flows = {
   async "finds distributors without JavaScript"() {
     const page = await open("/explore", { javaScriptEnabled: false });
+    await expect(rows(page, "Distributors").first().getByRole("columnheader").last()).toHaveText("Period ends");
     await expect(page.getByRole("link", { name: "Sage Collective" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Meadow 18" })).toHaveCount(0); // the oldest one is on the second page
     await page.getByRole("searchbox", { name: "Name, token symbol or address" }).fill("rose garden");
@@ -216,6 +218,24 @@ const flows = {
     await search.fill(`0x${"9".repeat(40)}`);
     await page.getByRole("button", { name: "Search" }).click();
     await expect(page.getByText(/^This address has no payout in this epoch\./)).toBeVisible();
+    await page.getByRole("link", { name: "Show all payouts" }).click();
+    await expect(table).toHaveCount(26);
+    await expect(search).toHaveValue("");
+    return page;
+  },
+  async "says what Azara does and doesn't do for the distributors of others"() {
+    const page = await open(`/d/${FOXGLOVE}`);
+    await expect(page.getByRole("heading", { name: "Uses a custom publisher" })).toBeVisible();
+    await expect(page.getByText(/ Not run by Azara\.$/)).toHaveCount(2);
+    await page.goto(`/d/${FOXGLOVE}/epochs/1`);
+    await expect(page.getByText(/^The attester has confirmed it\. The issuer can still stop the epoch\./)).toBeVisible();
+    await says(page, "The attester has confirmed this epoch. Azara has no record of what it checked.");
+    await page.getByRole("link", { name: "check it against the chain" }).click();
+    await expect(page.getByRole("textbox", { name: "Epoch" })).toHaveValue(`${FOXGLOVE}/1`);
+    // Azara had other operators when this one was created, and its issuer has scheduled the new ones.
+    await page.goto(`/d/${MEADOW_5}`);
+    await expect(page.getByText(/so it gets no new epochs until the change takes effect\./)).toBeVisible();
+    await expect(page.getByText(/Until somebody does, the old operators stay\. Azara runs both of the new ones\.$/)).toBeVisible();
     return page;
   },
   async "saves every payout as a table"() {
@@ -274,6 +294,8 @@ const flows = {
     await choose(Buffer.from(own));
     await page.getByRole("button", { name: "Recompute" }).click();
     await says(page, "Computed");
+    // Nobody compared its hash with anything.
+    await expect(page.getByRole("listitem").filter({ hasText: /^Matching its hash$/ })).toBeVisible();
     // One that claims a time beyond every calendar.
     const never = String(2n ** 255n);
     await choose(Buffer.from(bytes.toString().replace(/^(period,\d+),\d+$/m, `$1,${never}`)));
