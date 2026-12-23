@@ -1,6 +1,6 @@
 // Questions to contracts that anybody may have written.
 import type { Address, Hex } from "@azara/protocol";
-import { multicall3Abi } from "viem";
+import { decodeFunctionResult, encodeFunctionData, multicall3Abi } from "viem";
 import type { PublicClient } from "viem";
 import { isFaultOfContract } from "./rpc-errors.ts";
 
@@ -29,10 +29,15 @@ export async function ask(client: PublicClient, questions: readonly Question[]):
 
 /** The same in exactly one request, so that every answer is about the same block. It fails as well when a contract uses up the gas. */
 export async function askTogether(client: PublicClient, questions: readonly Question[], blockNumber?: bigint): Promise<(Hex | null)[]> {
-  const answers = await client.readContract({
-    abi: multicall3Abi, address: MULTICALL3, functionName: "aggregate3",
-    args: [questions.map(({ to, data }) => ({ target: to, allowFailure: true, callData: data }))],
+  // Not with `readContract`, which takes every internal error of an RPC for a revert.
+  const { data = "0x" } = await client.call({
+    to: MULTICALL3,
+    data: encodeFunctionData({
+      abi: multicall3Abi, functionName: "aggregate3",
+      args: [questions.map(({ to, data: callData }) => ({ target: to, allowFailure: true, callData }))],
+    }),
     ...(blockNumber === undefined ? {} : { blockNumber }),
   });
+  const answers = decodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", data });
   return answers.map(({ success, returnData }) => (success ? returnData : null));
 }

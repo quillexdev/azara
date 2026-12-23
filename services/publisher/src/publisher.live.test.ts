@@ -623,12 +623,9 @@ describe("a round with much to do", () => {
     const azara = await deployAzara(chain);
     const token = await azara.deployToken("StagingToken");
     await azara.mint(token, chain.address(4), 1_000n);
-    type Call = { functionName: string; args?: [{ target?: Address }[]] };
-    const readContract = ((call: Call) =>
-      (call.functionName === "aggregate3" && call.args?.[0].some(({ target }) => target === token)
-        ? Promise.reject(new Error("the connection broke"))
-        : chain.reader.readContract(call as never))) as PublicClient["readContract"];
-    const { db, round, epochs, jobs, alerts } = await start(azara, { client: { ...chain.reader, readContract } });
+    const call: PublicClient["call"] = (request) =>
+      (request.data?.includes(token.slice(2)) === true ? Promise.reject(new Error("the connection broke")) : chain.reader.call(request));
+    const { db, round, epochs, jobs, alerts } = await start(azara, { client: { ...chain.reader, call } });
     const broken = await open(azara, db, holders(token), { fund: 2n * ETHER });
     const fine = await open(azara, db, fixed(), { fund: ETHER / 10n });
     await chain.wait(PERIOD);

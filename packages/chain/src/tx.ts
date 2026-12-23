@@ -8,6 +8,7 @@ import {
   BaseError, decodeErrorResult, keccak256, TransactionNotFoundError, TransactionReceiptNotFoundError,
 } from "viem";
 import type { LocalAccount, PublicClient } from "viem";
+import { isFeeTooLow } from "./rpc-errors.ts";
 
 export type TxIntent = {
   /** Unique text that says what this is for, for example `propose:0x…:7:0x…`. */
@@ -111,6 +112,8 @@ export class Outbox {
   /** When the look at the nonce is due again, and since when the chain is behind. */
   #nextLook = 0;
   #behindSince: number | null = null;
+  /** The transaction whose nonce is used, although nobody knows its receipt, and since when. */
+  #taken: { hash: Hex; since: number } | null = null;
 
   constructor(options: OutboxOptions) {
     this.#options = options;
@@ -234,12 +237,10 @@ export class Outbox {
     } while (Date.now() < deadline);
 
     if (Date.now() - (tx.sentAt?.getTime() ?? 0) > this.#patienceMs) {
-      const used = await client.getTransactionCount({ address: this.#options.account.address, blockTag: "latest" });
+      const isTaken = (await client.getTransactionCount({ address: this.#options.account.address, blockTag: "latest" })) > nonce;
       // It may be this very transaction that used the nonce, a moment after the last look.
-      if (used > nonce && (await this.#noteReceipt(tx, hash))) return true;
-      // Another transaction took the nonce, or the fee is too low by now. Starting over is
-      // safe, because the simulation fails if the contract already has what we want.
-      if (used > nonce || (await this.#isUnderpriced(raw))) await store.markQueued(tx.id);
+      if (isTaken && (await this.#noteReceipt(tx, hash))) return true;
+      if (isTaken ? this.#isTakenForLong(hash) : await this.#isUnderpriced(raw)) await store.markQueued(tx.id);
     } else {
       await this.#broadcast(raw);
     }
@@ -264,12 +265,23 @@ export class Outbox {
     return true;
   }
 
+  /**
+   * Whether another transaction has the nonce, so that this one can never be mined. Starting over
+   * takes the next nonce, and would pay a second time if it was mined after all. One RPC server can
+   * know the nonce before another one knows the receipt, so this has to last a while.
+   */
+  #isTakenForLong(hash: Hex): boolean {
+    if (this.#taken?.hash !== hash) this.#taken = { hash, since: Date.now() };
+    return Date.now() - this.#taken.since >= this.#patienceMs;
+  }
+
+  /** Sends the same bytes again. When their fee is too low by now, new ones take their place with the same nonce. */
   async #isUnderpriced(raw: Hex): Promise<boolean> {
     try {
       await this.#options.client.sendRawTransaction({ serializedTransaction: raw });
       return false;
     } catch (error) {
-      return /less than block base fee|underpriced|fee ?cap|too low/i.test(String(error));
+      return isFeeTooLow(error);
     }
   }
 }

@@ -1,5 +1,5 @@
 import type { Address, Hex, HoldersLedgerInput, Transfer } from "@azara/protocol";
-import { decodeFunctionData, erc20Abi, HttpRequestError, numberToHex, RpcRequestError } from "viem";
+import { decodeFunctionData, encodeFunctionResult, erc20Abi, HttpRequestError, multicall3Abi, numberToHex, RpcRequestError } from "viem";
 import type { PublicClient } from "viem";
 import { describe, expect, it } from "vitest";
 import type { TransferStore } from "./balances.ts";
@@ -22,7 +22,6 @@ const storeWith = (next: bigint, transfers: readonly Transfer[] = [], from = 0n)
   }),
 }) as unknown as TransferStore;
 
-type Multicall = { functionName: string; blockNumber: bigint; args: [{ target: Address; callData: Hex }[]] };
 /** Null stands for a token that refuses to say it. */
 type Amounts = Record<Address, bigint | null>;
 
@@ -39,12 +38,14 @@ function forgetfulClient(balances: Amounts, later: readonly Transfer[], supply: 
   };
   const client = {
     getBlock: () => Promise.resolve({ number: 5_000n, timestamp: 9_000n }),
-    readContract: ({ functionName, blockNumber, args: [calls] }: Multicall) => {
+    call: ({ data, blockNumber }: { data: Hex; blockNumber: bigint }) => {
+      const { functionName, args } = decodeFunctionData({ abi: multicall3Abi, data });
       expect([functionName, blockNumber]).toEqual(["aggregate3", 5_000n]);
-      expect(new Set(calls.map(({ target }) => target))).toEqual(new Set([TOKEN]));
+      const [calls] = args as unknown as [readonly { target: Address; callData: Hex }[]];
+      expect(new Set(calls.map(({ target }) => target.toLowerCase()))).toEqual(new Set([TOKEN]));
       if (isGone) return Promise.reject(new Error("historical state is not available"));
-      return Promise.resolve(calls.map(tell).map((value) =>
-        ({ success: value !== null, returnData: value === null ? "0x" : numberToHex(value, { size: 32 }) })));
+      const result = calls.map(tell).map((value) => ({ success: value !== null, returnData: value === null ? "0x" as const : numberToHex(value, { size: 32 }) }));
+      return Promise.resolve({ data: encodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", result }) });
     },
     request: ({ params: [{ fromBlock, toBlock }] }: { params: [{ fromBlock: Hex; toBlock: Hex }] }) => {
       isGone = true;
@@ -110,12 +111,13 @@ describe("reconcileLedger", () => {
   it("does the same with one that uses up all the gas, but not with an RPC that is away", async () => {
     const failing = (error: Error) => {
       const { client } = forgetfulClient(AFTER, since);
-      return reconcileLedger({ client: { ...client, readContract: () => Promise.reject(error) } as PublicClient, store: storeWith(1_000n) }, ledger, SEED);
+      return reconcileLedger({ client: { ...client, call: () => Promise.reject(error) } as PublicClient, store: storeWith(1_000n) }, ledger, SEED);
     };
     const url = "https://rpc.example";
     const { ok, differences } = await failing(new RpcRequestError({ body: {}, error: { code: -32_000, message: "out of gas" }, url }));
     expect(ok).toBe(false);
     expect(differences).toHaveLength(3);
     await expect(failing(new HttpRequestError({ url, details: "the connection broke" }))).rejects.toThrow("the connection broke");
+    await expect(failing(new RpcRequestError({ body: {}, error: { code: -32_603, message: "internal error" }, url }))).rejects.toThrow("internal error");
   });
 });

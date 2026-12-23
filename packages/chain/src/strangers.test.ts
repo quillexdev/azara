@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Address, Hex } from "@azara/protocol";
-import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult, multicall3Abi, pad, toHex } from "viem";
+import { createPublicClient, decodeFunctionData, encodeAbiParameters, encodeFunctionResult, http, multicall3Abi, pad, toHex } from "viem";
 import { afterEach, describe, expect, it } from "vitest";
 import { createReader } from "./clients.ts";
 import { ask } from "./strangers.ts";
@@ -42,8 +42,9 @@ async function serve(answers: Record<string, Hex>, special?: (method: string, si
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const client = createReader({ chainId: 46630, urls: [`http://127.0.0.1:${(server.address() as AddressInfo).port}`], requestsPerSecond: 1_000 });
-  return { client, sizes };
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const client = createReader({ chainId: 46630, urls: [url], requestsPerSecond: 1_000 });
+  return { client, sizes, /** Asks only once, which saves the pauses. */ hasty: createPublicClient({ transport: http(url, { retryCount: 0 }) }) };
 }
 
 const TOKEN_ANSWERS = { "0x18160ddd": word(1_000n), "0x70a08231": word(5n), "0x313ce567": word(18), "0x95d89b41": text("ROSE"), "0x06fdde03": text("Rose") };
@@ -61,6 +62,16 @@ describe("ask", () => {
     const { client } = await serve({}, () => ({ status: 400 }));
     await expect(ask(client, [{ to: HONEST, data: "0x18160ddd" }])).rejects.toThrow();
     expect(await ask(client, [])).toEqual([]);
+  });
+
+  it.each([200, 500])("doesn't take an internal error of the RPC for a contract that says no, with status %i", async (status) => {
+    const { hasty } = await serve(TOKEN_ANSWERS, () => ({ status, body: { error: { code: -32_603, message: "internal error" } } }));
+    await expect(ask(hasty, [{ to: HONEST, data: "0x18160ddd" }])).rejects.toThrow("internal error");
+  });
+
+  it("fails on a chain without Multicall3, because that says nothing about any contract", async () => {
+    const { client } = await serve({}, () => ({ status: 200, body: { result: "0x" } }));
+    await expect(ask(client, [{ to: HONEST, data: "0x18160ddd" }])).rejects.toThrow();
   });
 });
 

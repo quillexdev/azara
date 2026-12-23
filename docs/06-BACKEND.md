@@ -165,7 +165,7 @@ Verifikasi memakai `publicClient.verifyTypedData` agar dompet kontrak (ERC-1271)
 2. `simulateContract` di blok terbaru. Revert → terjemahkan galat kontrak ke kode, jangan kirim.
 3. Kirim dengan nonce dari penghitung lokal yang dicocokkan dengan chain. Batas gas = estimasi × 1,3.
 4. Tunggu receipt, cek `status`, lalu tunggu event terbaca indexer.
-5. Tidak ada receipt: kirim lagi byte yang sama, dengan nonce yang sama, pada setiap putaran. Setelah 60 detik periksa nonce di chain. Transaksi baru dibuat hanya bila nonce itu sudah dipakai transaksi lain.
+5. Tidak ada receipt: kirim lagi byte yang sama, dengan nonce yang sama, pada setiap putaran. Setelah 60 detik periksa nonce di chain. Transaksi baru hanya dibuat dalam dua keadaan (`16` D-106): transaksi lain sudah memegang nonce itu selama 60 detik, atau RPC menolak byte itu karena biayanya kini terlalu rendah. Dalam keadaan kedua nonce-nya tetap sama, jadi hanya satu dari keduanya yang bisa masuk ke blok.
 6. Batas biaya per transaksi: `MAX_TX_FEE_WEI`. Terlewati → tahan dan alarm.
 7. Tepat sebelum menandatangani, publisher (`16` D-71) dan attester (`16` D-80) memeriksa sendiri apakah transaksi itu memang boleh mereka kirim. Baris di `outbox_txs` saja tidak cukup.
 

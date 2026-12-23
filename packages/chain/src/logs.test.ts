@@ -23,7 +23,9 @@ const [TRANSFER] = transferTopics() as [Hex];
 const ALICE = `0x${"a1".repeat(20)}` as const;
 const BOB = `0x${"b0".repeat(20)}` as const;
 
-const refusal = (message: string, code = -32_000) => new RpcRequestError({ body: {}, error: { code, message }, url: "https://rpc.example" });
+/** As viem builds it, with the request in its message. */
+const refusal = (message: string, code = -32_000) =>
+  new RpcRequestError({ body: { method: "eth_getLogs", params: [{ address: [ALICE, BOB] }] }, error: { code, message }, url: "https://rpc.example" });
 
 /** A chain with one log in every block that `step` divides, served by an RPC with limits. */
 function fakeClient(limits: { blocks?: bigint; logs?: number; step?: bigint; brokenFrom?: bigint }) {
@@ -232,6 +234,19 @@ describe("readLogs", () => {
     expect(await read(100n)).toEqual(addresses);
     expect(asked).toEqual([7, 7, 7, 7, 7, 7, 7, 7, 4]);
     expect(pauses).toEqual([]);
+  });
+
+  it("goes on asking about all of them together when only the range of blocks was too long", async () => {
+    const addresses = Array.from({ length: 480 }, (_, i): Hex => `0x${(i + 1).toString(16).padStart(40, "0")}`);
+    const asked: { addresses: number; blocks: bigint }[] = [];
+    const request = ({ params: [{ address, fromBlock, toBlock }] }: { params: [Filter & { address: Hex[] }] }) => {
+      const blocks = BigInt(toBlock) - BigInt(fromBlock) + 1n;
+      asked.push({ addresses: address.length, blocks });
+      return blocks > 2_000n ? Promise.reject(refusal("query exceeds max block range 2000")) : Promise.resolve([]);
+    };
+    await readLogs({ request } as unknown as PublicClient, { address: addresses, fromBlock: 0n, toBlock: 3_599n }, () => Promise.resolve());
+    expect(new Set(asked.map((query) => query.addresses))).toEqual(new Set([480]));
+    expect(asked.length).toBeLessThan(6);
   });
 
   it("stops as soon as the sink has enough", async () => {

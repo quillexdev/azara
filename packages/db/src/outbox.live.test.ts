@@ -117,12 +117,67 @@ describe("Outbox", () => {
     await chain.send(SENDER, chain.address(0), "0x", 1n); // the same key used elsewhere
     await database.app.db.update(outboxTxs).set({ sentAt: new Date(Date.now() - 120_000) }).where(eq(outboxTxs.purpose, "mint:4"));
 
-    const restarted = open({ receiptWaitMs: 50 });
+    const restarted = open({ receiptWaitMs: 50, patienceMs: 500 });
     await restarted.outbox.pump();
-    expect(await restarted.outbox.find("mint:4")).toMatchObject({ status: "queued", nonce: null });
+    expect(await restarted.outbox.find("mint:4")).toMatchObject({ status: "sent" }); // one look is not enough
+    await expect.poll(async () => {
+      await restarted.outbox.pump();
+      return await restarted.outbox.find("mint:4");
+    }, { timeout: 10_000 }).toMatchObject({ status: "queued", nonce: null });
     await open().outbox.pump();
     expect(await restarted.outbox.find("mint:4")).toMatchObject({ status: "confirmed" });
     expect(await balance(to)).toBe(3n);
+  });
+
+  it.each([
+    ["one server knows the nonce, and another one not yet the receipt", 0],
+    ["the server that is asked is behind, and another one refuses the same bytes because their nonce is used", 1],
+  ])("does not pay twice when %s", async (_, behind) => {
+    const to: Address = `0x${`2${behind}`.repeat(20)}`;
+    const purpose = `mint:behind:${behind}`;
+    const late = {
+      ...chain.reader,
+      getTransactionReceipt: ({ hash }: { hash: Hex }) => Promise.reject(new TransactionReceiptNotFoundError({ hash })),
+      getTransactionCount: async (args: Parameters<PublicClient["getTransactionCount"]>[0]) => (await chain.reader.getTransactionCount(args)) - behind,
+    } as unknown as PublicClient;
+    const { outbox } = open({ client: late, receiptWaitMs: 50 });
+    await open().outbox.enqueue({ purpose, to: token, data: mint(to, 6n) });
+    // The server falls behind right after the transaction was mined.
+    await open({ client: { ...late, getTransactionCount: chain.reader.getTransactionCount }, receiptWaitMs: 50 }).outbox.pump();
+    expect(await balance(to)).toBe(6n);
+    await database.app.db.update(outboxTxs).set({ sentAt: new Date(Date.now() - 120_000) }).where(eq(outboxTxs.purpose, purpose));
+    for (let round = 0; round < 3; round++) expect(await outbox.pump()).toBe(false);
+    expect(await outbox.find(purpose)).toMatchObject({ status: "sent" });
+
+    expect(await open().outbox.pump()).toBe(true);
+    expect(await outbox.find(purpose)).toMatchObject({ status: "confirmed" });
+    expect(await balance(to)).toBe(6n);
+  });
+
+  it("signs again with the same nonce when blocks have become too expensive for its fee", async () => {
+    const to: Address = `0x${"22".repeat(20)}`;
+    const { baseFeePerGas } = await chain.client.getBlock();
+    if (baseFeePerGas === null) throw new Error("the chain has no base fee");
+    const silent = { ...chain.reader, sendRawTransaction: () => Promise.reject(new Error("the connection broke")) } as unknown as PublicClient;
+    const { outbox } = open({ client: silent, receiptWaitMs: 50 });
+    await outbox.enqueue({ purpose: "mint:fee", to: token, data: mint(to, 2n) });
+    await outbox.pump();
+    const first = await outbox.find("mint:fee");
+    await database.app.db.update(outboxTxs).set({ sentAt: new Date(Date.now() - 120_000) }).where(eq(outboxTxs.purpose, "mint:fee"));
+
+    const expensive = async (fee: bigint) => {
+      await chain.client.setNextBlockBaseFeePerGas({ baseFeePerGas: fee });
+      await chain.client.mine({ blocks: 1 });
+    };
+    await expensive(10n * baseFeePerGas);
+    expect(await open({ receiptWaitMs: 50 }).outbox.pump()).toBe(false);
+    expect(await outbox.find("mint:fee")).toMatchObject({ status: "queued", nonce: null });
+    expect(await open().outbox.pump()).toBe(true);
+    const second = await outbox.find("mint:fee");
+    expect(second).toMatchObject({ status: "confirmed", nonce: first?.nonce });
+    expect(second?.hash).not.toBe(first?.hash);
+    expect(await balance(to)).toBe(2n);
+    await expensive(baseFeePerGas);
   });
 
   it("doesn't take its own transaction for another one that used the nonce", async () => {
