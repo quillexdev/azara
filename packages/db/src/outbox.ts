@@ -42,8 +42,9 @@ export function createOutboxStore(db: Db | Tx): OutboxStore {
         .select()
         .from(outboxTxs)
         .where(and(eq(outboxTxs.sender, sender), inArray(outboxTxs.status, ["queued", "sent"])))
-        // A sent transaction holds a nonce, so it comes before anything that still needs one.
-        .orderBy(sql`${outboxTxs.status} = 'queued'`, asc(outboxTxs.id));
+        // A sent transaction holds a nonce, so it comes before anything that still needs one. A lower nonce
+        // has to be mined first. It can belong to a later row, when the earlier one had to wait for its fee.
+        .orderBy(sql`${outboxTxs.status} = 'queued'`, asc(outboxTxs.nonce), asc(outboxTxs.id));
       return rows.map(toOutboxTx);
     },
     async find(purpose) {

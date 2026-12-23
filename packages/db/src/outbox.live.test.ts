@@ -339,6 +339,36 @@ describe("Outbox", () => {
     expect(events.filter(({ type }) => type === "restored").map(({ purpose }) => purpose)).toEqual(["reorg:0", "reorg:1", "reorg:2"]);
   });
 
+  it("sends what a reorganisation has undone in the order of the nonces, and not of the rows", async () => {
+    const [first, second]: [Address, Address] = [`0x${"1b".repeat(20)}`, `0x${"1c".repeat(20)}`];
+    const snapshot = await chain.client.snapshot();
+    const before = await nonce();
+    const refusing = open({ refuse: () => Promise.resolve("not now") }).outbox;
+    await refusing.enqueue({ purpose: "order:0", to: token, data: mint(first, 1n) });
+    await refusing.pump();
+    const { outbox } = open();
+    for (const [purpose, to] of [["order:1", second], ["order:0", first]] as const) {
+      await outbox.enqueue({ purpose, to: token, data: mint(to, 1n) });
+      await outbox.pump();
+    }
+    const nonces = await Promise.all(["order:0", "order:1"].map(async (purpose) => (await outbox.find(purpose))?.nonce));
+    expect(nonces).toEqual([before + 1, before]);
+
+    await chain.client.revert({ id: snapshot });
+    let isShaky = true;
+    const sendRawTransaction: PublicClient["sendRawTransaction"] = async (transaction) => {
+      if (!isShaky) return await chain.reader.sendRawTransaction(transaction);
+      isShaky = false;
+      throw new Error("upstream timeout");
+    };
+    const after = open({ client: { ...chain.reader, sendRawTransaction }, patienceMs: 400, receiptWaitMs: 100 }).outbox;
+    await expect.poll(async () => {
+      await after.pump();
+      return [await balance(first), await balance(second)];
+    }, { timeout: 10_000 }).toEqual([1n, 1n]);
+    expect([await nonce(), isShaky]).toEqual([before + 2, false]);
+  });
+
   it("notices when a transaction fails that worked before a reorganisation", async () => {
     const [holder, to]: [number, Address] = [4, `0x${"1a".repeat(20)}`];
     const allow = (amount: bigint) =>
