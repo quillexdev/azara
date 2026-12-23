@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import type { SyntheticEvent } from "react";
+import { EpochStatus } from "@/components/domain/statuses.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Field, focusFirstError, Input } from "@/components/ui/field.tsx";
 import { bytesText, shortHex } from "@/lib/format.ts";
@@ -120,7 +121,7 @@ export function Verifier({ asked }: { asked: string }) {
   );
 }
 
-/** Which epoch it was about. A file can name another one than expected. */
+/** Which epoch it was about, and what the contract says about it. A file can name another one than expected. */
 function Subject({ outcome }: { outcome: Outcome }) {
   if (outcome.kind === "not-a-ledger") return null;
   const { distributor, id } = outcome.epoch;
@@ -129,14 +130,14 @@ function Subject({ outcome }: { outcome: Outcome }) {
       Epoch {id} of <span className="font-mono text-15 whitespace-nowrap">{shortHex(distributor)}</span>
     </>
   );
-  const isThere = outcome.kind === "computed" && outcome.comparisons !== null;
-  return isThere ? (
-    <p>
+  const status = outcome.kind === "computed" ? outcome.status : null;
+  if (status === null) return <p>{name}</p>;
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <Link className="text-link" href={epochPage(distributor, id)}>
         {name}
       </Link>
-    </p>
-  ) : (
-    <p>{name}</p>
+      <EpochStatus status={status} />
+    </div>
   );
 }

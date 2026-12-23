@@ -5,7 +5,7 @@
 // for a recompute, because it brings viem along.
 import { AzaraError, readLedgerHeader } from "@azara/protocol";
 import type { EpochResult, Hex, LedgerHeader } from "@azara/protocol";
-import type { Asset } from "@azara/protocol/api";
+import type { Asset, EpochState } from "@azara/protocol/api";
 import type { ErrorCode } from "@azara/protocol/errors";
 import { recomputeOf } from "@/components/branch/branch.ts";
 import type { Recompute } from "@/components/branch/branch.ts";
@@ -69,7 +69,10 @@ export type Computation = {
   refused: ErrorCode | null;
   /** How long the engine took. */
   milliseconds: number;
-} & ({ comparisons: Comparison[]; missing: null; isMatch: boolean } | { comparisons: null; missing: Missing; isMatch: null });
+} & (
+  | { comparisons: Comparison[]; missing: null; isMatch: boolean; status: EpochState }
+  | { comparisons: null; missing: Missing; isMatch: null; status: null }
+);
 
 export type Outcome =
   | Computation
@@ -133,9 +136,9 @@ export async function recomputeEpoch({ epoch, file, describe }: Job, { signal, o
   const milliseconds = performance.now() - startedAt;
   const computed: Computed = result === null || header === null ? { hash, header: null, result: null } : { hash, header, result };
   const outcome = { kind: "computed", epoch: target, facts, ledger, computed, refused, milliseconds } as const;
-  if (typeof lookup === "string") return { ...outcome, comparisons: null, missing: lookup, isMatch: null };
+  if (typeof lookup === "string") return { ...outcome, comparisons: null, missing: lookup, isMatch: null, status: null };
   const comparisons = compare(target, settings.chainId, lookup, computed);
-  return { ...outcome, comparisons, missing: null, isMatch: isMatch(comparisons, computed) };
+  return { ...outcome, comparisons, missing: null, isMatch: isMatch(comparisons, computed), status: lookup.status };
 }
 
 /** The header stands in the first lines, so nobody has to go through the whole file for it. */

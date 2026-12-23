@@ -1,7 +1,8 @@
 import "@/test/settings.ts";
 import { computeEpoch, hashLedger, writeLedger } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
-import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
+import { distributorAbi, EPOCH_STATUSES, factoryAbi } from "@azara/protocol/abi";
+import type { EpochStatus } from "@azara/protocol/abi";
 import { createPublicClient, custom, decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionResult, numberToHex } from "viem";
 import { describe, expect, test, vi } from "vitest";
 import { chain } from "../chain.ts";
@@ -13,7 +14,7 @@ import { differences } from "./compare.ts";
 import { MOST_BYTES } from "./limits.ts";
 import { recomputeEpoch } from "./run.ts";
 import type { Facts, Job, Outcome, Report, Tools } from "./run.ts";
-import { reportUrl, stepsOf, verdictOf } from "./words.ts";
+import { reportUrl, STATUS_NOTES, stepsOf, verdictOf } from "./words.ts";
 
 const DISTRIBUTOR: Address = `0x${"d1".repeat(20)}`;
 const PROPOSE_TX: Hex = `0x${"11".repeat(32)}`;
@@ -35,7 +36,7 @@ type World = {
   root?: Hex;
   dataHash?: Hex;
   total?: bigint;
-  stored?: number;
+  status?: EpochStatus;
   /** What the publisher put into the event of the proposal. */
   recipients?: number;
   /** Whose event the receipt holds. */
@@ -57,10 +58,10 @@ function chainOf(world: World): ChainClient {
       return encodeFunctionResult({ abi: factoryAbi, functionName: "isDistributor", result: world.isDistributor ?? true });
     }
     const { functionName, args } = decodeFunctionData({ abi: distributorAbi, data });
-    if (to !== DISTRIBUTOR || functionName !== "epoch" || args[0] !== 6n) {
-      return encodeFunctionResult({ abi: distributorAbi, functionName: "epoch", result: { ...stored({}), stored: 0 } });
-    }
-    return encodeFunctionResult({ abi: distributorAbi, functionName, result: stored(world) });
+    if (functionName === "epoch") return encodeFunctionResult({ abi: distributorAbi, functionName, result: stored(world) });
+    if (functionName !== "statusOf") throw new Error(`unexpected ${functionName}`);
+    const status = to === DISTRIBUTOR && args[0] === 6n ? (world.status ?? "Open") : "None";
+    return encodeFunctionResult({ abi: distributorAbi, functionName, result: EPOCH_STATUSES.indexOf(status) });
   };
   return createPublicClient({
     chain,
@@ -71,9 +72,9 @@ function chainOf(world: World): ChainClient {
   });
 }
 
-const stored = ({ root = truth.root, dataHash = truth.dataHash, total = truth.total, stored: status = 4 }: World) => ({
+const stored = ({ root = truth.root, dataHash = truth.dataHash, total = truth.total }: World) => ({
   root, dataHash, policyHash: input.policyHash, total, claimed: 0n, periodStart: 1_000n, periodEnd: 2_000n, proposedAt: 2_100n,
-  claimableAt: 2_200n, expiresAt: 9_000n, stored: status,
+  claimableAt: 2_200n, expiresAt: 9_000n, stored: 3,
 });
 
 function receiptOf({ recipients = 2, event = { distributor: DISTRIBUTOR, id: 6n } }: World) {
@@ -152,6 +153,15 @@ describe("an epoch that is as it should be", () => {
     expect(computation(outcome).isMatch).toBe(true);
     expect(computation(outcome).comparisons?.map(({ value }) => value)).not.toContain("recipients");
   });
+
+  test.each([
+    ["Open", undefined],
+    ["Review", "The issuer can still stop this epoch."],
+    ["Cancelled", "This epoch was cancelled, so nobody can claim from it."],
+  ] satisfies [EpochStatus, string | undefined][])("matches whatever became of it, and says what: %s", async (status, note) => {
+    const { isMatch, status: shown } = computation((await start({ status })).outcome);
+    expect({ isMatch, note: shown === null ? null : STATUS_NOTES[shown] }).toEqual({ isMatch: true, note });
+  });
 });
 
 describe("there is no match", () => {
@@ -219,7 +229,7 @@ describe("no answer is no verdict", () => {
   });
 
   test.each([
-    ["no-epoch", { stored: 0 }], ["no-distributor", { isDistributor: false }], ["no-distributor", { hasFactory: false }],
+    ["no-epoch", { status: "None" }], ["no-distributor", { isDistributor: false }], ["no-distributor", { hasFactory: false }],
   ] satisfies [string, World][])("when the chain has nothing: %s", async (missing, world) => {
     const { outcome, load } = await start(world);
     expect(outcome).toEqual({ kind: "missing", epoch: EPOCH, missing });
@@ -244,7 +254,7 @@ describe("a file of the visitor", () => {
     ["a contract that isn't from Azara", ledger, { isDistributor: false }, "no-distributor"],
   ] satisfies [string, Uint8Array, World, string][])("from %s is computed, but not compared", async (_, bytes, world, missing) => {
     const { outcome } = await start(world, upload(bytes));
-    expect(computation(outcome)).toMatchObject({ missing, comparisons: null, isMatch: null, computed: { hash: hashLedger(bytes) } });
+    expect(computation(outcome)).toMatchObject({ missing, comparisons: null, isMatch: null, status: null, computed: { hash: hashLedger(bytes) } });
     expect(verdictOf(computation(outcome), true)).toMatchObject({ title: "Computed", isReportable: false });
   });
 

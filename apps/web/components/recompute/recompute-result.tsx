@@ -16,7 +16,7 @@ import { countOf } from "@/lib/format.ts";
 import { to } from "@/lib/pages.ts";
 import type { Computation, Outcome } from "@/lib/recompute/run.ts";
 import type { EpochRef } from "@/lib/recompute/target.ts";
-import { missingText, reportUrl, timeText, titleOf, tooLargeText, verdictOf, verifyCommand } from "@/lib/recompute/words.ts";
+import { missingText, reportUrl, STATUS_NOTES, timeText, titleOf, tooLargeText, verdictOf, verifyCommand } from "@/lib/recompute/words.ts";
 import { ComparisonTable } from "./comparison-table.tsx";
 import { YourShare } from "./your-share.tsx";
 
@@ -66,7 +66,9 @@ export function TooLarge({ bytes, epoch, isFile = false }: { bytes: number; epoc
   );
 }
 
-function Title({ title, text, kind }: { title: string; text: string; kind: "right" | "wrong" | "neutral" }) {
+type TitleProps = { title: string; text: string; note?: string | undefined; kind: "right" | "wrong" | "neutral" };
+
+function Title({ title, text, note, kind }: TitleProps) {
   return (
     <div className="grid grid-cols-1 gap-2">
       <div className={cx("flex items-center gap-2", kind === "right" && "text-leaf", kind === "wrong" && "text-danger")}>
@@ -75,17 +77,23 @@ function Title({ title, text, kind }: { title: string; text: string; kind: "righ
         <p className="text-28 font-bold">{title}</p>
       </div>
       <p className="max-w-measure">{text}</p>
+      {note !== undefined && <p className="max-w-measure">{note}</p>}
     </div>
   );
 }
 
 function Computed({ outcome, isFile }: { outcome: Computation; isFile: boolean }) {
-  const { computed, comparisons, facts, milliseconds, isMatch } = outcome;
+  const { computed, comparisons, facts, milliseconds, isMatch, status } = outcome;
   const { title, text, isReportable } = verdictOf(outcome, isFile);
   const hasRecipients = comparisons?.some(({ value }) => value === "recipients") ?? true;
   return (
     <div className="grid grid-cols-1 gap-6">
-      <Title kind={isMatch === null ? "neutral" : isMatch ? "right" : "wrong"} text={text} title={title} />
+      <Title
+        kind={isMatch === null ? "neutral" : isMatch ? "right" : "wrong"}
+        note={status === null ? undefined : STATUS_NOTES[status]}
+        text={text}
+        title={title}
+      />
       <Hashes outcome={outcome} />
       {computed.result !== null && (
         <p>

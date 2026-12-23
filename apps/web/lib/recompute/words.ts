@@ -1,4 +1,5 @@
 // What a recompute says, step by step and at the end. See docs/08 section 7.
+import type { EpochState } from "@azara/protocol/api";
 import { settings } from "../config.ts";
 import { bytesText, countOf } from "../format.ts";
 import { differences } from "./compare.ts";
@@ -92,6 +93,17 @@ function whatIsWrong(wrong: ReadonlySet<Value>, isRefused: boolean): string {
   if (wrong.has("hash")) return "Azara's server sent something else than the ledger whose hash is stored on chain.";
   return "Your browser reached the same root, but the ledger and the chain disagree about something else.";
 }
+
+/**
+ * A match says that the payouts follow from the ledger. Whether anybody can claim them is something
+ * else. `azara verify` in packages/cli has the same sentences.
+ */
+export const STATUS_NOTES: Partial<Record<EpochState, string>> = {
+  proposed: "The attester hasn't confirmed this epoch yet.",
+  stale: "The attester didn't confirm this epoch in time, so nobody can claim from it.",
+  review: "The issuer can still stop this epoch.",
+  cancelled: "This epoch was cancelled, so nobody can claim from it.",
+};
 
 export function missingText(missing: Missing, { id }: EpochRef): string {
   switch (missing) {

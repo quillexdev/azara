@@ -277,6 +277,11 @@ const flows = {
     await page.getByRole("button", { name: "Recompute" }).click();
     await expect(page.getByRole("link", { name: /^Epoch 40 of 0x/ })).toBeVisible();
     await says(page, "Match");
+    // The payouts of this one follow from its ledger too, but nobody will ever get them.
+    await field.fill(`${ROSE} 5`);
+    await page.getByRole("button", { name: "Recompute" }).click();
+    await says(page, "This epoch was cancelled, so nobody can claim from it.");
+    await says(page, "Match");
     await field.fill(`${ROSE} 99`);
     await page.getByRole("button", { name: "Recompute" }).click();
     await says(page, "Not found");
