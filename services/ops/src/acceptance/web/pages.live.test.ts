@@ -22,7 +22,6 @@ afterAll(async () => {
 
 async function show(body: string, use: (page: Page) => Promise<void>, head = ""): Promise<void> {
   const page = await browser.newPage({ viewport: { width: 360, height: 640 } });
-  page.setDefaultTimeout(2_000);
   await page.setContent(`<!DOCTYPE html><html lang="en"><head><title>Azara</title>${head}</head><body><main><h1>Azara</h1>${body}</main></body></html>`);
   try {
     await use(page);

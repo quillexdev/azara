@@ -21,8 +21,8 @@ const INTERACTION_MS = 200;
 const SCRIPT_BYTES = 180_000;
 /** Not a public page to read, but a form for issuers that ends in a transaction. It checks every entry in the browser and may bring more. */
 const HEAVIER = ["/create"];
-/** Other programs on this machine can make a page look slower than it is, and never faster. So it gets some tries, and the fastest one counts. */
-const TRIES = 5;
+/** Other programs on this machine can make a page look slower than it is, and never faster. So a slow one is tried again for this long, and the fastest try counts. */
+const TRYING_MS = 120_000;
 /** The test networks ask search engines to stay away, and Lighthouse would count that as a mistake. */
 const SKIPPED = ["is-crawlable"];
 const PHONE = { viewport: { width: 412, height: 823 }, isMobile: true, hasTouch: true };
@@ -56,25 +56,30 @@ export async function beFast(world: Web, { evidence }: Notes): Promise<void> {
       signal.throwIfAborted();
       const bytes = await weighScripts(`${url}${path}`, signal);
       if (bytes > SCRIPT_BYTES && !HEAVIER.includes(path)) misses.push(`${path} starts with ${bytes} bytes of scripts`);
-      const runs = [await measure(`${url}${path}`, port)];
-      while (missesOf(summarize(runs)).length > 0 && runs.length < TRIES) runs.push(await measure(`${url}${path}`, port));
+      const runs = await tryUntil((tries) => isFast(summarize(tries)), async () => await measure(`${url}${path}`, port));
       const { problems, ...result } = summarize(runs);
       misses.push(...missesOf({ problems, ...result }).map((miss) => `${path}: ${miss}`));
-      pages[path] = { ...result, scripts: bytes, runs: runs.length };
-      log.info({ path, ...result, scripts: bytes, runs: runs.length }, "measured a page");
+      // Points that go up and down speak of a busy machine, and steady ones of a slow page.
+      pages[path] = { ...result, scripts: bytes, tries: runs.map(({ scores }) => scores.performance) };
+      log.info({ path, ...result, scripts: bytes, tries: runs.map(({ scores }) => scores.performance) }, "measured a page");
     }
   } finally {
     signal.removeEventListener("abort", close);
     await browser.close();
   }
-  let slowest = await touchPages(world);
-  for (let round = 1; slowest.ms > INTERACTION_MS && round < TRIES; round++) {
-    const next = await touchPages(world);
-    if (next.ms < slowest.ms) slowest = next;
-  }
+  const rounds = await tryUntil((tries) => tries.some(({ ms }) => ms <= INTERACTION_MS), async () => await touchPages(world));
+  const slowest = rounds.reduce((best, next) => (next.ms < best.ms ? next : best));
   if (slowest.ms > INTERACTION_MS) misses.push(`${slowest.what} takes ${slowest.ms} ms to show an effect`);
-  mustEqual("the targets that were missed", misses, []);
   evidence({ pages, slowest });
+  mustEqual("the targets that were missed", misses, []);
+}
+
+/** Tries again until it was good enough, or until the time is up. */
+export async function tryUntil<T>(isEnough: (tries: readonly T[]) => boolean, attempt: () => Promise<T>): Promise<T[]> {
+  const end = performance.now() + TRYING_MS;
+  const tries = [await attempt()];
+  while (!isEnough(tries) && performance.now() < end) tries.push(await attempt());
+  return tries;
 }
 
 const report = z.object({
@@ -112,6 +117,8 @@ export function summarize(runs: readonly Measured[]): Measured {
     problems: [...new Set(runs.flatMap(({ problems }) => problems))],
   };
 }
+
+const isFast = ({ scores, largestPaint }: Measured) => scores.performance >= TARGETS.performance && largestPaint <= LARGEST_PAINT_MS;
 
 export function missesOf({ scores, largestPaint, layoutShift, problems }: Measured): string[] {
   const low = CATEGORIES.filter((category) => scores[category] < TARGETS[category]);
