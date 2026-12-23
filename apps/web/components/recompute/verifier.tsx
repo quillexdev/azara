@@ -125,7 +125,11 @@ export function Verifier({ asked }: { asked: string }) {
 function Subject({ outcome }: { outcome: Outcome }) {
   if (outcome.kind === "not-a-ledger") return null;
   const { distributor, id } = outcome.epoch;
-  const name = `Epoch ${id} of ${shortHex(distributor)}`;
+  const name = (
+    <>
+      Epoch {id} of <span className="font-mono text-15">{shortHex(distributor)}</span>
+    </>
+  );
   const isThere = outcome.kind === "computed" && outcome.comparisons !== null;
   return isThere ? (
     <p>

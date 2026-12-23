@@ -20,6 +20,7 @@ const ID_AFTER = /^(?:\/epochs\/|[\s,;:/#]*(?:epoch\s*)?#?)(\d+)(?![0-9a-z])/i;
 
 /** Takes the link of an epoch, on whatever site it is, or an address followed by an ID. */
 export function readTarget(text: string): TargetReading {
+  if (text.trim() === "") return refuse("Paste the link of an epoch, or choose a ledger file.");
   const found = ADDRESS.exec(text);
   if (found === null) return refuse("There is no address in this. Paste the link of an epoch, or an address and an ID.");
   const { address, problem } = readAddress(found[0]);

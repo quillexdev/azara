@@ -33,7 +33,8 @@ describe("an epoch is found in", () => {
 
 describe("the reader learns what is missing in", () => {
   test.each([
-    ["", /There is no address/],
+    ["", /^Paste the link of an epoch, or choose a ledger file\.$/],
+    [" \n", /^Paste the link/],
     ["epoch 6", /There is no address/],
     ["https://azara.example/explore", /There is no address/],
     // A transaction or a root, not an address.
