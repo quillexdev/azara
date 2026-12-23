@@ -1220,6 +1220,23 @@ describe("upkeep", () => {
     expect(await isFull(greedy)).toBe(true); // the distributor would get a ten-thousandth
   });
 
+  it("leaves out a splitter that doesn't answer, and empties the others", async () => {
+    const azara = await deployAzara(chain);
+    const { db, round, alerts } = await start(azara);
+    const withSplitter = async () => {
+      const { splitter } = await open(azara, db, fixed(), { splitter: { beneficiary: chain.address(8), shareBps: 3_000 } });
+      if (splitter === null) throw new Error("no splitter");
+      await chain.send(7, splitter, "0x", ETHER);
+      return splitter;
+    };
+    const [silent, other] = [await withSplitter(), await withSplitter()];
+    await chain.client.setCode({ address: silent, bytecode: "0xfe" }); // fails with all the gas it gets
+    await round();
+    expect(await chain.client.readContract({ abi: splitterAbi, address: other, functionName: "pending" })).toBe(0n);
+    expect(await chain.client.getBalance({ address: silent })).toBe(ETHER);
+    expect(alerts).toEqual([]);
+  });
+
   /** A distributor whose period is over, and one ether in its splitter. While `isAway` says so, the RPC can't tell what splitters hold. */
   const withSplitter = async (isAway: () => boolean) => {
     const azara = await deployAzara(chain);

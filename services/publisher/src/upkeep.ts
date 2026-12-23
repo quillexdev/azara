@@ -5,8 +5,10 @@ import type { BlockTime } from "@azara/chain/blocks";
 import { maxPoolOf } from "@azara/chain/config";
 import { lastCall } from "@azara/chain/distributor";
 import { reconcileLedger } from "@azara/chain/reconcile";
+import { ask } from "@azara/chain/strangers";
+import { decodeNumber } from "@azara/chain/token";
 import type { Rounds } from "@azara/chain/turns";
-import { createTransferStore } from "@azara/db";
+import { chunk, createTransferStore } from "@azara/db";
 import type { Db } from "@azara/db";
 import { distributors, epochs, factories, outboxTxs, payouts, reviews, splitters } from "@azara/db/schema";
 import { AzaraError, ZERO_ADDRESS } from "@azara/protocol";
@@ -35,6 +37,8 @@ const WORTH = 10n;
  * each slot, or a stranger with thousands of them could stop all epochs and use up the gas.
  */
 const RELEASED_PER_SLOT = 20;
+/** So many splitters say in one request what they hold. */
+const ASKED_AT_ONCE = 250;
 const BPS = 10_000n;
 
 const servedByUs = ({ outbox, config }: Publisher) => servedBy(outbox.sender, config.assets.map(({ address }) => address));
@@ -57,7 +61,8 @@ export async function closeEnded(context: Publisher, now: bigint): Promise<void>
 
 /**
  * Sends the revenue in splitters on, when it is worth the gas. `slot` allows one release per splitter and
- * slot. Throws when the RPC can't tell what every one of them holds, because that doesn't mean that they are empty.
+ * slot. Throws when the RPC fails, because that doesn't mean that they are empty. One that doesn't answer,
+ * for example because its asset doesn't, keeps no other one waiting.
  */
 export async function releaseSplitters(context: Publisher, rounds: Rounds, slot: bigint, signal: AbortSignal): Promise<void> {
   const { db, client, outbox } = context;
@@ -68,10 +73,11 @@ export async function releaseSplitters(context: Publisher, rounds: Rounds, slot:
     .where(servedByUs(context))
     .orderBy(asc(splitters.address));
   if (rows.length === 0) return;
-  const pending = await client.multicall({
-    allowFailure: false,
-    contracts: rows.map(({ address }) => ({ abi: splitterAbi, address, functionName: "pending" }) as const),
-  });
+  const question = encodeFunctionData({ abi: splitterAbi, functionName: "pending" });
+  const pending: (bigint | null)[] = [];
+  for (const part of chunk(rows, ASKED_AT_ONCE)) {
+    pending.push(...(await ask(client, part.map(({ address }) => ({ to: address, data: question })))).map(decodeNumber));
+  }
   const cost = RELEASE_GAS * (await client.getGasPrice());
   const due = rows.flatMap(({ address, asset, shareBps }, i) => {
     // The rest belongs to the beneficiary, who can release it as well.
