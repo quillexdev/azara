@@ -119,30 +119,16 @@ export default async function EpochPage({ params, searchParams }: Props) {
       </EpochRecompute>
       {epoch.ledgerBytes !== null && (
         <section aria-labelledby="payouts" className="grid grid-cols-1 gap-6">
-          <div className="grid gap-3">
-            <h2 className="scroll-mt-6 text-28" id="payouts">
-              Payouts
-            </h2>
-            <p className="text-muted">
-              {countOf(epoch.recipients, "payout")}
-              {epoch.recipients > 1 && ", the largest first"}.
-            </p>
-          </div>
           <div className="flex flex-wrap items-end justify-between gap-4">
-            {(epoch.recipients > ROWS || typed !== "") && (
-              <SearchForm
-                action={to(`${page}#payouts`)}
-                className="grid w-full max-w-reading grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 [&>button]:col-start-2 [&>button]:row-start-2"
-                label="Payouts"
-                shown={typed === "" ? "" : new URLSearchParams({ account: typed }).toString()}
-                submit="Search"
-              >
-                {/* Its parts stand in the grid of the form, so the button stays next to the input when an error appears below. */}
-                <Field className="contents! [&>*]:col-start-1" error={wanted?.problem} label="Find an address">
-                  {(control) => <Input {...control} defaultValue={typed} isMono name="account" placeholder="0x" spellCheck={false} />}
-                </Field>
-              </SearchForm>
-            )}
+            <div className="grid gap-3">
+              <h2 className="scroll-mt-6 text-28" id="payouts">
+                Payouts
+              </h2>
+              <p className="text-muted">
+                {countOf(epoch.recipients, "payout")}
+                {epoch.recipients > 1 && ", the largest first"}.
+              </p>
+            </div>
             {/* A form and not a link, because whoever follows a link expects a page. */}
             <form action={`${page}/payouts.csv`} method="get">
               <Button type="submit" variant="secondary">
@@ -150,6 +136,20 @@ export default async function EpochPage({ params, searchParams }: Props) {
               </Button>
             </form>
           </div>
+          {(epoch.recipients > ROWS || typed !== "") && (
+            <SearchForm
+              action={to(`${page}#payouts`)}
+              className="grid max-w-reading grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 [&>button]:col-start-2 [&>button]:row-start-2"
+              label="Payouts"
+              shown={typed === "" ? "" : new URLSearchParams({ account: typed }).toString()}
+              submit="Search"
+            >
+              {/* Its parts stand in the grid of the form, so the button stays next to the input when an error appears below. */}
+              <Field className="contents! [&>*]:col-start-1" error={wanted?.problem} label="Find an address">
+                {(control) => <Input {...control} defaultValue={typed} isMono name="account" placeholder="0x" spellCheck={false} />}
+              </Field>
+            </SearchForm>
+          )}
           {payouts.data === null ? (
             <ErrorState explanation={payouts.explanation} />
           ) : payouts.data.items.length === 0 ? (

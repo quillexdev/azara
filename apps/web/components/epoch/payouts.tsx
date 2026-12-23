@@ -56,8 +56,8 @@ function weightColumn({ policy, startBlock, endBlock }: EpochResponse, token: As
 function Claim({ payout: { account, claim }, status }: { payout: Item; status: EpochResponse["status"] }) {
   if (claim === null) {
     return (
-      <span className="inline-flex items-center gap-1.5 text-muted">
-        <LeafGlyph kind={status === "cancelled" ? "cross" : "outline"} />
+      <span className="inline-flex items-baseline gap-1.5 text-muted">
+        <LeafGlyph className="self-center" kind={status === "cancelled" ? "cross" : "outline"} />
         {UNCLAIMED[status]}
       </span>
     );
