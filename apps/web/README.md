@@ -13,6 +13,8 @@ before adding a page.
 | `components/shell/` | Header, footer, wallet button and what every page shares |
 | `components/mdx/` | How the plain Markdown of `content/` looks |
 | `components/content/` | The frame of a page to read, and the components that put live values into a text |
+| `components/claim/`, `components/create/`, `components/manage/` | The pages that need a wallet |
+| `components/policy/` | The editor for rules, which the wizard and Manage share. What it checks is in `lib/policy-form/` |
 | `components/status/`, `components/launch/` | The two pages that report how things are, and ask the API again every 15 seconds |
 | `content/` | The texts of Docs, Security, Terms and Privacy, with a README of their own |
 | `lib/` | Settings, the API, texts for errors, formats, wallet and transactions |
@@ -66,6 +68,10 @@ For a site that is already deployed, call the tool underneath:
 `VISITOR` in `test/fixture-world.mjs` is the address with payouts in every state, and the account of the test wallet.
 `UNUSABLE_TOKENS` holds one address for every reason to refuse a token. A new endpoint needs an answer in
 `test/fixture-api.mjs`. Its test compares every answer with the schemas, and names each state that no scenario shows.
+
+What the test wallet sends, and what somebody posts, changes that world until the server gets a `POST /reset`. The wallet
+says yes to everything, unless an entry in `localStorage` makes it decline, wait or change the network.
+`test/fixture-wallet.js` lists them.
 
 A build puts the gallery into `app/` for a moment and writes to `.next`. So on one checkout, run a build and the other
 checks one after the other.
@@ -122,9 +128,11 @@ checks one after the other.
 | For | There is |
 |---|---|
 | Something to press | `Button`, `ButtonLink`, `ExternalLink`. `disabledReason` says below the button why it can't be used |
+| A transaction or a signature | `SendButton` instead of `Button`. It connects the wallet or switches its network first, and says why nothing can be sent |
 | Money | `Amount`, never a bare number. It shortens to six digits and shows all of them on focus |
 | An address | `AddressChip`. `isFull` where the address is the subject of the page |
 | A hash | `HashChip` for a whole one, `HashCompare` for two |
+| Something for the camera of a phone | `QrCode`, dark on light in both themes |
 | Rows | `DataTable`, a list on phones. Numbers and dates get `isNumber` and stay on one line. `DiffTable` and `PolicyDiff` for before and after |
 | A long list from the server | `Pager` with links to its first and next page, `SearchForm` for a search that has a link of its own. Both work without JavaScript |
 | Steps in time | `Timeline`, `Countdown`, `Progress` for work that moves on |
@@ -142,6 +150,9 @@ checks one after the other.
   `explainError()` takes whatever `api`, the wallet or a contract threw.
 - Amounts stay `bigint` or the text that the API sends. Only `lib/format.ts` turns them into words, and it never shows
   `0` for a small amount.
+- What somebody types goes through `readAmount()` or `readPayment()` of `lib/amount.ts`, and `readAddress()` or
+  `readRecipient()` of `lib/address.ts`. They return the value, or a sentence for the field. The capital letters of an
+  address give a typo away.
 - **Strangers choose names, symbols, websites and the address of the data of their epochs.** A name or a symbol can be a
   single word of 40 letters, so a text that contains one gets `wrap-anywhere`. `ExternalLink` leaves whatever isn't a
   website as plain text.
@@ -156,23 +167,22 @@ wagmi and viem load once somebody needs a wallet. Pages use `useWallet()`, `open
 
 ```tsx
 const { state, isBusy, send } = useTransaction();
-const { transactionsOff } = useSite();
 
 const claim = () => send(
   { to: distributor, abi: distributorAbi, functionName: "claim", args: [id, account, amount, proof] },
   { done: "Claimed 1 payout" },
 );
 
-<Button disabledReason={transactionsOff} isLoading={isBusy} onClick={() => void claim()}>Claim 1 payout</Button>
+<SendButton isLoading={isBusy} onClick={() => void claim()}>Claim 1 payout</SendButton>
 <TransactionStatus state={state} />
 ```
 
 `send` simulates the call, asks the wallet, waits for the receipt and returns it, or null after a failure that
 `TransactionStatus` explains. A contract error becomes the text in `REVERT_TEXT`, or a better one from `texts`.
 
-`transactionsOff` is the reason why nothing may be sent: there are no contracts yet, the API is silent, or it names
-another factory than this build. `send` refuses by itself. Whatever else could lead funds to a wrong address, such as
-copying a funding address, has to look at it too.
+`transactionsOff` of `useSite()` is the reason why nothing may be sent: there are no contracts yet, the API is silent, or
+it names another factory than this build. `SendButton` shows it, and `send` refuses by itself. Whatever else could lead
+funds to a wrong address, such as copying a funding address, has to look at it too.
 
 What is meant to catch a wrong answer of Azara's own server reads the chain with `publicClient` of `lib/chain.ts`, never
 the API.
