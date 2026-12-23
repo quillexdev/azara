@@ -107,7 +107,8 @@
 
   p,
   li,
-  dd {
+  dd,
+  td {
     text-wrap: pretty;
   }
 
