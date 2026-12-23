@@ -56,6 +56,12 @@ const live = {
     expect(await page.evaluate(() => performance.getEntriesByType("resource").length)).toBeGreaterThan(before);
     return page;
   },
+  async "stays where it is while nobody does anything"() {
+    const page = await open(); // it shows transactions that have failed from the start
+    await page.waitForLoadState("networkidle");
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    return page;
+  },
   async "explains what to do without a wallet"() {
     const page = await open({ hasWallet: false });
     await page.getByRole("button", { name: "Connect wallet" }).click();

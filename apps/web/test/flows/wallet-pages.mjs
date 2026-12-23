@@ -171,6 +171,30 @@ const claims = {
     await expect(page.getByText(DECLINED)).toBeHidden();
     return page;
   },
+  async "keeps what it says about a transaction in sight on a phone"() {
+    const page = await open("/claim", { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+    await connect(page);
+    await set(page, "fixtureDecline", "1");
+    // The button stands at the lower edge of the window, and the words would come below it.
+    await claimAll(page).evaluate((element) => { element.scrollIntoView({ block: "end" }); });
+    await claimAll(page).click();
+    await expect(main(page).getByText(DECLINED)).toBeInViewport({ ratio: 1 });
+    return page;
+  },
+  async "says so when the list of wallets doesn't come, and tries again"() {
+    let isAway = false;
+    const page = await open("/claim", { prepare: (own) => own.route("**/_next/static/**", (route) => (isAway ? route.abort() : route.continue())) });
+    await page.waitForLoadState("networkidle");
+    isAway = true;
+    await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
+    const dialog = page.getByRole("dialog", { name: "Connect a wallet" });
+    await says(dialog, "We couldn't load the list of wallets.");
+    isAway = false;
+    await dialog.getByRole("button", { name: "Try again" }).click();
+    await dialog.getByRole("button", { name: "Fixture Wallet" }).click();
+    await expect(claimAll(page)).toBeVisible();
+    return page;
+  },
   async "waits for the wallet, then for the network, and says so"() {
     const page = await open("/claim", { storage: { fixtureDelay: SLOW_MS } });
     await connect(page);

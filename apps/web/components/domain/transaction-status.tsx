@@ -1,7 +1,7 @@
 "use client";
 
 import type { Hex } from "@azara/protocol";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
@@ -17,8 +17,19 @@ import { switchNetwork } from "@/lib/wallet.ts";
  * the first words.
  */
 export function TransactionStatus({ state }: { state: TransactionState }) {
+  const { step } = state;
+  const place = useRef<HTMLDivElement>(null);
+  const before = useRef(step);
+  useEffect(() => {
+    // A page that opens with something to say here doesn't jump to it.
+    if (step === before.current) return;
+    before.current = step;
+    // On a phone the button often stands at the lower edge, and the words below it. What comes in between
+    // leaves the page alone, so that nobody who has moved on is pulled back.
+    if (step === "checking" || step === "failed") place.current?.scrollIntoView({ block: "nearest" });
+  }, [step]);
   return (
-    <div aria-live="polite" className="grid justify-items-start gap-3 empty:absolute">
+    <div aria-live="polite" className="grid scroll-my-4 justify-items-start gap-3 empty:absolute" ref={place}>
       <StatusLine state={state} />
       {state.step === "failed" && state.explanation.action === "switch-network" && (
         <div className="pl-7">
