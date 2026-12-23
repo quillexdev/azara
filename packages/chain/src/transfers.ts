@@ -242,8 +242,8 @@ export async function readLostAgain(
     const stored = await store.read((view) => view.stored(token));
     if (stored === null || stored.from === 0n || stored.from <= (await finder.firstAtOrAfter(since))) continue;
     if ((await store.count(token)) >= keptPerToken) continue;
-    times.set(token, now);
     await store.forget(token);
+    times.set(token, now); // only now, because the database can refuse
     return token;
   }
   return null;

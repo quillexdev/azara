@@ -431,7 +431,10 @@ describe("reading the transfers of many tokens", () => {
     const look = (keptPerToken = 1) => readLostAgain(store, finder, payers, { number: 99n, timestamp: 99n }, times, { keptPerToken });
     expect(await look(0)).toBeNull(); // each has so many of its own that it would lose them again
     const HOUR = 3_600_000;
-    expect(await look()).toBe(lost);
+    const forget = vi.spyOn(store, "forget").mockRejectedValueOnce(new Error("the connection broke"));
+    await expect(look()).rejects.toThrow("the connection broke");
+    forget.mockRestore();
+    expect(await look()).toBe(lost); // at once, because it still has to be read again
     expect(await store.nextBlock(lost)).toBeNull();
     expect(await look()).toBeNull(); // the others wait for a while
     times.set(lost, Date.now() - 7 * HOUR);
