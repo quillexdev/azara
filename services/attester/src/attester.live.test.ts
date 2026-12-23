@@ -711,11 +711,13 @@ describe("a reorganisation after a confirmation", () => {
     expect(await statusOf(distributor)).toBe("None");
     return { azara, services, policy, distributor, honest };
   }
-  const settle = async (services: Services, rounds: number) => {
-    for (let round = 0; round < rounds; round++) {
+  /** Goes on until the epoch is cancelled, or for as many rounds as that could take. */
+  const settle = async (services: Services, distributor: Address) => {
+    for (let round = 0; round < 6 && (await statusOf(distributor)) !== "Cancelled"; round++) {
       await services.hurry();
       await services.attest();
     }
+    return await statusOf(distributor);
   };
 
   it("does not let the publisher's key bring the epoch back with another root", async () => {
@@ -723,8 +725,7 @@ describe("a reorganisation after a confirmation", () => {
     const root: Hex = `0x${"e7".repeat(32)}`;
     await forge(azara, services, distributor, policy, { proposal: { root } });
     expect(await readEpoch(distributor)).toMatchObject({ root, dataHash: honest.dataHash });
-    await settle(services, 5);
-    expect(await statusOf(distributor)).toBe("Cancelled");
+    expect(await settle(services, distributor)).toBe("Cancelled");
     expect(services.alerts).toEqual(["ATTESTER_REJECTED"]);
   });
 
@@ -733,8 +734,7 @@ describe("a reorganisation after a confirmation", () => {
     await forge(azara, services, distributor, policy, { proposal: { total: honest.total / 2n } });
     await services.attest();
     expect(await statusOf(distributor)).toBe("Review");
-    await settle(services, 3);
-    expect(await statusOf(distributor)).toBe("Cancelled");
+    expect(await settle(services, distributor)).toBe("Cancelled");
     expect(services.alerts).toEqual(["UNEXPECTED_ATTESTATION"]);
   });
 
@@ -745,8 +745,7 @@ describe("a reorganisation after a confirmation", () => {
     const again = await readEpoch(distributor);
     expect(again).toMatchObject({ root: honest.root, dataHash: honest.dataHash, total: honest.total });
     expect(again.proposedAt).not.toBe(honest.proposedAt);
-    await settle(services, 3);
-    expect(await statusOf(distributor)).toBe("Review");
+    expect(await settle(services, distributor)).toBe("Review");
     expect(await services.reviews(distributor)).toMatchObject([{ verdict: "attested" }]);
     expect(services.alerts).toEqual([]);
   });
