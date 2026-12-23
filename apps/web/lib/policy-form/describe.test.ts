@@ -1,3 +1,4 @@
+import { withSolidDates } from "@/test/dates.ts";
 import { ETH, PRODUCTION, ROSE, ROSE_CHECK } from "@/test/samples.ts";
 import { describe, expect, test } from "vitest";
 import { NO_ENTRIES } from "./create.ts";
@@ -17,7 +18,7 @@ describe("the summary", () => {
 
   test("shows the suggestions that count as long as nobody changes them", () => {
     expect(facts({ policy: { ...NO_POLICY, mode: "holders-twab", token: ROSE } })).toEqual({
-      "Payout asset": "ETH", Recipients: "Holders of ROSE", Period: "Every week", "First period starts": "24 Dec 2026, 00:00 UTC",
+      "Payout asset": "ETH", Recipients: "Holders of ROSE", Period: "Every week", "First period starts": withSolidDates("24 Dec 2026, 00:00 UTC"),
       "Minimum pool": "0.01 ETH", "Minimum payout": "0.000001 ETH", "Review period": "1 day", "Claim window": "90 days",
       Splitter: "None", Owner: "0x1111…1111",
     });

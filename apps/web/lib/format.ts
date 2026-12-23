@@ -100,10 +100,10 @@ const LENGTHS = [
   { name: "second", seconds: 1 },
 ];
 
-/** `23 Dec 2026` */
+/** `23 Dec 2026`. A line never breaks inside of it, because a date in two halves is hard to read. */
 export function dayText(at: number): string {
   const date = new Date(at * 1_000);
-  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()] ?? ""} ${date.getUTCFullYear()}`;
+  return `${date.getUTCDate()}\u00a0${MONTHS[date.getUTCMonth()] ?? ""}\u00a0${date.getUTCFullYear()}`;
 }
 
 const clockText = (at: number) => isoText(at).slice(11, 16);

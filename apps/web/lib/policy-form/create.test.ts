@@ -1,3 +1,4 @@
+import { withSolidDates } from "@/test/dates.ts";
 import { ETH, PRODUCTION, ROSE, ROSE_CHECK, USDG } from "@/test/samples.ts";
 import type { ConfigResponse } from "@azara/protocol/api";
 import { describe, expect, test } from "vitest";
@@ -124,7 +125,9 @@ describe("the first epoch", () => {
   const schedule = { startAt: MIDNIGHT, periodSeconds: 7 * DAY, reviewPeriod: DAY };
 
   test("closes one period after the start and opens after the review", () => {
-    expect(firstEpochText(schedule, NOW)).toBe("First epoch closes 31 Dec 2026, 00:00 UTC, then opens for claims around 1 Jan 2027, 00:00 UTC.");
+    expect(firstEpochText(schedule, NOW)).toBe(
+      withSolidDates("First epoch closes 31 Dec 2026, 00:00 UTC, then opens for claims around 1 Jan 2027, 00:00 UTC."),
+    );
   });
 
   test("covers every whole period that has passed, and can't open in the past", () => {

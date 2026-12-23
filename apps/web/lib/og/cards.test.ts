@@ -1,5 +1,6 @@
 import type { DistributorResponse, EpochResponse } from "@azara/protocol/api";
 import { expect, test } from "vitest";
+import { withSolidDates } from "@/test/dates.ts";
 import { ETH, ROSE_CHECK } from "@/test/samples.ts";
 import { distributorCard, epochCard, isDrawable } from "./cards.ts";
 
@@ -59,8 +60,8 @@ test("leaves out what nobody has claimed, and money in letters the fonts don't h
 
 test("shows the figures of an epoch, and says when it was cancelled", () => {
   expect(epochCard(epoch({}))).toEqual({
-    title: "Epoch 7 of Rose Garden Fees", note: "0x52fa\u2026091c",
-    facts: [{ label: "Pool", value: "16.8 ETH" }, { label: "Recipients", value: "1,204" }, { label: "Period end", value: "23 Dec 2026" }],
+    title: "Epoch 7 of Rose Garden Fees", note: "0x52FA\u2026091c",
+    facts: [{ label: "Pool", value: "16.8 ETH" }, { label: "Recipients", value: "1,204" }, { label: "Period end", value: withSolidDates("23 Dec 2026") }],
   });
   expect(epochCard(epoch({ status: "cancelled" })).facts[2]).toEqual({ label: "Status", value: "Cancelled" });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { withSolidDates } from "@/test/dates.ts";
 import {
   agoText, amountText, bpsText, bytesText, countdownText, countOf, countText, dateText, dayText, durationText,
   everyText, isoText, partText, percentText, periodText, shortHex,
@@ -112,8 +113,8 @@ describe("times", () => {
   const at = Date.UTC(2026, 11, 3, 4, 5, 59) / 1_000;
 
   test("are always in UTC", () => {
-    expect(dayText(at)).toBe("3 Dec 2026");
-    expect(dateText(at)).toBe("3 Dec 2026, 04:05 UTC");
+    expect(dayText(at)).toBe("3\u00a0Dec\u00a02026");
+    expect(dateText(at)).toBe("3\u00a0Dec\u00a02026, 04:05 UTC");
     expect(isoText(at)).toBe("2026-12-03T04:05:59.000Z");
   });
 
@@ -124,7 +125,7 @@ describe("times", () => {
     ["a minute", 60, "3 Dec 2026, 04:05 to 04:06 UTC"],
     ["20 hours, past midnight", 72_000, "3 Dec 2026, 04:05 to 4 Dec 2026, 00:05 UTC"],
   ])("a period of %s says when it begins and ends", (_, seconds, text) => {
-    expect(periodText(at, at + seconds)).toBe(text);
+    expect(periodText(at, at + seconds)).toBe(withSolidDates(text));
   });
 
   test.each([

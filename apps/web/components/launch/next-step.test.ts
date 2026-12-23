@@ -1,6 +1,7 @@
 import type { LaunchResponse, LaunchStep } from "@azara/protocol/api";
 import { MAINNET_STEPS, TESTNET_STEPS } from "@azara/protocol/launch";
 import { expect, test } from "vitest";
+import { withSolidDates } from "@/test/dates.ts";
 import { gateNoteOf, nextStepOf } from "./next-step.ts";
 
 const NOW = 1_800_000_000;
@@ -109,7 +110,7 @@ test("says when the gate is checked, and when nobody checks it any more", () => 
   const noteWith = (checkedAt: number | null, states: States) => gateNoteOf(launchOf({
     testnet: { steps: stepsWith(TESTNET_STEPS, states) }, gate: { checkedAt }, mainnet: { steps: stepsWith(MAINNET_STEPS, states) },
   }));
-  const checked = "Checked on 15 Jan 2027, 08:00 UTC";
+  const checked = withSolidDates("Checked on 15 Jan 2027, 08:00 UTC");
   expect(noteWith(null, { T7: "running" })).toBe("Step T8 checks this version. The results appear here.");
   expect(noteWith(NOW, { T8: "done", M3: "running" })).toBe(`${checked}, and again every 10 minutes.`);
   expect(noteWith(NOW, { T8: "done", M3: "done" })).toBe(`${checked}.`);

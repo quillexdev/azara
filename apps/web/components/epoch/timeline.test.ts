@@ -1,6 +1,7 @@
 import { epochStatusSchema } from "@azara/protocol/api";
 import type { EpochResponse } from "@azara/protocol/api";
 import { describe, expect, test } from "vitest";
+import { withSolidDates } from "@/test/dates.ts";
 import { cancelledText, timelineOf, unopenedText, verdictText } from "./timeline.ts";
 
 const TX = { propose: "0x01", attest: "0x02", cancel: "0x03", close: "0x04" } as const;
@@ -41,7 +42,7 @@ describe("the story of an epoch", () => {
   });
 
   test("says how long the attester has", () => {
-    expect(timelineOf(epoch({ status: "proposed" }), TIMES)[2]?.note).toBe("The attester has until 1 Jan 1970, 01:56 UTC.");
+    expect(timelineOf(epoch({ status: "proposed" }), TIMES)[2]?.note).toBe(withSolidDates("The attester has until 1 Jan 1970, 01:56 UTC."));
   });
 
   test("leaves times out that only the distributor knows", () => {
