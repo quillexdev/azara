@@ -6,7 +6,7 @@ it("writes an amount with all of its digits, as the site does", () => {
   expect([0n, 1n, 1_000_000n, 4_321_987_654n, 1_234_567_000_000n].map((amount) => exactText(amount, dollars))).toEqual([
     "0 StagingUSD", "0.000001 StagingUSD", "1 StagingUSD", "4,321.987654 StagingUSD", "1,234,567 StagingUSD",
   ]);
-  expect(exactText(1_000_000_000_007n, ETH)).toBe("0.000001000000007 ETH");
+  expect(exactText(1_000_000_000_007n, ETH)).toBe("0.000001000000000007 ETH");
 });
 
 it("writes a length in the largest unit that fits evenly", () => {
