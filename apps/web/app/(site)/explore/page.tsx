@@ -8,7 +8,7 @@ import { getSite } from "@/lib/site.ts";
 
 export const metadata: Metadata = {
   title: "Explore",
-  description: "Every distributor on Azara: which asset it pays out, who receives it, how much has been claimed, and when the next epoch comes.",
+  description: "The distributors on Azara: which asset each one pays out, who receives it, how much has been claimed, and when the running period ends.",
   alternates: { canonical: PAGES.explore },
 };
 

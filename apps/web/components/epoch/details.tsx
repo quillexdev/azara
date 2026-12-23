@@ -27,7 +27,7 @@ export function EpochDetails({ epoch, token }: Props) {
         </Row>
         <Row label="Ledger hash">
           <HashChip hash={dataHash} label="Ledger hash" />
-          {ledgerBytes !== null && <Note>The ledger has {bytesText(ledgerBytes)}.</Note>}
+          {ledgerBytes !== null && <Note>The ledger is {bytesText(ledgerBytes)}.</Note>}
         </Row>
         <Row label="Blocks">
           <Text>

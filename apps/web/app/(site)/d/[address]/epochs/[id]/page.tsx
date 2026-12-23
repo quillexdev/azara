@@ -95,7 +95,7 @@ export default async function EpochPage({ params, searchParams }: Props) {
     );
   }
   const [{ data: distributor }, largest, payouts, { config }] = await parts;
-  const isServed = distributor === null || servedBy(distributor, config).publisher;
+  const isServed = distributor === null ? null : servedBy(distributor, config).publisher;
   const facts = factsOf(epoch, distributor?.recipients ?? null);
   const page = epochPage(address, id);
   const nextCursor = payouts.data?.nextCursor ?? null;

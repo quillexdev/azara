@@ -12,8 +12,8 @@ import type { Times } from "./timeline.ts";
 type Props = {
   epoch: EpochResponse;
   times: Times;
-  /** Whether Azara's publisher serves this distributor. */
-  isServed: boolean;
+  /** Whether Azara's publisher serves this distributor. Null when nobody knows. */
+  isServed: boolean | null;
 };
 
 export function EpochHead({ epoch, times, isServed }: Props) {
@@ -53,7 +53,7 @@ function StatusText({ epoch: { status, claimableAt, expiresAt, review }, times, 
       return (
         <>
           The attester didn&apos;t confirm it {times === null ? "in time" : `within ${durationText(times.staleAfter)}`}, so anyone can cancel it.
-          {isServed && " Azara does so by itself and proposes the period again."}
+          {isServed === true && " Azara does so by itself and proposes the period again."}
         </>
       );
     case "review":
