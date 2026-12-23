@@ -7,6 +7,7 @@
 - Log JSON lewat `pino` dengan `service`, `env`, `requestId`, `distributor`, `epochId`, `txHash`. Kunci, header otorisasi, dan URL RPC berisi API key disensor, juga di alarm, `heartbeats`, dan alasan yang tampil lewat API.
 - `SIGTERM`: berhenti mengambil pekerjaan, selesaikan yang berjalan (maks 25 detik), tutup koneksi.
 - **`awaiting_contracts`:** bila `eth_getCode(FACTORY_ADDRESS)` kosong, service tetap `ready`, menulis detak dengan keadaan itu, dan memeriksa lagi setiap 60 detik. Tidak ada service yang gagal mulai karena kontrak belum ada.
+- **`awaiting_engine`:** selama mesin kedua belum bisa dimuat, attester menulis detak dengan keadaan itu, dan `/status` menampilkannya sebagai `delayed`, karena tidak ada epoch yang bisa disetujui. Alarmnya `ENGINE_HASH` bila mesin itu bukan yang dikunci, dan `TASK_FAILING` setelah 5 menit (`14` §1).
 - Worker tunggal memegang `pg_advisory_lock` di koneksi khusus. Bila dua instance menyala saat deploy, yang kedua menunggu.
 - Migrasi database dijalankan `ops`: oleh `autopilot` saat mulai, dan oleh `database-setup`, `rehearsal-reset`, serta `restore`. Service lain tidak punya peran yang bisa mengubah tabel (`16` D-79).
 

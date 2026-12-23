@@ -11,8 +11,8 @@
 
 | Ancaman | Penahan | Sisa risiko |
 |---|---|---|
-| Kunci publisher bocor | Attester menolak hasil yang tidak bisa ia hitung ulang | Gangguan: epoch palsu berulang sampai issuer mengganti operator |
-| Kunci attester bocor | Tidak bisa mengusulkan | Gangguan: pembatalan berulang |
+| Kunci publisher bocor | Attester menolak hasil yang tidak bisa ia hitung ulang. Usulan dan pembatalan tanpa catatan publisher memberi alarm | Gangguan: epoch palsu dan pembatalan berulang sampai issuer mengganti operator |
+| Kunci attester bocor | Tidak bisa mengusulkan. Persetujuan dan pembatalan tanpa catatan attester memberi alarm | Gangguan: pembatalan berulang |
 | Siapa pun yang bisa membatalkan (issuer, atau pencuri satu kunci operator) menunda payout | Periode yang batal tidak bisa dilewati, hanya dibayar belakangan | Satu epoch lalu mencakup seluruh waktunya, jadi pemegang yang sudah menjual mendapat lebih sedikit daripada dari epoch yang dibatalkan |
 | **Kedua** kunci bocor | Masa tinjau, alarm, issuer bisa membatalkan | Dana hilang bila tidak ada yang bereaksi selama masa tinjau |
 | Issuer berniat buruk | Tidak ada tarik dana. Perubahan peran tertunda 7 hari dan terlihat publik | Setelah jeda, issuer bisa mengarahkan dana yang belum dialokasikan |
@@ -38,7 +38,7 @@
 - Treasury tidak punya kuasa atas factory atau distributor orang lain setelah deploy. Ia hanya pemilik distributor pembayaran pertamanya sendiri (`12` §7), seperti issuer mana pun.
 - Saldo operator dibatasi kebutuhan 30 hari.
 - Rotasi kunci operator membutuhkan factory baru untuk distributor baru. Distributor lama dialihkan oleh issuer masing-masing lewat *Schedule new operators*. UI menampilkan ajakan itu bila alamat operator sudah masuk daftar pensiun.
-
+- Bila kunci publisher dan attester bocor bersamaan, kedua service tetap menyala sampai factory baru siap, karena hanya pembatalan mereka dan issuer yang menahan epoch palsu (`14` §2).
 - Mnemonic uji hanya ada di `rehearsal` dan `staging`. Mnemonic canary hanya di `production`.
 - `workbench` dan `rattle-forge` tidak memegang rahasia apa pun. `chain` hanya memegang `CHAIN_ADMIN_SECRET`, yang membuka metode uji chain privat itu sendiri (`16` D-40).
 - `api`, satu-satunya service yang bisa dicapai dari luar di `staging` dan `production` (di `rehearsal` juga `chain`), tidak memegang kunci chain dan tidak punya peran database yang bisa mengubah tabel atau skema `attester`.
