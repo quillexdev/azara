@@ -343,7 +343,10 @@ export async function refuseMistakes(web: Web, { evidence }: Notes): Promise<voi
     await pool.fill(formatAmount(most, ETH.decimals));
     const payout = fieldOf(page, "Minimum payout");
     const least = lowestMinAmount(most);
-    await refuseAll(2, payout, [[formatAmount(least - 1n, ETH.decimals), `Token holders need a minimum payout of at least ${exactText(least, ETH)}.`]]);
+    await refuseAll(2, payout, [
+      [formatAmount(least - 1n, ETH.decimals), `Token holders need a minimum payout of at least ${exactText(least, ETH)}.`],
+      [formatAmount(most + 1n, ETH.decimals), `Nobody can get more than ${largest} from one epoch, so nobody would ever be paid.`],
+    ]);
     await payout.fill(formatAmount(least, ETH.decimals));
 
     const [shortest, longest] = [lengthText(BigInt(limits.minReviewPeriod)), lengthText(BigInt(limits.maxReviewPeriod))];
