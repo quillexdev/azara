@@ -174,7 +174,6 @@ that can't show anything in this environment is skipped, and says why.
 | `chain` | Rehearsal, staging | C1 to C17 |
 | `api` | Everywhere. Production only reads, and its limit is reached once | API1 to API11: every endpoint, what it refuses, and to whom |
 | `web` | Everywhere. Production plays only W1 to W3, W8, W11, W15 and W16, and signs nothing but claims of the canary's own wallets | W1 to W18: the website as people use it, in a real browser, and compared with the chain |
-| `web` | Everywhere. In production it has no wallets, and looks only at what is there | W1 to W18: the website as people use it, in a real browser, compared with the chain |
 | `content` | Everywhere | CONTENT1 to CONTENT6: every page and every link, what they say, and what they must not say |
 | `contracts`, `engine` | Rehearsal | The tests of the contracts with the compiler of this image, and both engines against each other |
 | `launch` | Rehearsal | F10: the whole launch from an empty environment, with an autopilot that is killed at 15 places |
