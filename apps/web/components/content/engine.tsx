@@ -20,6 +20,8 @@ export async function EngineStatement() {
 export async function EngineProperties() {
   const status = await getStatus();
   if (status === null) return <ErrorState />;
+  // The API claims nothing about an engine whose report it can't read.
+  if (status.engine.properties.length === 0) return <p className="my-4">The running engine hasn&apos;t reported its properties.</p>;
   return (
     <div className="my-6">
       <DataTable

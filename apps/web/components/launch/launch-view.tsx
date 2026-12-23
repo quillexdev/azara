@@ -22,23 +22,23 @@ import { Checks, Steps } from "./steps.tsx";
 
 type Props = { first: First<LaunchResponse>; networks: Networks };
 
-const NOT_STARTED: Look = { text: "The launch hasn't started yet.", tone: "neutral", glyph: "dashed" };
+const NO_REPORT: Look = { text: "There is no report from the launch right now.", tone: "neutral", glyph: "dashed" };
 
 /** What happens next on the way to mainnet, for the owner. Nothing here changes anything. */
 export function LaunchView({ first, networks }: Props) {
   const { data: launch, contact, answeredAt, error, retry } = useLive("launch", (signal) => api.launch({ signal }), first);
   const freshness = <Freshness answeredAt={answeredAt} contact={contact} />;
   if (launch === undefined) {
-    // `ops` begins soon after its first start, and the API says so until then.
-    const hasNotStarted = error instanceof ApiError && error.code === "UPSTREAM_UNAVAILABLE";
+    // The API works, but it has nothing to tell: `ops` hasn't begun yet, or the database is away.
+    const hasNoReport = error instanceof ApiError && error.code === "UPSTREAM_UNAVAILABLE";
     const isLoading = contact !== "none";
     return (
       <Report>
-        <Headline look={isLoading ? null : hasNotStarted ? NOT_STARTED : SILENT} title="Launch">
-          {hasNotStarted && <p className="max-w-measure text-21 text-muted">It begins within a few minutes. The first address appears here.</p>}
+        <Headline look={isLoading ? null : hasNoReport ? NO_REPORT : SILENT} title="Launch">
+          {!isLoading && hasNoReport && <p className="max-w-measure text-21 text-muted">The first one comes a few minutes after the first deployment.</p>}
           {freshness}
         </Headline>
-        {isLoading ? <SkeletonLines count={8} /> : !hasNotStarted && <ErrorState explanation={explainError(error)} onRetry={retry} />}
+        {isLoading ? <SkeletonLines count={8} /> : !hasNoReport && <ErrorState explanation={explainError(error)} onRetry={retry} />}
       </Report>
     );
   }

@@ -202,7 +202,6 @@ const openFlows = {
       expect(bytes).toBeLessThan(180_000);
       expect(shift).toBeLessThan(0.02);
       expect(page.problems).toEqual([]);
-      await page.context().close();
     }
     return await open("/terms");
   },
@@ -230,11 +229,15 @@ for (const [name, flow] of Object.entries(SCENARIO === "closed" ? closedFlows : 
   try {
     const page = await flow();
     expect(page.problems).toEqual([]);
-    await page.context().close();
     console.log(`ok    ${name} (${Date.now() - started} ms)`);
   } catch (error) {
     failed += 1;
     console.log(`FAIL  ${name}: ${String(error).slice(0, 1_500)}`);
+  }
+  // An open page goes on asking, also after its flow has failed.
+  for (const context of browser.contexts()) {
+    for (const page of context.pages()) await page.unrouteAll({ behavior: "ignoreErrors" });
+    await context.close();
   }
 }
 await browser.close();

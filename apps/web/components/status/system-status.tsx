@@ -153,7 +153,7 @@ function SecondEngine({ status: { engine, attesterRpcIndependent } }: { status: 
           <Commit hash={engine.sourceCommit} />
         </Fact>
         <Fact label="SHA-256 of the program">
-          <span className="font-mono">{engine.engineSha256}</span>
+          {/^[0-9a-f]{64}$/.test(engine.engineSha256) ? <span className="font-mono">{engine.engineSha256}</span> : "Unknown"}
         </Fact>
         {!Number.isNaN(provedAt) && <Fact label="Proofs checked on">{dayText(provedAt / 1_000)}</Fact>}
         {engine.axioms.length > 0 && <Fact label="The proofs take for granted">{engine.axioms.join(", ")}</Fact>}
