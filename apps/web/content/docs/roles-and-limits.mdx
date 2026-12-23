@@ -45,7 +45,7 @@ The contract only stores a hash of the rules. The website publishes the text bef
 New rules start right after an epoch that covers everything before them. This last epoch doesn't wait for the old minimum pool, but there has to be something to pay out:
 
 - **No funds have arrived.** The old rules stay, and they also share out what arrives next, even after the delay. To avoid that, the issuer sends a small amount first, waits until its epoch is open, and then sends the rest.
-- **Nobody reaches the old minimum payout.** More funds help until the pool is as large as [one epoch can pay out](#limits-of-one-epoch). If that isn't enough, only other operators or a new distributor help.
+- **Nobody reaches the old minimum payout.** More funds help until the pool is as large as [one epoch can pay out](/docs/roles-and-limits#limits-of-one-epoch). If that isn't enough, only other operators or a new distributor help.
 
 ### New operators
 
