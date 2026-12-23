@@ -317,8 +317,8 @@ const claims = {
     const page = await open("/claim", { hasWallet: false });
     const html = await page.evaluate(async (path) => (await fetch(path)).text(), `/claim?address=${VISITOR}`);
     const due = await payoutsOf(VISITOR, "claimable");
-    expect(html).toContain("Ready to claim");
-    for (const { distributorName } of due) expect(html).toContain(distributorName);
+    expect(html).toContain(`Claim all ${due.length} payouts`);
+    for (const { distributor, epochId } of due) expect(html).toContain(`href="/d/${distributor}/epochs/${epochId}"`);
     return page;
   },
   async "greets somebody who is owed nothing"() {
