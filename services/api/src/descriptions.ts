@@ -73,6 +73,7 @@ export const SCHEMA_TEXTS: Record<string, string> = {
 
   DistributorSummary: "A distributor as the directory shows it.",
   "DistributorSummary.name": "Chosen by the owner and not checked by anybody.",
+  "DistributorSummary.recipients": "Who the next epoch pays. New rules that already apply count, also before the contract has taken them over.",
   "DistributorSummary.claimed": "What recipients have claimed so far.",
   "DistributorSummary.lastEpoch": "The newest epoch, or null before the first one.",
   "DistributorSummary.lastEpoch.id": "The number of the epoch.",
@@ -85,7 +86,7 @@ export const SCHEMA_TEXTS: Record<string, string> = {
   "Distributor.profile.description": "Up to 280 characters.",
   "Distributor.profile.website": "An https address, or null.",
   "Distributor.profileNonce": "The nonce that the next signed profile has to carry.",
-  "Distributor.operators.azara": "Whether both are Azara's. Azara doesn't serve distributors with other operators.",
+  "Distributor.operators.azara": "Whether both are Azara's operators of today. If only one of them is, it still does its own part.",
   "Distributor.operators.retired": "Whether Azara has replaced one of them since. The owner should schedule Azara's new operators.",
   "Distributor.reviewPeriod": "How long the owner can stop an epoch after it was confirmed.",
   "Distributor.claimWindow": "How long an epoch can be claimed.",

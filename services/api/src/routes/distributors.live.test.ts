@@ -2,10 +2,11 @@ import { DEPLOYER, ISSUER } from "@azara/chain/testing/azara";
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
 import { writeSetting } from "@azara/db";
-import { ledgers, profiles } from "@azara/db/schema";
-import { ZERO_ADDRESS } from "@azara/protocol";
+import { ledgers, policies, profiles } from "@azara/db/schema";
+import { canonicalizePolicy, hashPolicy, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
-import { distributorsResponse, fundingsResponse, statsResponse } from "@azara/protocol/api";
+import { distributorAbi } from "@azara/protocol/abi";
+import { distributorResponse, distributorsResponse, fundingsResponse, statsResponse } from "@azara/protocol/api";
 import type { DistributorsResponse } from "@azara/protocol/api";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -126,6 +127,32 @@ describe("the directory", () => {
     // The middle of an address is no search.
     expect(await find(bakery.slice(10, 20))).toEqual([]);
     for (const nothing of ["", " ", "\u0000"]) expect(await find(nothing)).toHaveLength(4);
+  });
+
+  it("goes by new rules as soon as they count, also in a search", async () => {
+    const other = await createWorld(chain);
+    try {
+      const policy = fixed();
+      const { address, startAt } = await other.open(policy);
+      const coin = await other.azara.deployToken("StagingToken");
+      const next = holders(coin);
+      await other.db.insert(policies).values({ hash: hashPolicy(next), body: next, canonical: canonicalizePolicy(next) });
+      await other.azara.call(ISSUER, address, distributorAbi, "schedulePolicy", [hashPolicy(next)]);
+      const see = async () => {
+        await other.index();
+        const [all, found, page] = [
+          await list("", other.app), await list(`?q=${coin}`, other.app), await get(other.another({}), distributorResponse, `/v1/distributors/${address}`),
+        ];
+        return { shown: all.items[0]?.recipients.kind, found: addresses(found), recipients: page.recipients.kind, pending: page.pendingPolicy?.recipients.kind };
+      };
+      expect(await see()).toEqual({ shown: "fixed", found: [], recipients: "fixed", pending: "holders" });
+      // The next period begins after the change, but the contract only takes the new rules over with its epoch.
+      await chain.wait(PERIOD);
+      await other.payOut(address, policy, { id: 1, start: startAt, pool: 1_000n });
+      expect(await see()).toEqual({ shown: "holders", found: [address], recipients: "fixed", pending: "holders" });
+    } finally {
+      await other.database.drop();
+    }
   });
 
   it("can be narrowed down to an asset or an owner", async () => {

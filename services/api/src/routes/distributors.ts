@@ -15,7 +15,7 @@ import { isListed, readDistributor } from "../directory.ts";
 import { epochState } from "../epoch-state.ts";
 import { addressParam, answers, distributorParams } from "../openapi.ts";
 import { asOf, behind, createPager, keyPart, pageQuery, readHead } from "../page.ts";
-import { nextPolicyHash, readPolicies } from "../policies.ts";
+import { NEXT_POLICY_HASH, nextPolicyHash, readPolicies } from "../policies.ts";
 
 const LONGEST_SEARCH = 100;
 
@@ -66,7 +66,7 @@ export function addDistributors(app: App, context: ApiContext): void {
       .select({ row: distributors, name: profiles.name, last, claimed, worth })
       .from(distributors)
       .leftJoin(profiles, eq(profiles.distributor, distributors.address))
-      .leftJoin(policies, eq(policies.hash, distributors.policyHash))
+      .leftJoin(policies, eq(policies.hash, NEXT_POLICY_HASH))
       .leftJoin(tokens, eq(tokens.address, sql`${policies.body} ->> 'token'`))
       .leftJoin(last, and(eq(last.distributor, distributors.address), eq(last.id, distributors.epochCount)))
       .where(and(

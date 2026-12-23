@@ -1,9 +1,9 @@
 import { policyHashFor } from "@azara/chain/distributor";
 import type { Db } from "@azara/db";
 import { policies } from "@azara/db/schema";
-import type { distributors } from "@azara/db/schema";
+import { distributors } from "@azara/db/schema";
 import type { Hex, Policy } from "@azara/protocol";
-import { inArray } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 
 export type DistributorRow = typeof distributors.$inferSelect;
 
@@ -24,3 +24,8 @@ export function rulesOf({ policyHash, pendingPolicy }: DistributorRow) {
 export function nextPolicyHash(row: DistributorRow): Hex {
   return policyHashFor(rulesOf(row), row.nextPeriodStart);
 }
+
+/** The same for a query. */
+export const NEXT_POLICY_HASH = sql`case
+  when ${distributors.nextPeriodStart} >= (${distributors.pendingPolicy} ->> 'effectiveAt')::bigint then ${distributors.pendingPolicy} ->> 'policyHash'
+  else ${distributors.policyHash} end`;
