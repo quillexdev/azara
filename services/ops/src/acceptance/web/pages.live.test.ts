@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
+import { toHex } from "viem";
 import type { TransactionReceipt } from "viem";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { findOverflow, findViolations, takePictures } from "./look.ts";
 import { mustExplain, readAmounts, readRows, rowsOf, sectionOf, sendBy, tabTo, untilShown } from "./pages.ts";
-import type { BrowserWallet } from "./wallet.ts";
 
 let browser: Browser;
 let folder: string;
@@ -94,8 +94,8 @@ it("waits for news on an open page, and says in the end what it has shown instea
 });
 
 it("takes no older message for the end of a new transaction", async () => {
-  const receipt = { transactionHash: "0x12" } as TransactionReceipt;
-  const wallet = { receipt: () => Promise.resolve(receipt) } as BrowserWallet;
+  const receipt = { transactionHash: toHex(7n) } as TransactionReceipt;
+  const wallet = { receipt: () => Promise.resolve(receipt) };
   await show(`<button onclick="window.wasThere = document.querySelector('p') !== null; document.body.insertAdjacentHTML('beforeend', '<p>Sent 2 ETH</p>')">Send</button>
     <p>Sent 2 ETH</p><script>setTimeout(() => document.querySelector("p").remove(), 700)</script>`, async (page) => {
     expect(await sendBy(page, page.getByRole("button", { name: "Send" }), wallet, /^Sent/)).toBe(receipt);

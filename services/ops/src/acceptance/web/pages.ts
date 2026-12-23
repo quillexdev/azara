@@ -107,7 +107,7 @@ export async function mustExplain(page: Page, field: Locator, problem: string): 
 type Described = { closest: (selector: string) => { getAttribute: (name: string) => string | null } | null };
 
 /** Presses a button that asks for a transaction. Returns its receipt as soon as the page says these words. */
-export async function sendBy(page: Page, button: Locator, wallet: BrowserWallet, done: string | RegExp): Promise<TransactionReceipt> {
+export async function sendBy(page: Page, button: Locator, wallet: Pick<BrowserWallet, "receipt">, done: string | RegExp): Promise<TransactionReceipt> {
   // They may still be there from the last time.
   await expect(page.getByText(done)).toHaveCount(0);
   await button.click();
