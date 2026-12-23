@@ -62,7 +62,7 @@ Saat `siteOpen = false` (production), hanya halaman pembuka, Docs, Security, dan
 **Check it yourself**
 `Every epoch publishes the exact file it was computed from. Your browser can download it, match its hash to the chain, and rebuild the result.` Tombol: `Open the verifier`.
 
-**Live numbers** (hanya bila `epochsOpened > 0`): `Distributors`, `Epochs opened`, `Claimed` per aset.
+**Live numbers** (hanya bila `epochsOpened > 0`): `Distributors`, `Epochs opened`, `Claimed` per aset. Tautan ke Explore: `See the distributors behind these numbers`.
 
 **What the issuer can and can't do** (tabel dua kolom)
 
@@ -234,7 +234,7 @@ Galat tak dikenal: `Something went wrong. Reference: {requestId}`.
 |---|---|
 | Lighthouse ponsel, halaman publik | Performance ≥ 90, Accessibility 100, Best Practices ≥ 95, SEO ≥ 95 |
 | LCP / INP / CLS | ≤ 2,5 dtk / ≤ 200 ms / ≤ 0,1 |
-| JS awal halaman publik | ≤ 180 KB gzip. wagmi dimuat saat diperlukan |
+| JS awal halaman publik | ≤ 180 KB gzip, kecuali `/create` (`16` D-109). wagmi dimuat saat diperlukan |
 | Lebar layar | 360 px sampai 1920 px tanpa gulir samping |
 | Peramban | Dua versi terakhir Chrome, Safari, Firefox, Edge |
 
