@@ -37,6 +37,9 @@ export const assetSchema = z.object({
   decimals: z.number().int().min(0).max(255),
 });
 
+/** Plain text, so that nobody who gets at it can bring a link or a script into the website. */
+export const noticeSchema = z.object({ text: z.string().min(1).max(600), since: seconds });
+
 export const configResponse = z.object({
   env: z.enum(["rehearsal", "staging", "production"]),
   chainId: z.number().int(),
@@ -44,6 +47,8 @@ export const configResponse = z.object({
   /** False until the factory has code. Every list is empty until then. */
   contractsReady: z.boolean(),
   siteOpen: z.boolean(),
+  /** What everybody has to know at the moment, for example during an incident. */
+  notice: noticeSchema.nullable(),
   explorerUrl: z.url().nullable(),
   /** The operators that a new distributor gets. Null until they are known. */
   operators: z.object({ publisher: address, attester: address }).nullable(),
@@ -388,6 +393,7 @@ export function signatureDomain(chainId: number, distributor: Address) {
 // -------------------------------------------------------------- types
 
 export type Asset = z.infer<typeof assetSchema>;
+export type Notice = z.infer<typeof noticeSchema>;
 export type ConfigResponse = z.infer<typeof configResponse>;
 export type StatsResponse = z.infer<typeof statsResponse>;
 export type EpochState = z.infer<typeof epochStatusSchema>;

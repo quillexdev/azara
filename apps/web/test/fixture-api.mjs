@@ -7,6 +7,7 @@
 //   node apps/web/test/fixture-api.mjs --port 4010 --scenario live
 //
 //   live      distributors, epochs and payouts in every state there is
+//   notice    like live, with a notice on every page
 //   empty     the contracts exist, but nobody has created a distributor. A service is late, and the launch
 //             waits for mainnet funds
 //   waiting   the contracts don't exist yet
@@ -26,7 +27,7 @@ import { address, blockAt, CHAIN_ID, createWorld, ETH, FACTORY, hash, OPERATORS,
 
 export { PENNILESS, UNUSABLE_TOKENS, VISITOR } from "./fixture-world.mjs";
 
-export const SCENARIOS = ["live", "empty", "waiting", "closed", "mismatch", "down", ...LAUNCH_SCENARIOS];
+export const SCENARIOS = ["live", "notice", "empty", "waiting", "closed", "mismatch", "down", ...LAUNCH_SCENARIOS];
 
 const HOUR = 3_600;
 const DAY = 24 * HOUR;
@@ -42,13 +43,19 @@ class Refusal extends Error {
 }
 const missing = (code) => new Refusal(404, code);
 
+const NOTICE = {
+  text: "The publisher proposed a wrong epoch for one distributor today, and the attester cancelled it. Nobody could claim it. "
+    + "Until we know the cause, no new epochs are proposed. Epochs that are already open are not affected.",
+  since: 1_798_000_000,
+};
+
 function configOf(scenario) {
   const contractsReady = !["waiting", "closed"].includes(scenario);
   const env = scenario === "closed" ? "production" : "staging";
   return {
     env, chainId: CHAIN_ID,
     factory: scenario === "mismatch" ? address("another factory") : FACTORY, contractsReady,
-    siteOpen: scenario !== "closed", explorerUrl: EXPLORER, operators: contractsReady ? OPERATORS : null,
+    siteOpen: scenario !== "closed", notice: scenario === "notice" ? NOTICE : null, explorerUrl: EXPLORER, operators: contractsReady ? OPERATORS : null,
     assets: ASSETS, periods: [DAY, 7 * DAY, 14 * DAY, 30 * DAY],
     limits: {
       ...allLimits[env], startRange: 31 * DAY, maxShares: MAX_SHARES, maxExcluded: MAX_EXCLUDED, maxTransfers: 500_000, maxRecipients: 100_000,
@@ -275,7 +282,7 @@ function worldAt(at) {
 
 /** Transactions and posts change a copy, so that everybody starts with the same world. */
 function copyOf({ entries, ...rest }, scenario) {
-  const hasDistributors = ["live", "mismatch", "down"].includes(scenario);
+  const hasDistributors = ["live", "notice", "mismatch", "down"].includes(scenario);
   return {
     ...rest, policies: new Map(), balances: new Map(), released: new Set(),
     entries: hasDistributors ? entries.map(({ of, epochs }) => ({

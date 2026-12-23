@@ -52,10 +52,11 @@ export function addSite(app: App, context: ApiContext): void {
     }));
 
   app.openapi(configRoute, async (c) => {
-    const [isThere, [factory], siteOpen] = await Promise.all([
+    const [isThere, [factory], siteOpen, notice] = await Promise.all([
       Promise.all(config.assets.map(({ address }) => isOnChain(address))),
       db.select().from(factories).where(eq(factories.address, config.factory)),
       isSiteOpen(context),
+      readSetting(db, "notice"),
     ]);
     const limits = factory?.params ?? allLimits[config.appEnv];
     const body: ConfigResponse = {
@@ -64,6 +65,7 @@ export function addSite(app: App, context: ApiContext): void {
       factory: config.factory,
       contractsReady: factory !== undefined,
       siteOpen,
+      notice,
       explorerUrl: config.explorerUrl,
       operators: factory === undefined ? null : { publisher: factory.publisher, attester: factory.attester },
       assets: config.assets.filter((_, i) => isThere[i]).map(({ maxPool, ...asset }) => ({ ...asset, maxPool: String(maxPool) })),

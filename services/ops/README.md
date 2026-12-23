@@ -23,6 +23,7 @@ What it found is a line in the log and a row in the table `ops_runs`.
 | `canary` | Practises the first payout of mainnet. Not in production, where only the autopilot does it |
 | `acceptance <suite\|all> [ID …]` | Plays the scenarios of docs/12. With IDs it plays only those, which never counts as a run |
 | `release-hold <distributor>` | Has a held period computed again |
+| `notice <text>`, `notice --clear` | Shows a text on every page of the website, and takes it away |
 | `preflight-rpc`, `estimate-funding` | Measure the RPCs, and say how much ETH the Treasury needs |
 | `database-setup` | Creates the roles and the tables of an environment |
 | `contracts-build`, `contracts-deploy`, `contracts-verify`, `distribute-gas` | Do by hand what the autopilot does on its own. `contracts-deploy` refuses mainnet |

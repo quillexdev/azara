@@ -20,7 +20,7 @@ Galat:
 
 | Endpoint | Isi |
 |---|---|
-| `GET /v1/config` | Chain, alamat factory, `contractsReady`, `siteOpen`, aset yang didukung, batas parameter, batas nilai per epoch, versi, commit |
+| `GET /v1/config` | Chain, alamat factory, `contractsReady`, `siteOpen`, `notice` (pemberitahuan yang tampil di setiap halaman, biasanya `null`), aset yang didukung, batas parameter, batas nilai per epoch, versi, commit |
 | `GET /v1/launch` | Hanya `rehearsal` dan `staging`: langkah autopilot, alamat dan jumlah pendanaan, hasil gerbang. Production: 404 |
 | `GET /v1/stats` | Jumlah distributor, epoch dibuka, total diklaim per aset. Dari database, tanpa pembulatan |
 | `GET /v1/distributors?sort=recent\|claimed&asset=&q=` | Direktori publik |

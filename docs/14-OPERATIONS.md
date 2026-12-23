@@ -24,6 +24,9 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 
 ## 2. Penanganan insiden
 
+**Setiap insiden yang memengaruhi dana**
+Dalam 1 jam setelah dikonfirmasi: `ops notice <teks>`. Teks biasa berbahasa Inggris, paling banyak 600 karakter: apa yang terjadi, siapa yang terdampak, apa yang harus dilakukan. Dalam beberapa detik ia tampil di atas setiap halaman web. Setelah selesai: `ops notice --clear`.
+
 **Usulan atau persetujuan yang tidak dikenal (kemungkinan kunci bocor)**
 1. Kunci yang masih aman segera `cancel` semua epoch `Proposed` dan `Review` yang tidak dikenal. Service melakukan ini otomatis untuk `UNEXPECTED_*`.
 2. Hentikan service yang kuncinya dicurigai.

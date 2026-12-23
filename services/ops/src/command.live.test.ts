@@ -1,3 +1,4 @@
+import { readSetting } from "@azara/db";
 import { opsRuns } from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
 import type { TestDatabase } from "@azara/db/testing";
@@ -6,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { z } from "zod";
 import { defineCommand } from "./command.ts";
 import type { Outcome } from "./command.ts";
+import notice from "./commands/notice.ts";
 import rehearsalReset from "./commands/rehearsal-reset.ts";
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
@@ -76,6 +78,18 @@ describe("every command", () => {
     expect(await rehearsalReset([], signal)).toBe(false);
     expect(await lastRun()).toMatchObject({ command: "rehearsal-reset", summary: { error: "rehearsal-reset only runs in rehearsal, and this is staging" } });
     expect(await database.app.db.$count(opsRuns)).toBeGreaterThan(1);
+  });
+
+  it("can put a notice on the website and take it away again", async () => {
+    const shown = () => readSetting(database.app.db, "notice");
+    expect(await notice(["Claims", "are", "open", "again."], signal)).toBe(true);
+    expect(await shown()).toEqual({ text: "Claims are open again.", since: expect.any(Number) as number });
+    expect(await notice([], signal)).toBe(false);
+    expect(await notice(["--remove"], signal)).toBe(false);
+    expect(await notice(["x".repeat(601)], signal)).toBe(false);
+    expect((await shown())?.text).toBe("Claims are open again.");
+    expect(await notice(["--clear"], signal)).toBe(true);
+    expect(await shown()).toBeNull();
   });
 
   it("is recorded only at the end when it creates the tables anew", async () => {

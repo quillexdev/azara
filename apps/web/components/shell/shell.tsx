@@ -8,6 +8,7 @@ import { parseTheme, THEME_COOKIE } from "@/lib/theme.ts";
 import { AutoRefresh } from "./auto-refresh.tsx";
 import { Footer } from "./footer.tsx";
 import { Header } from "./header.tsx";
+import { SiteNotice } from "./site-notice.tsx";
 import { SiteProvider } from "./site-provider.tsx";
 import { WalletDialog } from "./wallet-dialog.tsx";
 
@@ -33,6 +34,7 @@ export async function Shell({ children }: { children: ReactNode }) {
             </span>
           </p>
         )}
+        {config !== null && config.notice !== null && <SiteNotice notice={config.notice} />}
         <Header isClosed={closed} />
         <main className="flex-1 outline-none" id="main" tabIndex={-1}>
           {children}

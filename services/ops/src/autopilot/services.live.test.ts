@@ -95,7 +95,7 @@ it("waits until every service has noticed the contracts", async () => {
   await beat("attester", { state: "working" });
   await expect(ask()).rejects.toThrow("Trying again after a problem: the API answered with 503");
   const config = {
-    env: "staging", chainId: 46_630, factory: ops.config.factory, contractsReady: false, siteOpen: false, explorerUrl: null, operators: null, assets: [], periods: [],
+    env: "staging", chainId: 46_630, factory: ops.config.factory, contractsReady: false, siteOpen: false, notice: null, explorerUrl: null, operators: null, assets: [], periods: [],
     limits: Object.fromEntries([
       "roleDelay", "staleAfter", "minReviewPeriod", "maxReviewPeriod", "minClaimWindow", "maxClaimWindow", "startRange", "maxShares", "maxExcluded", "maxTransfers", "maxRecipients",
     ].map((name) => [name, 1])),

@@ -2,6 +2,7 @@
 import { LIMITS } from "@azara/chain/testing/azara";
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
+import { deleteSetting, writeSetting } from "@azara/db";
 import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { accountPayoutsResponse, configResponse, distributorsResponse, statsResponse } from "@azara/protocol/api";
@@ -30,7 +31,7 @@ describe("before the contracts exist", () => {
   it("the settings say so, and hold the limits that will apply", async () => {
     const config = await get(world.app, configResponse, "/v1/config");
     expect(config).toMatchObject({
-      env: "rehearsal", chainId: 46_630, factory: NOWHERE, contractsReady: false, siteOpen: true, operators: null, explorerUrl: null, periods: [60, 3_600],
+      env: "rehearsal", chainId: 46_630, factory: NOWHERE, contractsReady: false, siteOpen: true, notice: null, operators: null, explorerUrl: null, periods: [60, 3_600],
       version: "1.0.0", commit: world.context.commit,
     });
     expect(config.limits).toEqual({
@@ -67,6 +68,14 @@ describe("before the contracts exist", () => {
   it("an RPC that is down hides only what it cannot confirm", async () => {
     const config = await get(world.another({ client: rpc() }), configResponse, "/v1/config");
     expect(config.assets).toEqual([{ address: ZERO_ADDRESS, symbol: "ETH", name: "Ether", decimals: 18, maxPool: String(2n * ETHER) }]);
+  });
+
+  it("the settings hold what everybody has to know at the moment", async () => {
+    const notice = { text: "Claims are open again.", since: 1_798_000_000 };
+    await writeSetting(world.db, "notice", notice);
+    expect((await get(world.app, configResponse, "/v1/config")).notice).toEqual(notice);
+    await deleteSetting(world.db, "notice");
+    expect((await get(world.app, configResponse, "/v1/config")).notice).toBeNull();
   });
 
   it("production keeps its website closed and has its own limits", async () => {

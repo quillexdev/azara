@@ -19,6 +19,7 @@ const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   "drift-check": () => import("./commands/drift-check.ts"),
   "estimate-funding": () => import("./commands/estimate-funding.ts"),
   "gate-mainnet": () => import("./commands/gate-mainnet.ts"),
+  notice: () => import("./commands/notice.ts"),
   "preflight-rpc": () => import("./commands/preflight-rpc.ts"),
   "recompute-audit": () => import("./commands/recompute-audit.ts"),
   "rehearsal-fund": () => import("./commands/rehearsal-fund.ts"),

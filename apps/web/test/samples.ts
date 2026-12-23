@@ -9,7 +9,7 @@ export const USDG = { address: `0x${"d0".repeat(20)}`, symbol: "USDG", name: "Gl
 
 /** Production, as docs/03 section 4 and docs/13 section 5 describe it. */
 export const PRODUCTION: ConfigResponse = {
-  env: "production", chainId: 4663, factory: `0x${"fa".repeat(20)}`, contractsReady: true, siteOpen: true, explorerUrl: "https://explorer.example",
+  env: "production", chainId: 4663, factory: `0x${"fa".repeat(20)}`, contractsReady: true, siteOpen: true, notice: null, explorerUrl: "https://explorer.example",
   operators: { publisher: `0x${"a1".repeat(20)}`, attester: `0x${"a2".repeat(20)}` },
   assets: [ETH, USDG],
   periods: [DAY, 7 * DAY, 30 * DAY],
