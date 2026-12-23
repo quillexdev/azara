@@ -102,6 +102,27 @@ const flows = {
     await expect(page.getByRole("combobox", { name: "Order" })).toHaveValue("");
     return page;
   },
+  async "keeps what somebody types while a search is on its way"() {
+    const page = await open("/explore");
+    const search = page.getByRole("searchbox", { name: "Name, token symbol or address" });
+    const hasTyped = Promise.withResolvers();
+    await page.route(/\/explore\?q=rose/, async (route) => {
+      await hasTyped.promise;
+      await route.continue();
+    });
+    await search.fill("rose garden");
+    await page.getByRole("button", { name: "Search" }).click();
+    await search.fill("meadow");
+    hasTyped.resolve();
+    await expect(page.getByRole("link", { name: /Meadow/ })).toHaveCount(0);
+    await expect(page).toHaveURL(/q=rose\+garden$/);
+    await expect(search).toHaveValue("meadow");
+    await page.getByRole("button", { name: "Search" }).click();
+    await expect(page).toHaveURL(/q=meadow$/);
+    await page.goBack();
+    await expect(search).toHaveValue("rose garden");
+    return page;
+  },
   async "recomputes an epoch, and looks up a share"() {
     const page = await open(ROSE_6);
     const asked = [];

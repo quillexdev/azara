@@ -44,6 +44,8 @@ export function SearchForm({ action, label, shown, submit, className, children }
       if (typeof value === "string" && value.trim() !== "") query.set(name, value.trim());
     }
     const [path = "", text] = [action.split("#")[0], query.toString()];
+    // Its result has nothing new for the fields, and by then somebody may have typed the next one.
+    last.current = text;
     startTransition(() => {
       router.push(to(text === "" ? path : `${path}?${text}`), { scroll: false });
     });
