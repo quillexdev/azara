@@ -4,8 +4,9 @@
 import { chunk } from "@azara/db";
 import type { CancelledAs, Tx } from "@azara/db";
 import { chainEvents, claims, distributors, epochs, factories, fundings, sourceChecks, splitters } from "@azara/db/schema";
-import { distributorAbi, factoryAbi, splitterAbi } from "@azara/protocol/abi";
+import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
+import { distributorAbi, factoryAbi, splitterAbi } from "@azara/protocol/abi";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { decodeEventLog, encodeAbiParameters, erc20Abi, toEventSelector } from "viem";
 import type { Abi } from "viem";
@@ -195,7 +196,8 @@ async function applyDistributorEvent(tx: Tx, event: ChainEvent, collected: Colle
       await change({ owner: lower(args.newOwner), pendingOwner: null });
       break;
     case "OwnershipTransferStarted":
-      await change({ pendingOwner: lower(args.newOwner) });
+      // The zero address takes an offer back.
+      await change({ pendingOwner: args.newOwner === ZERO_ADDRESS ? null : lower(args.newOwner) });
       break;
     case "RolesScheduled": {
       const { publisher, attester, effectiveAt } = args;

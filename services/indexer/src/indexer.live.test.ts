@@ -162,6 +162,10 @@ describe("contract events", () => {
     await azara.call(ISSUER, address, distributorAbi, "schedulePolicy", [nextPolicy]);
     await azara.call(ISSUER, address, distributorAbi, "scheduleRoles", [chain.address(5), chain.address(6)]);
     await azara.call(ISSUER, address, distributorAbi, "transferOwnership", [chain.address(4)]);
+    await azara.call(ISSUER, address, distributorAbi, "transferOwnership", [ZERO_ADDRESS]);
+    await sync(db);
+    expect((await contents(db)).distributors.find((row) => row.address === address)?.pendingOwner).toBeNull();
+    await azara.call(ISSUER, address, distributorAbi, "transferOwnership", [chain.address(4)]);
     await sync(db);
     const pending = (await contents(db)).distributors.find((row) => row.address === address);
     expect(pending).toMatchObject({ pendingOwner: chain.address(4), pendingPolicy: { policyHash: nextPolicy }, policyHash });

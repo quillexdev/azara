@@ -13,6 +13,7 @@ import type { TestDatabase } from "@azara/db/testing";
 import { proofFor, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
 import { buildContracts } from "../contracts/build.ts";
 import type { ContractBuilds } from "../contracts/build.ts";
@@ -114,6 +115,22 @@ describe("the comparison of the database with the contracts", () => {
     ]));
     expect(outcome?.summary.differences).toHaveLength(4);
     expect(ops.alarms).toEqual([{ code: "DRIFT", message: expect.stringContaining("in the database and") as string }]);
+  });
+
+  it("covers everything else that a page shows about a distributor", async () => {
+    const [stranger, other]: [Address, Hex] = [newAddress(), `0x${"22".repeat(32)}`];
+    const changed = { owner: stranger, pendingOwner: stranger, publisher: stranger, attester: stranger, policyHash: other, nextPeriodStart: 7n };
+    await ops.db.update(distributors).set(changed).where(eq(distributors.address, quiet));
+    const outcome = await check();
+    expect(outcome?.summary.differences).toEqual(expect.arrayContaining([
+      { distributor: quiet, field: "owner", database: stranger, chain: chain.address(ISSUER) },
+      { distributor: quiet, field: "pendingOwner", database: stranger, chain: ZERO_ADDRESS },
+      { distributor: quiet, field: "publisher", database: stranger, chain: chain.address(PUBLISHER) },
+      { distributor: quiet, field: "attester", database: stranger, chain: chain.address(ATTESTER) },
+      { distributor: quiet, field: "policyHash", database: other, chain: HASH },
+      { distributor: quiet, field: "nextPeriodStart", database: "7", chain: String(period.periodStart) },
+    ]));
+    expect(outcome?.summary.differences).toHaveLength(6);
   });
 
   it("looks again before it says anything, because the indexer may be in the middle of a block", async () => {

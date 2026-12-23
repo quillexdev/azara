@@ -2,6 +2,7 @@
 // indexer builds the database from events, so a difference means that one was lost or misread.
 import { chunk } from "@azara/db";
 import { chainHead, distributors, epochs } from "@azara/db/schema";
+import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
 import { pause } from "@azara/shared";
@@ -17,7 +18,7 @@ const ASKED_AT_ONCE = 500;
 const SHOWN = 50;
 
 /** One value from the database, and how to ask the contract for the same. */
-type Value = { distributor: Address; field: string; value: bigint; ask: () => Promise<bigint> };
+type Value = { distributor: Address; field: string; value: string; ask: () => Promise<bigint | string> };
 export type Difference = { distributor: Address; field: string; database: string; chain: string };
 
 type Snapshot = { block: bigint; age: number; distributors: number; epochs: number; values: Value[] };
@@ -31,7 +32,10 @@ async function takeSnapshot({ db, client }: Source): Promise<Snapshot | null> {
       .from(chainHead);
     if (head === undefined) return null;
     const created = await tx
-      .select({ address: distributors.address, epochCount: distributors.epochCount })
+      .select({
+        address: distributors.address, epochCount: distributors.epochCount, nextPeriodStart: distributors.nextPeriodStart, owner: distributors.owner,
+        pendingOwner: distributors.pendingOwner, publisher: distributors.publisher, attester: distributors.attester, policyHash: distributors.policyHash,
+      })
       .from(distributors)
       .where(lte(distributors.createdBlock, head.block));
     const known = await tx
@@ -43,19 +47,20 @@ async function takeSnapshot({ db, client }: Source): Promise<Snapshot | null> {
     for (const { distributor, status, total, claimed } of known) {
       if (status === "proposed" || status === "review") reserved.set(distributor, (reserved.get(distributor) ?? 0n) + total - claimed);
     }
-    const values: Value[] = created.flatMap(({ address, epochCount }) => [
-      {
-        distributor: address, field: "epochCount", value: BigInt(epochCount),
-        ask: () => client.readContract({ ...at(address), functionName: "epochCount" }),
-      },
-      {
-        distributor: address, field: "reserved", value: reserved.get(address) ?? 0n,
-        ask: () => client.readContract({ ...at(address), functionName: "reserved" }),
-      },
-    ]);
+    const values: Value[] = created.flatMap(({ address, pendingOwner, ...row }) => {
+      // The names are those of the contract.
+      const stored = {
+        epochCount: row.epochCount, reserved: reserved.get(address) ?? 0n, nextPeriodStart: row.nextPeriodStart, owner: row.owner,
+        pendingOwner: pendingOwner ?? ZERO_ADDRESS, publisher: row.publisher, attester: row.attester, policyHash: row.policyHash,
+      };
+      return (Object.keys(stored) as (keyof typeof stored)[]).map((functionName) => ({
+        distributor: address, field: functionName, value: String(stored[functionName]),
+        ask: () => client.readContract({ ...at(address), functionName }),
+      }));
+    });
     for (const { distributor, id, claimed } of known) {
       values.push({
-        distributor, field: `claimed in epoch ${id}`, value: claimed,
+        distributor, field: `claimed in epoch ${id}`, value: String(claimed),
         ask: async () => (await client.readContract({ ...at(distributor), functionName: "epoch", args: [BigInt(id)] })).claimed,
       });
     }
@@ -69,7 +74,8 @@ async function compare(values: readonly Value[], signal: AbortSignal): Promise<D
     signal.throwIfAborted();
     const answers = await Promise.all(part.map(({ ask }) => ask()));
     part.forEach(({ distributor, field, value }, i) => {
-      if (answers[i] !== value) differences.push({ distributor, field, database: String(value), chain: String(answers[i]) });
+      const answer = String(answers[i]).toLowerCase(); // addresses come with a checksum
+      if (answer !== value) differences.push({ distributor, field, database: value, chain: answer });
     });
   }
   return differences;
