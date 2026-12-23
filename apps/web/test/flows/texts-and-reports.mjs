@@ -188,6 +188,28 @@ const openFlows = {
     await waitUntil(page, "Deploying and testing. Nothing to do.");
     return page;
   },
+  async "brings a notice to an open page within a minute, and takes it away again"() {
+    const page = await open("/docs", { hasClock: true });
+    // The page counts its minute from the moment its scripts run.
+    await page.waitForLoadState("networkidle");
+    const shown = page.getByRole("complementary", { name: "Notice from Azara" });
+    await expect(shown).toHaveCount(0);
+    let notice = { text: "Claims are slow today.", since: 1_790_000_000 };
+    await page.route("**/v1/config", async (route) => {
+      if (notice === "silence") return await route.abort();
+      const response = await route.fetch();
+      return await route.fulfill({ response, json: { ...(await response.json()), notice } });
+    });
+    await page.clock.runFor(60_000);
+    await expect(shown).toContainText("Claims are slow today.");
+    // No answer is no reason to take it away.
+    notice = "silence";
+    await page.clock.runFor(120_000);
+    await expect(shown).toBeVisible();
+    notice = null;
+    await expect.poll(async () => { await page.clock.runFor(ROUND_MS); return await shown.count(); }).toBe(0);
+    return page;
+  },
   async "keeps an open page while the network is away, and refreshes it afterwards"() {
     const path = `/d/${address("distributor Rose Garden")}`;
     const page = await open(path, { hasClock: true });

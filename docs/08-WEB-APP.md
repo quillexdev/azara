@@ -32,6 +32,8 @@ Semua rute dirender dinamis karena CSP memakai nonce. Yang di-cache adalah data 
 
 Navigasi atas: **Explore · Claim · Create · Docs** dan tombol dompet. Kaki halaman: Security, Status, Verify, API, GitHub, Terms, Privacy, dan alamat factory dengan tautan explorer.
 
+Pengumuman dari `ops notice` tampil di atas kepala setiap halaman, dengan judul `Notice from Azara` dan waktunya. Halaman yang sudah terbuka menampilkannya dalam semenit (`16` D-116).
+
 ### Sebelum kontrak ada (`contractsReady = false`)
 
 Situs staging sudah terbuka penuh pada akhir Run 1, sebelum kontrak ter-deploy. Perilakunya:

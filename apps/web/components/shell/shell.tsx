@@ -34,7 +34,7 @@ export async function Shell({ children }: { children: ReactNode }) {
             </span>
           </p>
         )}
-        {config !== null && config.notice !== null && <SiteNotice notice={config.notice} />}
+        <SiteNotice first={config?.notice ?? null} />
         <Header isClosed={closed} />
         <main className="flex-1 outline-none" id="main" tabIndex={-1}>
           {children}
