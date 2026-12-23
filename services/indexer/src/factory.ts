@@ -1,5 +1,6 @@
 import { blockTime } from "@azara/chain/blocks";
 import { creationBlock } from "@azara/chain/explorer";
+import type { ChainConfig } from "@azara/chain/config";
 import type { Explorer } from "@azara/chain/explorer";
 import type { Db } from "@azara/db";
 import { chainCursors, factories, settings, sourceChecks } from "@azara/db/schema";
@@ -21,7 +22,15 @@ export async function noteWaiting(db: Db, client: PublicClient, factory: Address
   await db.insert(settings).values({ key: waitKey(factory), value: { block: number.toString() } }).onConflictDoNothing();
 }
 
-/** Adds the factory that new distributors come from. Older factories stay and are still read. */
+/** Adds the factory that new distributors come from, and those before it, which are read as well. */
+export async function registerFactories(
+  context: Parameters<typeof registerFactory>[0], { chainId, factory, olderFactories }: Pick<ChainConfig, "chainId" | "factory" | "olderFactories">,
+): Promise<void> {
+  for (const address of [factory, ...olderFactories]) await registerFactory(context, chainId, address);
+  await context.db.update(factories).set({ retired: ne(factories.address, factory) });
+}
+
+/** Does nothing for a factory that is known already. */
 export async function registerFactory(
   { db, client, explorer }: { db: Db; client: PublicClient; explorer: Explorer | null },
   chainId: number,
@@ -66,7 +75,6 @@ export async function registerFactory(
         maxClaimWindow: String(maxClaimWindow),
       },
     });
-    await tx.update(factories).set({ retired: true }).where(ne(factories.address, address));
     // Reading some blocks twice changes nothing, so an older cursor simply goes back.
     await tx
       .insert(chainCursors)

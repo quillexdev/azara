@@ -79,7 +79,7 @@ export function addPolicies(app: App, { config, db }: ApiContext, preflight: Pre
   }
 
   async function checkToken({ token, periodSeconds }: HoldersPolicy, visitor: string): Promise<void> {
-    const { token: info, reasons: [reason], projections } = await preflight.measure(token, visitor);
+    const { token: info, reasons: [reason], projections } = await preflight(token, visitor);
     if (reason !== undefined || info === null) throw new TokenNotEligible(reason ?? "NOT_ERC20");
     const isQuiet = projections.some((projection) => projection.periodSeconds === Number(periodSeconds) && projection.fits);
     if (!isQuiet) throw new TokenNotEligible("CAPACITY");

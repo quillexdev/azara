@@ -8,7 +8,7 @@
 // Secrets travel through standard input and are never printed. Nothing is deployed: `railway up`
 // and `vercel deploy` do that.
 //
-// The owner may name RPC servers and a webhook for alarms in the file owner.env, see docs/00.
+// The owner may name RPC servers, a webhook for alarms and other limits in the file owner.env, see docs/00.
 // What somebody sets in Railway itself is replaced here, so that file is the place for it.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -22,6 +22,7 @@ const REGION = "iad";
 const GB = 1_000_000_000;
 const CHAIN = "http://chain.railway.internal:8545";
 
+/** When a factory is replaced, the address of the old one goes into `olderFactories` of its environment. */
 const ENVIRONMENTS = {
   rehearsal: {
     id: "50914331-8239-4a1e-8561-adbb99ea86da",
@@ -122,6 +123,9 @@ const owner = readOwner();
 const withOwner = (key, others) => (name === "production" && owner[key] !== undefined ? `${owner[key]},${others}` : others);
 const rpcA = withOwner("RPC_URL_PRIMARY", environment.rpcA);
 const rpcB = withOwner("RPC_URL_SECONDARY", environment.rpcB);
+/** Only the owner raises the limits of docs/13 section 5. */
+const maxPool = name === "production" && owner.MAX_POOL !== undefined ? owner.MAX_POOL : environment.maxPool;
+if (!/^ETH=[\d.]+,WETH=[\d.]+,\w+=[\d.]+$/.test(maxPool)) fail("MAX_POOL in owner.env must look like ETH=2,WETH=2,USDG=5000");
 const commitAt = rest.indexOf("--commit");
 const commit = commitAt >= 0 ? rest[commitAt + 1] : run("git", ["rev-parse", "HEAD"]).trim();
 if (!/^[0-9a-f]{40}$/.test(commit ?? "")) fail("--commit needs the full hash of a commit");
@@ -211,8 +215,9 @@ const common = {
 const chain = {
   CHAIN_ID: String(environment.chainId),
   FACTORY_ADDRESS: wallets.AzaraFactory,
+  OLDER_FACTORIES: (environment.olderFactories ?? []).join(","),
   SUPPORTED_ASSETS: environment.assets(wallets),
-  MAX_POOL: environment.maxPool,
+  MAX_POOL: maxPool,
   ALLOWED_PERIODS: environment.periods,
   EXPLORER_URL: environment.explorer[0],
   EXPLORER_API_URL: environment.explorer[1],
@@ -250,6 +255,8 @@ const variables = {
     ...kept("ops", "MIGRATOR_DB_PASSWORD"),
     ...kept("ops", "SITE_PREVIEW_SECRET"),
     INTERNAL_HMAC_SECRET: "${{api.INTERNAL_HMAC_SECRET}}",
+    // Only to look for it in public files.
+    SITE_SERVER_KEY: "${{api.SITE_SERVER_KEY}}",
     PUBLISHER_ADDRESS: wallets.Publisher,
     ATTESTER_ADDRESS: wallets.Attester,
     WEB_URL: environment.web.url,

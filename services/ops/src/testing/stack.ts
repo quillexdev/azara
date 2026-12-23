@@ -187,7 +187,7 @@ export async function startStack({ appEnv = "rehearsal", isEmpty = false, hasWeb
       ...app, ...site, ...passwords, ...secretsOf("ops"), PORT: await somePort(),
       RPC_URLS_A: `${chainUrl}/ops`, RPC_URLS_B: rpcB, DATABASE_ADMIN_URL: databaseUrl("postgres", ""),
       PUBLISHER_ADDRESS: Publisher, ATTESTER_ADDRESS: Attester, WEB_URL: site.WEB_ORIGIN,
-      SITE_PREVIEW_SECRET: previewSecret, INTERNAL_HMAC_SECRET: peerSecret, ...(isRehearsal ? { CHAIN_ADMIN_SECRET: chainSecret } : {}),
+      SITE_PREVIEW_SECRET: previewSecret, SITE_SERVER_KEY: siteKey, INTERNAL_HMAC_SECRET: peerSecret, ...(isRehearsal ? { CHAIN_ADMIN_SECRET: chainSecret } : {}),
     };
     const ops = (...command: string[]) => run(process.execPath, ["services/ops/src/main.ts", ...command], env);
     await succeed("database-setup", ops("database-setup"));

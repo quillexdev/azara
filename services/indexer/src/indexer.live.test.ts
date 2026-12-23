@@ -3,7 +3,7 @@ import type { TestChain } from "@azara/chain/testing/anvil";
 import { deployAzara, ISSUER, PUBLISHER } from "@azara/chain/testing/azara";
 import type { Azara } from "@azara/chain/testing/azara";
 import {
-  chainCursors, chainEvents, claims, contractArtifacts, distributors, epochs, fundings, policies, sourceChecks, splitters, tokens,
+  chainCursors, chainEvents, claims, contractArtifacts, distributors, epochs, factories, fundings, policies, sourceChecks, splitters, tokens,
 } from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
 import type { TestDatabase } from "@azara/db/testing";
@@ -22,7 +22,7 @@ import type { PublicClient } from "viem";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { syncContracts } from "./contracts.ts";
 import { rebuild } from "./events.ts";
-import { noteWaiting, registerFactory } from "./factory.ts";
+import { noteWaiting, registerFactories, registerFactory } from "./factory.ts";
 import { prune } from "./jobs/prune.ts";
 import { verifySources } from "./jobs/verify-source.ts";
 import { followedTokens, neededFrom, readPayers, syncTokens } from "./token.ts";
@@ -97,6 +97,17 @@ const people = (count: number) =>
   Array.from({ length: count }, (_, i) => ({ account: `0x${(i + 1).toString(16).padStart(40, "e")}` as const, share: BigInt(i + 1) }));
 
 describe("contract events", () => {
+  it("of a factory that was replaced are found as well, also from nothing", async () => {
+    const newer = await deployAzara(chain);
+    const { address } = await azara.createDistributor({ policyHash: hashPolicy(fixedPolicy(people(2))), startAt: await chain.now() });
+    const db = await newDatabase();
+    await registerFactories({ db, client: chain.reader, explorer: null }, { chainId: 46_630, factory: newer.factory, olderFactories: [azara.factory] });
+    await sync(db);
+    expect((await contents(db)).distributors.map((row) => row.address)).toContain(address);
+    const rows = await db.select().from(factories);
+    expect(new Map(rows.map((row) => [row.address, row.retired]))).toEqual(new Map([[newer.factory, false], [azara.factory, true]]));
+  });
+
   it("lead to the state of the contracts, step by step and from zero", async () => {
     const db = await newDatabase();
     await start(db);

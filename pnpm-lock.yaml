@@ -500,6 +500,9 @@ importers:
       '@azara/shared':
         specifier: workspace:*
         version: link:../_shared
+      '@openzeppelin/merkle-tree':
+        specifier: 1.0.8
+        version: 1.0.8
       '@playwright/test':
         specifier: 1.66.1
         version: 1.66.1

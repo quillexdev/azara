@@ -46,7 +46,7 @@ export async function setUpTreasury(
   const operators = options.operators?.(address) ?? { publisher: newAddress(), attester: newAddress() };
   const minter = appEnv === "production" ? null : newAddress();
   const config: ChainConfig = {
-    appEnv, chainId: 46_630, factory: plan[0].address, assets: [], allowedPeriods: [60n], safeMode: { kind: "age", seconds: 0n },
+    appEnv, chainId: 46_630, factory: plan[0].address, olderFactories: [], assets: [], allowedPeriods: [60n], safeMode: { kind: "age", seconds: 0n },
     explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 1_000, maxTransfers: 500_000, maxRecipients: 100_000, ...options.config,
   };
   return {

@@ -45,15 +45,16 @@ export async function noteStart(db: Db, client: PublicClient, factory: Address):
  */
 export async function syncDistributors(
   { db, client, explorer }: { db: Db; client: PublicClient; explorer: Explorer | null },
-  newest: Address,
+  { factory: newest, olderFactories }: Pick<ChainConfig, "factory" | "olderFactories">,
   signal: AbortSignal,
 ): Promise<void> {
   const cursors = await db.select().from(chainCursors).where(like(chainCursors.stream, `${FACTORY}%`));
   const known = cursors.map(({ stream, nextBlock }) => ({ factory: stream.slice(FACTORY.length) as Address, nextBlock }));
-  if (!known.some(({ factory }) => factory === newest)) {
-    const nextBlock = await creationBlock(client, newest, explorer, { patient: true });
-    await db.insert(chainCursors).values({ stream: streamOf(newest), startBlock: nextBlock, nextBlock });
-    known.push({ factory: newest, nextBlock });
+  for (const added of [newest, ...olderFactories]) {
+    if (known.some(({ factory }) => factory === added)) continue;
+    const nextBlock = await creationBlock(client, added, explorer, { patient: true });
+    await db.insert(chainCursors).values({ stream: streamOf(added), startBlock: nextBlock, nextBlock });
+    known.push({ factory: added, nextBlock });
   }
   const latest = await client.getBlockNumber();
   for (const { factory, nextBlock } of known) {

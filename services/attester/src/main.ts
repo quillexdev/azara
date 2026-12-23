@@ -97,7 +97,7 @@ await startService({
     const task = { signal, log, alert };
     await Promise.all([
       repeat({ ...task, name: "attest", everyMs, limitMs: 20 * MINUTE }, async (round) => {
-        await syncDistributors({ db, client, explorer }, config.factory, round);
+        await syncDistributors({ db, client, explorer }, config, round);
         states = await readStates(context);
         report({ served: states.length });
         await attestRound(context, states, round);

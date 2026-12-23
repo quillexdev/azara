@@ -14,6 +14,7 @@
     "@azara/db": "workspace:*",
     "@azara/protocol": "workspace:*",
     "@azara/shared": "workspace:*",
+    "@openzeppelin/merkle-tree": "1.0.8",
     "@playwright/test": "1.66.1",
     "drizzle-orm": "0.45.4",
     "lighthouse": "13.9.1",

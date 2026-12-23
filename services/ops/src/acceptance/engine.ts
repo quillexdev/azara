@@ -7,18 +7,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AppEnv } from "@azara/chain/config";
 import type { Db } from "@azara/db";
-import { AzaraError, computeEpoch, ENGINE_EXIT_CODES, isEngineErrorCode, writeLedger, writeResult } from "@azara/protocol";
+import { computeEpoch, isEngineErrorCode, readLedgerHeader, writeLedger, writeResult } from "@azara/protocol";
 import { breakLedger, Random, randomLedger } from "@azara/protocol/testing/random";
+import { StandardMerkleTree } from "@openzeppelin/merkle-tree";
 import { z } from "zod";
 import { readBeats } from "../autopilot/services.ts";
 import type { Outcome, Run } from "../command.ts";
+import { askFirst, askSecond, ENGINE, ENGINE_FOLDER } from "../engines.ts";
 import { must, mustEqual } from "./check.ts";
 import { runProgram } from "./programs.ts";
 import { runScenarios, stageOf } from "./runner.ts";
 import type { Notes, Scenario } from "./runner.ts";
 
-const FOLDER = fileURLToPath(new URL("../../../../engine/", import.meta.url));
-const ENGINE = path.join(FOLDER, "azara_engine");
 const LARGE_LEDGER = fileURLToPath(new URL("../../../../packages/protocol/src/testing/large.ts", import.meta.url));
 
 const RANDOM_LEDGERS = 2_000;
@@ -29,27 +29,16 @@ const LIMIT_MS = 60_000;
 
 type Bench = { db: Db; signal: AbortSignal };
 
-/** What an engine says: the text of the result, or the name of the error. */
-function askFirst(ledger: Uint8Array): string {
-  try {
-    return new TextDecoder().decode(writeResult(computeEpoch(ledger)));
-  } catch (error) {
-    if (error instanceof AzaraError && isEngineErrorCode(error.code)) return error.code;
-    throw error;
-  }
-}
-
-async function askSecond(ledger: Uint8Array, signal: AbortSignal): Promise<string> {
-  const { exitCode, output, complaint } = await runProgram(ENGINE, [], { input: ledger, env: {}, limitMs: LIMIT_MS, signal });
-  if (exitCode === 0) return output.toString("utf8");
-  const code = complaint.trim();
-  must(isEngineErrorCode(code) && ENGINE_EXIT_CODES[code] === exitCode && output.length === 0, `the engine ended with ${exitCode} and says "${code}"`);
-  return code;
+/** What OpenZeppelin's library makes of the same payouts. Its tree is the one that docs/04 section 9 asks for. */
+function officialRoot(ledger: Uint8Array): string {
+  const { chainId, distributor, epochId } = readLedgerHeader(ledger);
+  const leaves = computeEpoch(ledger).payouts.map(({ account, amount }) => [chainId, distributor, epochId, account, amount]);
+  return StandardMerkleTree.of(leaves, ["uint256", "address", "uint256", "address", "uint256"]).root;
 }
 
 /** The attester says in every heartbeat which engine it runs. */
 async function checkRelease({ db }: Bench, { evidence }: Notes): Promise<void> {
-  const read = (name: string) => readFile(path.join(FOLDER, name));
+  const read = (name: string) => readFile(path.join(ENGINE_FOLDER, name));
   const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
   const [engine, verdict, release] = await Promise.all([read("azara_engine"), read("verdict.json"), read("release.json")]);
   const { tag, engineSha256, verdictSha256 } = z
@@ -62,7 +51,7 @@ async function checkRelease({ db }: Bench, { evidence }: Notes): Promise<void> {
 }
 
 async function repeatVectors({ signal }: Bench, { evidence }: Notes): Promise<void> {
-  const folder = path.join(FOLDER, "vectors");
+  const folder = path.join(ENGINE_FOLDER, "vectors");
   const read = (name: string) => readFile(path.join(folder, name));
   const names = (await readdir(folder)).filter((name) => name.endsWith(".ledger")).sort();
   const broken = z.array(z.object({ name: z.string(), code: z.string(), ledger: z.string() })).parse(JSON.parse((await read("errors.json")).toString("utf8")));
@@ -87,6 +76,7 @@ async function compareRandom({ signal }: Bench, { evidence }: Notes): Promise<vo
     const [first, second] = [askFirst(ledger), await askSecond(ledger, signal)];
     must(first === second, `the engines differ on ledger ${index} of seed ${seed}. The first says ${first.slice(0, 500)}, and the second ${second.slice(0, 500)}`);
     const kind = isEngineErrorCode(first) ? first : "result";
+    if (kind === "result") must(first.includes(`\nroot,${officialRoot(ledger)}\n`), `the root of ledger ${index} of seed ${seed} is not the one of OpenZeppelin's library`);
     answers.set(kind, (answers.get(kind) ?? 0) + 1);
   };
   for (let start = 0; start < RANDOM_LEDGERS; start += AT_ONCE) {

@@ -67,13 +67,11 @@ export type Measured = {
   at: BlockTime;
 };
 
-/** `visitor` is who asks. Nobody can have more than a few tokens checked at the same time. */
-export type Preflight = {
-  /** What decides whether a policy may name the token. */
-  measure(token: Address, visitor: string): Promise<Measured>;
-  /** Also finds contracts that hold the token, and compares its balances with its transfers. */
-  inspect(token: Address, visitor: string): Promise<Measured & Contracts>;
-};
+/**
+ * Counts the transfers of a token, compares its balances with them, and finds the contracts that
+ * hold it. `visitor` is who asks. Nobody can have more than a few tokens checked at the same time.
+ */
+export type Preflight = (token: Address, visitor: string) => Promise<Measured & Contracts>;
 
 export function createPreflight({ config, db, strangers: client, explorer, log }: ApiContext): Preflight {
   /** docs/02 section 7: a token may use 60% of what one epoch can hold, so that it can grow. */
@@ -95,16 +93,13 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
     return result;
   }
 
-  return {
-    measure,
-    async inspect(token, visitor) {
-      const startedAt = Date.now();
-      const result = await measure(token, visitor);
-      if (result.reasons.length > 0) return { ...result, ...NO_CONTRACTS };
-      const work = held(token, () => inTurn(visitor, () => findContracts(token, result)));
-      const found = await fromChain(work, Math.max(startedAt + ANSWER_WITHIN_MS - Date.now(), 1));
-      return found === null ? { ...refuse(result, "BALANCES_DONT_RECONCILE"), ...NO_CONTRACTS } : { ...result, ...found };
-    },
+  return async (token, visitor) => {
+    const startedAt = Date.now();
+    const result = await measure(token, visitor);
+    if (result.reasons.length > 0) return { ...result, ...NO_CONTRACTS };
+    const work = held(token, () => inTurn(visitor, () => findContracts(token, result)));
+    const found = await fromChain(work, Math.max(startedAt + ANSWER_WITHIN_MS - Date.now(), 1));
+    return found === null ? { ...refuse(result, "BALANCES_DONT_RECONCILE"), ...NO_CONTRACTS } : { ...result, ...found };
   };
 
   /** Asks the token about itself and counts what it did in the last 24 hours. */

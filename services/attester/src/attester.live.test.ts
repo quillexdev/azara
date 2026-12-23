@@ -72,7 +72,7 @@ async function start(azara: Azara, options: Options = {}) {
     await registerFactory({ db: database.app.db, client: chain.reader, explorer: null }, 46_630, azara.factory);
   }
   const config: ChainConfig = {
-    appEnv: "rehearsal", chainId: 46_630, factory: azara.factory, allowedPeriods: [PERIOD], safeMode: { kind: "age", seconds: 0n },
+    appEnv: "rehearsal", chainId: 46_630, factory: azara.factory, olderFactories: [], allowedPeriods: [PERIOD], safeMode: { kind: "age", seconds: 0n },
     explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 1_000, maxTransfers, maxRecipients: 100_000,
     assets: [ZERO_ADDRESS, ...assets].map((address) => ({ address, symbol: "X", name: "X", decimals: 18, maxPool: 2n * ETHER })),
   };
@@ -105,7 +105,7 @@ async function start(azara: Azara, options: Options = {}) {
   };
   /** Finds its distributors, and reads the transfers of their tokens. In the service, another loop does this. */
   const read = async () => {
-    await syncDistributors({ db, client, explorer: null }, azara.factory, signal);
+    await syncDistributors({ db, client, explorer: null }, config, signal);
     const states = await readStates(context);
     const safe = await safeBlock(client, config.safeMode).catch(() => null);
     if (safe !== null) await syncTokens(follow, states, safe, signal);
@@ -326,16 +326,20 @@ describe("an honest epoch", () => {
     const services = await start(older);
     expect(await services.attest()).toEqual([]);
     await registerFactory({ db: services.app, client: chain.reader, explorer: null }, 46_630, azara.factory);
-    await syncDistributors({ db: services.db, client: chain.reader, explorer: null }, azara.factory, signal);
+    await syncDistributors({ db: services.db, client: chain.reader, explorer: null }, { factory: azara.factory, olderFactories: [] }, signal);
     // Nobody can stop the older one from creating more.
     const [late, ours] = [await open(older, services, fixed()), await open(azara, services, fixed())];
     await chain.wait(PERIOD);
     await services.publish();
-    await syncDistributors({ db: services.db, client: chain.reader, explorer: null }, azara.factory, signal);
+    await syncDistributors({ db: services.db, client: chain.reader, explorer: null }, { factory: azara.factory, olderFactories: [] }, signal);
     const states = await readStates(services.context);
     expect(states.map(({ address }) => address).sort()).toEqual([late, ours].sort());
     await attestRound(services.context, states, signal);
     expect([await statusOf(late), await statusOf(ours)]).toEqual(["Review", "Review"]);
+    // An empty database knows nothing about the older one, unless somebody tells the service.
+    const empty = await start(azara);
+    await syncDistributors({ db: empty.db, client: chain.reader, explorer: null }, { factory: azara.factory, olderFactories: [older.factory] }, signal);
+    expect((await empty.db.select().from(knownDistributors)).map(({ address }) => address).sort()).toEqual([late, ours].sort());
   });
 
   it("is confirmed when an old epoch was closed after the publisher had looked", async () => {
@@ -515,7 +519,7 @@ describe("a false proposal", () => {
     const { distributor, policy } = await withHolders(azara, services);
     await forge(azara, services, distributor, policy, { input: (input) => ({ ...input, epochId: 2n }) });
     expect(await statusOf(distributor)).toBe("Proposed");
-    await syncDistributors({ db: services.db, client: chain.reader, explorer: null }, azara.factory, signal);
+    await syncDistributors({ db: services.db, client: chain.reader, explorer: null }, { factory: azara.factory, olderFactories: [] }, signal);
     await attestRound(services.context, await readStates(services.context), signal);
     expect(await statusOf(distributor)).toBe("Cancelled");
     expect((await services.reviews(distributor))[0]?.checks.filter(({ passed }) => !passed).map(({ id }) => id)).toEqual(["A3"]);
@@ -604,7 +608,7 @@ describe("trouble of its own", () => {
     const { distributor } = await withHolders(azara, services);
     await services.publish();
     const states = await readStates(services.context); // nobody knows the distributor yet
-    await syncDistributors({ db: services.db, client: chain.reader, explorer: null }, azara.factory, signal);
+    await syncDistributors({ db: services.db, client: chain.reader, explorer: null }, { factory: azara.factory, olderFactories: [] }, signal);
     const search = vi.spyOn(services.context.finder, "firstAtOrAfter");
     await attestRound(services.context, await readStates(services.context), signal);
     expect(states).toEqual([]);
@@ -790,14 +794,12 @@ describe("somebody who can write into its database", () => {
       sender: chain.address(ATTESTER), purpose: `attest:${distributor}:${id}:${dataHash}`, toAddress: distributor, value: 0n, status: "queued",
       data: encodeFunctionData({ abi: distributorAbi, functionName: "attest", args: [id, root, dataHash] }),
     });
-    const before = await transactionsOf(ATTESTER);
-    await services.attest();
-    expect(await statusOf(distributor)).toBe("Proposed");
-    expect(await transactionsOf(ATTESTER)).toBe(before);
-    await services.hurry();
     await services.attest();
     expect(await statusOf(distributor)).toBe("Cancelled");
     expect(services.alerts).toEqual(["ATTESTER_REJECTED"]);
+    const sent = await services.db.select({ purpose: outboxTxs.purpose, status: outboxTxs.status, hash: outboxTxs.hash }).from(outboxTxs);
+    expect(sent.find(({ purpose }) => purpose.startsWith("attest:"))).toMatchObject({ status: "failed", hash: null });
+    expect(sent.find(({ purpose }) => purpose.startsWith("cancel:"))).toMatchObject({ status: "confirmed" });
   });
 
   it("cannot make its key pay anybody", () => {

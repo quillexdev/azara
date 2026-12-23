@@ -7,7 +7,7 @@ import { createKeeper } from "@azara/chain/transfers";
 import { createTransferStore } from "@azara/db";
 import { connect, createWatch, repeat, startService, waitForFactory } from "@azara/shared";
 import { storeHead, syncContracts } from "./contracts.ts";
-import { noteWaiting, registerFactory } from "./factory.ts";
+import { noteWaiting, registerFactories } from "./factory.ts";
 import { prune } from "./jobs/prune.ts";
 import { verifySources } from "./jobs/verify-source.ts";
 import { syncTokens } from "./token.ts";
@@ -29,7 +29,7 @@ await startService({
       await storeHead(db, await blockTime(client, "latest"), await safeBlock(client, config.safeMode));
       await noteWaiting(db, client, config.factory);
     });
-    await registerFactory({ db, client, explorer }, config.chainId, config.factory);
+    await registerFactories({ db, client, explorer }, config);
     log.info({ factory: config.factory }, "following the contracts");
 
     const watch = createWatch(alert, "INDEXER_LAG");

@@ -64,7 +64,7 @@ export async function createWorld(chain: TestChain, change: Partial<Omit<ApiCont
   const azara = await deployAzara(chain);
   const usd = await azara.deployToken("StagingUSD");
   const config: ChainConfig = {
-    appEnv: "rehearsal", chainId: 46_630, factory: azara.factory, allowedPeriods: [60n, PERIOD],
+    appEnv: "rehearsal", chainId: 46_630, factory: azara.factory, olderFactories: [], allowedPeriods: [60n, PERIOD],
     safeMode: { kind: "age", seconds: 0n }, explorerUrl: null, explorerApiUrl: null, requestsPerSecond: 1_000,
     maxTransfers: 500_000, maxRecipients: 100_000,
     assets: [

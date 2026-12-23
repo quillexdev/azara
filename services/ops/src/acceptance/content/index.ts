@@ -3,13 +3,14 @@ import type { AppEnv } from "@azara/chain/config";
 import type { Db } from "@azara/db";
 import { epochs, payouts, profiles, tokens } from "@azara/db/schema";
 import { ZERO_ADDRESS } from "@azara/protocol";
-import { configResponse } from "@azara/protocol/api";
+import { configResponse, launchResponse } from "@azara/protocol/api";
 import { pause } from "@azara/shared";
 import { desc, eq, notLike } from "drizzle-orm";
 import type { z } from "zod";
 import { withBrowser } from "../../autopilot/browser.ts";
 import type { Outcome, Run } from "../../command.ts";
 import { peerAccess, siteAccess } from "../../context.ts";
+import { planContracts } from "../../contracts/plan.ts";
 import { must, mustEqual, present } from "../check.ts";
 import { EVERYWHERE, once, runScenarios, stageOf } from "../runner.ts";
 import type { Notes, Scenario } from "../runner.ts";
@@ -79,9 +80,15 @@ async function speakEnglish({ passages }: Reader, { evidence }: Notes): Promise<
 /** The other network has its own factory and its own test money, and its API says where they are. */
 async function keepNetworksApart({ run: { env, signal }, read }: Reader, { evidence }: Notes): Promise<void> {
   const peer = present(env.PEER_API_URL, "PEER_API_URL is missing");
-  const response = await fetch(`${peer}/v1/config`, { signal: AbortSignal.any([signal, AbortSignal.timeout(ANSWER_WITHIN_MS)]) });
-  const { factory, assets } = configResponse.parse(await response.json());
-  const strange = ["testnet", "46630", factory, ...assets.map(({ address }) => address).filter((address) => address !== ZERO_ADDRESS)];
+  const ask = async (path: string): Promise<unknown> =>
+    await (await fetch(`${peer}${path}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(ANSWER_WITHIN_MS)]) })).json();
+  const { factory, assets } = configResponse.parse(await ask("/v1/config"));
+  const { testnet: { address: treasury } } = launchResponse.parse(await ask("/v1/launch"));
+  // Not every test asset is one that Azara pays out, but the Treasury has created all of them.
+  const created = planContracts("staging", treasury).map(({ address }) => address);
+  must(created.includes(factory), `the Treasury ${treasury} doesn't create the factory ${factory}, so its contracts are unknown`);
+  const paid = assets.map(({ address }) => address).filter((address) => address !== ZERO_ADDRESS);
+  const strange = [...new Set(["testnet", "46630", treasury, ...created, ...paid])];
   const { pages, scripts } = await read();
   const files = [...pages.map(({ path, html, texts }) => [path, [html, ...texts].join("\n")] as const), ...scripts];
   const found = files.flatMap(([name, text]) => strange.filter((word) => text.toLowerCase().includes(word.toLowerCase())).map((word) => `${word} in ${name}`));

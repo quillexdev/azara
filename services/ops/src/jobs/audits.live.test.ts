@@ -1,10 +1,13 @@
-// The two jobs that compare what Azara says with what the contracts say: `drift-check` looks at the
-// database, and `recompute-audit` at the ledgers that the API hands out.
+// What compares Azara's own records with the contracts: `drift-check` looks at the database,
+// `recompute-audit` at the ledgers that the API hands out, and `compare-engines` at a single one.
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
 import { ATTESTER, deployAzara, ISSUER, PUBLISHER } from "@azara/chain/testing/azara";
 import type { Azara } from "@azara/chain/testing/azara";
-import { chainHead, distributors, epochs } from "@azara/db/schema";
+import { chainHead, distributors, epochs, ledgers } from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
 import type { TestDatabase } from "@azara/db/testing";
 import { proofFor, ZERO_ADDRESS } from "@azara/protocol";
@@ -13,6 +16,7 @@ import { distributorAbi } from "@azara/protocol/abi";
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
 import { buildContracts } from "../contracts/build.ts";
 import type { ContractBuilds } from "../contracts/build.ts";
+import { compareEngines } from "../engines.ts";
 import { openTestOps } from "../testing/environment.ts";
 import type { TestOps } from "../testing/environment.ts";
 import { startServer } from "../testing/server.ts";
@@ -172,5 +176,34 @@ describe("the audit of the published ledgers", () => {
     expect(await audit()).toMatchObject({ passed: true });
     await ops.db.update(epochs).set({ publisher: newAddress() });
     expect(await audit()).toBeNull();
+  });
+});
+
+describe("the comparison of both engines", () => {
+  const compare = () => compareEngines({ db: ops.db, client: chain.reader, signal }, paying, 1n);
+  const store = async (body: Uint8Array) => {
+    await ops.db.delete(ledgers);
+    await ops.db.insert(ledgers).values({ dataHash: epoch.dataHash, bodyGzip: gzipSync(body), rawBytes: body.length, resultGzip: new Uint8Array(), tree: new Uint8Array() });
+  };
+
+  beforeAll(() => {
+    execFileSync("node", [fileURLToPath(new URL("../../../attester/fetch-engine.mjs", import.meta.url))], { stdio: "inherit" });
+  });
+
+  it("shows what each of them makes of the ledger of an epoch, and what the contract says", async () => {
+    await store(epoch.ledger);
+    const { passed, summary } = await compare();
+    expect(passed).toBe(true);
+    expect(summary).toMatchObject({ status: "Open", enginesAgree: true, proposed: [`root,${epoch.root}`, `total,${epoch.total}`] });
+    expect(summary.second).toEqual(summary.first);
+    expect(summary.first).toEqual(expect.arrayContaining([`ledger,${epoch.dataHash}`, `root,${epoch.root}`, `total,${epoch.total}`, "count,2"]));
+  });
+
+  it("needs the ledger that the contract names", async () => {
+    await store(epoch.ledger.slice(1));
+    await expect(compare()).rejects.toThrow("has another hash");
+    await ops.db.delete(ledgers);
+    await expect(compare()).rejects.toThrow(`Azara doesn't have the ledger ${epoch.dataHash} of this epoch`);
+    await expect(compareEngines({ db: ops.db, client: chain.reader, signal }, paying, 2n)).rejects.toThrow(`${paying} has no epoch 2`);
   });
 });

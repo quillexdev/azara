@@ -35,5 +35,5 @@ RUN pnpm install --frozen-lockfile --prod --filter "@azara/ops..." --filter "@az
   && node services/attester/fetch-engine.mjs
 ENV NODE_ENV=production
 # Railway has a process of its own above this one, so tini has to say that it collects ended ones.
-ENTRYPOINT ["tini", "-s", "--", "sh", "services/ops/entrypoint.sh"]
+ENTRYPOINT ["tini", "-s", "--", "sh", "services/_shared/entrypoint.sh"]
 CMD ["node", "services/ops/src/main.ts"]

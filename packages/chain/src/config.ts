@@ -20,6 +20,8 @@ export type ChainConfig = {
   appEnv: AppEnv;
   chainId: number;
   factory: Address;
+  /** What Azara deployed before that. Their distributors are served for as long as they name our operators. */
+  olderFactories: Address[];
   assets: Asset[];
   allowedPeriods: bigint[];
   safeMode: SafeMode;
@@ -53,6 +55,13 @@ export const lowercaseAddress = z.string().transform((value, context) => {
   return z.NEVER;
 });
 
+/** Addresses separated by commas, or nothing. */
+export const addressList = z
+  .string()
+  .default("")
+  .transform((list) => list.split(",").map((address) => address.trim()).filter((address) => address !== ""))
+  .pipe(z.array(lowercaseAddress));
+
 /** An empty variable means the same as a missing one. */
 export const optionalUrl = z
   .union([z.literal(""), z.url()])
@@ -82,6 +91,8 @@ export const chainVariables = {
   APP_ENV: z.enum(["rehearsal", "staging", "production"]),
   CHAIN_ID: z.coerce.number().int(),
   FACTORY_ADDRESS: lowercaseAddress,
+  /** Separated by commas. A database that is filled again from nothing finds their distributors only with this. */
+  OLDER_FACTORIES: addressList,
   /** Symbols of known assets, or `symbol:address:decimals:name` for the test assets. */
   SUPPORTED_ASSETS: z.string().min(1),
   /** The most one epoch pays out per asset, for example `ETH=2,USDG=5000`. */
@@ -130,6 +141,7 @@ export function readChainConfig(variables: z.infer<z.ZodObject<typeof chainVaria
     appEnv,
     chainId,
     factory: variables.FACTORY_ADDRESS,
+    olderFactories: variables.OLDER_FACTORIES,
     assets: parseAssets(chainId, variables.SUPPORTED_ASSETS, variables.MAX_POOL),
     allowedPeriods: variables.ALLOWED_PERIODS.split(",").map(BigInt),
     safeMode:

@@ -28,6 +28,7 @@ describe("readChainConfig", () => {
     ]);
     expect(config).toMatchObject({
       factory: "0x000000000000000000000000000000000000fac7",
+      olderFactories: [],
       allowedPeriods: [86_400n, 604_800n, 2_592_000n],
       safeMode: { kind: "tag" },
       explorerApiUrl: null,
@@ -35,6 +36,12 @@ describe("readChainConfig", () => {
       maxTransfers: 500_000,
       maxRecipients: 100_000,
     });
+  });
+
+  it("reads the factories that were replaced", () => {
+    const OLDER_FACTORIES = " 0x00000000000000000000000000000000000000AA,0x00000000000000000000000000000000000000bb ";
+    expect(read({ ...production, OLDER_FACTORIES }).olderFactories).toEqual([USD, "0x00000000000000000000000000000000000000bb"]);
+    expect(() => read({ ...production, OLDER_FACTORIES: "0x12" })).toThrow();
   });
 
   it("adds test assets outside production", () => {

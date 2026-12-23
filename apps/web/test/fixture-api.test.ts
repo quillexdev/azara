@@ -279,6 +279,7 @@ describe("all scenarios together", () => {
       waiting: "Send 0.05 testnet ETH to deploy the contracts.",
       "launch-running": "Deploying and testing. Nothing to do.",
       live: "Watching the test network. 41 hours left.",
+      notice: "Watching the test network. 41 hours left.",
       "launch-stuck": "This step needs attention.",
       "launch-failed": "2 checks didn't pass.",
       "launch-locked": "Every check passed. Waiting for production.",

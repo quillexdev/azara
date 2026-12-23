@@ -1,11 +1,13 @@
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
+import { DEPLOYER } from "@azara/chain/testing/azara";
 import { chunk } from "@azara/db";
 import { policies, tokens } from "@azara/db/schema";
 import { canonicalizePolicy, hashPolicy, keccak256Hex, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Policy } from "@azara/protocol";
 import { policyCreatedResponse } from "@azara/protocol/api";
 import { count, eq, sql } from "drizzle-orm";
+import { parseAbi } from "viem";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createWorld, ETHER, fixed, holders, post, read, readError, rpc, send, shares } from "../testing/world.ts";
 import type { World } from "../testing/world.ts";
@@ -111,6 +113,11 @@ describe("rules for the holders of a token", () => {
     };
     expect(await reason(chain.address(5))).toBe("NOT_ERC20");
     expect(await reason(world.azara.factory)).toBe("NOT_ERC20");
+    const silent = await world.azara.deployToken("SilentToken");
+    await world.azara.mint(silent, chain.address(5), 1_000n);
+    await world.azara.call(DEPLOYER, silent, parseAbi(["function shave(address, uint256)"]), "shave", [chain.address(5), 1n]);
+    expect(await reason(silent)).toBe("BALANCES_DONT_RECONCILE");
+    expect(await world.db.select().from(tokens).where(eq(tokens.address, silent))).toEqual([]);
     await world.db.update(tokens).set({ status: "unreliable" });
     expect(await reason(token)).toBe("BALANCES_DONT_RECONCILE");
     // Rules that were handed in before are no exception.

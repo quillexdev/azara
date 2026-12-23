@@ -1,7 +1,7 @@
 // The public API. It reads what the indexer and the publisher have stored, and takes in only
 // what proves itself: rules by their hash and messages by their signature. See docs/07.
 import { once } from "node:events";
-import { chainVariables, lowercaseAddress, readChainConfig, urlList } from "@azara/chain/config";
+import { addressList, chainVariables, readChainConfig, urlList } from "@azara/chain/config";
 import { createReader } from "@azara/chain/clients";
 import { Explorer } from "@azara/chain/explorer";
 import { connect, startService } from "@azara/shared";
@@ -26,11 +26,7 @@ await startService({
     /** The website. Browsers let no other site send anything. */
     WEB_ORIGIN: z.url().transform((url) => new URL(url).origin),
     /** Distributors that the directory leaves out. */
-    HIDDEN_DISTRIBUTORS: z
-      .string()
-      .default("")
-      .transform((list) => list.split(",").map((address) => address.trim()).filter((address) => address !== ""))
-      .pipe(z.array(lowercaseAddress)),
+    HIDDEN_DISTRIBUTORS: addressList,
     /** Staging and production share it. Rehearsal has none. */
     INTERNAL_HMAC_SECRET: z.string().default(""),
     /** The server of the website has it too. Without it, everybody who reads the website counts as one client. */

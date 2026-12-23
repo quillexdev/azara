@@ -11,6 +11,7 @@ const COMMANDS: Record<string, () => Promise<{ default: Command }>> = {
   autopilot: () => import("./commands/autopilot.ts"),
   backup: () => import("./commands/backup.ts"),
   canary: () => import("./commands/canary.ts"),
+  "compare-engines": () => import("./commands/compare-engines.ts"),
   "contracts-build": () => import("./commands/contracts-build.ts"),
   "contracts-deploy": () => import("./commands/contracts-deploy.ts"),
   "contracts-verify": () => import("./commands/contracts-verify.ts"),
