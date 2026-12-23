@@ -58,7 +58,7 @@ const CELL = "pr-4 last:pr-0 sm:pr-6";
 
 export const elements = {
   h2: ({ id, children }: ComponentPropsWithoutRef<"h2">) => (
-    <h2 className="mt-18 mb-4 scroll-mt-6 text-28 first:mt-0" id={id}>
+    <h2 className="mt-18 mb-4 scroll-mt-6 text-28 first:mt-12" id={id}>
       <SelfLink id={id}>{children}</SelfLink>
     </h2>
   ),
