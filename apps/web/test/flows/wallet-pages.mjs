@@ -4,7 +4,8 @@
 //   pnpm --filter @azara/web run pictures --scenarios live,waiting,mismatch,down --then "node --input-type=module - < ../../apps/web/test/flows/wallet-pages.mjs"
 //
 // ONLY="stops an epoch,claims" runs the flows whose names contain one of these words. PATIENCE=90 waits up
-// to 90 seconds for everything, which helps while others keep the workbench busy.
+// to 90 seconds for everything, which helps while others keep the workbench busy. PICTURES=/tmp/flows keeps
+// a picture of how each flow ends.
 import { readFile } from "node:fs/promises";
 import { canonicalizePolicy, formatAmount } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
@@ -12,7 +13,7 @@ import { chromium, expect as base } from "@playwright/test";
 import { encodeFunctionData } from "viem";
 import { address, MULTISIG, PENNILESS, REJECTING, TOKENS, UNUSABLE_TOKENS, VISITOR } from "../../apps/web/test/fixture-world.mjs";
 
-const { SITE_URL, SCENARIO, WALLET_SCRIPT, ONLY } = process.env;
+const { SITE_URL, SCENARIO, WALLET_SCRIPT, ONLY, PICTURES } = process.env;
 const wallet = await readFile(WALLET_SCRIPT, "utf8");
 const API = `http://localhost:${/FIXTURE_PORT = (\d+)/.exec(wallet)?.[1]}`;
 const browser = await chromium.launch();
@@ -963,8 +964,10 @@ const down = {
 };
 
 /** What is still on its way when a page closes has nobody left to answer. */
-async function close(context) {
-  for (const page of context.pages()) await page.unrouteAll({ behavior: "ignoreErrors" });
+async function close(context, name) {
+  const [page] = context.pages();
+  if (PICTURES !== undefined) await page?.screenshot({ path: `${PICTURES}/${SCENARIO}-${name.replace(/\W+/g, "-").slice(0, 60)}.png`, fullPage: true });
+  await page?.unrouteAll({ behavior: "ignoreErrors" }); // some requests are still on their way
   await context.close();
 }
 
@@ -978,18 +981,13 @@ for (const [name, flow] of Object.entries(flows)) {
   try {
     const page = await flow();
     expect(page.problems).toEqual([]);
-    await close(page.context());
     console.log(`ok    ${name} (${Date.now() - started} ms)`);
   } catch (error) {
     failed += 1;
     console.log(`FAIL  ${name}: ${String(error).slice(0, 1_500)}`);
-    for (const context of browser.contexts()) {
-      const [page] = context.pages();
-      console.log(`      ${page?.url()} ${JSON.stringify(page?.problems)}`);
-      await page?.screenshot({ path: `/tmp/w4-failed-${name.replace(/\W+/g, "-").slice(0, 60)}.png`, fullPage: true }).catch(() => null);
-      await close(context);
-    }
+    for (const page of browser.contexts().flatMap((context) => context.pages())) console.log(`      ${page.url()} ${JSON.stringify(page.problems)}`);
   }
+  for (const context of browser.contexts()) await close(context, name);
 }
 await browser.close();
 process.exit(failed === 0 ? 0 : 1);
