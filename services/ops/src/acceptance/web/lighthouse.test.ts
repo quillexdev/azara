@@ -2,7 +2,7 @@ import { gzipSync } from "node:zlib";
 import { afterEach, expect, it, vi } from "vitest";
 import { startServer } from "../../testing/server.ts";
 import type { TestServer } from "../../testing/server.ts";
-import { missesOf, summarize, tryUntil, weighScripts } from "./lighthouse.ts";
+import { inTurns, missesOf, summarize, weighScripts } from "./lighthouse.ts";
 import type { Measured } from "./lighthouse.ts";
 
 let site: TestServer | undefined;
@@ -48,16 +48,17 @@ it("takes the fastest run, because other programs can only slow a page down", ()
   ]);
 });
 
-it("tries a slow page again for two minutes, and a fast one not at all", async () => {
+it("measures only the slow pages again, in turns, and gives up after a quarter of an hour", async () => {
   vi.useFakeTimers();
-  const speeds = [70, 95, 80, 85];
-  const next = () => {
-    vi.advanceTimersByTime(50_000);
-    return Promise.resolve(speeds.shift());
-  };
-  expect(await tryUntil((tries) => tries.includes(95), next)).toEqual([70, 95]);
-  expect(await tryUntil((tries) => tries.includes(80), next)).toEqual([80]);
-  expect(await tryUntil(() => false, next)).toEqual([85, undefined, undefined]);
+  const speeds: Record<string, number[]> = { "/": [97], "/explore": [70, 85, 92], "/claim": [71, 72, 73, 74] };
+  const order: string[] = [];
+  const measured = await inTurns(Object.keys(speeds), (tries) => tries.some((speed) => speed >= 90), (path) => {
+    vi.advanceTimersByTime(140_000);
+    order.push(path);
+    return Promise.resolve(speeds[path]?.shift() ?? 0);
+  });
+  expect(order).toEqual(["/", "/explore", "/claim", "/explore", "/claim", "/explore", "/claim"]);
+  expect([...measured]).toEqual([["/", [97]], ["/explore", [70, 85, 92]], ["/claim", [71, 72, 73]]]);
 });
 
 it("forgives nothing that went wrong in only one of the runs", () => {

@@ -21,8 +21,11 @@ const INTERACTION_MS = 200;
 const SCRIPT_BYTES = 180_000;
 /** Not a public page to read, but a form for issuers that ends in a transaction. It checks every entry in the browser and may bring more. */
 const HEAVIER = ["/create"];
-/** Other programs on this machine can make a page look slower than it is, and never faster. So a slow one is tried again for this long, and the fastest try counts. */
-const TRYING_MS = 120_000;
+/**
+ * Other programs on this machine can make a page look slower than it is, and never faster. So the
+ * slow ones are tried again for this long, in turns, and the fastest try counts.
+ */
+const TRYING_MS = 15 * 60_000;
 /** The test networks ask search engines to stay away, and Lighthouse would count that as a mistake. */
 const SKIPPED = ["is-crawlable"];
 const PHONE = { viewport: { width: 412, height: 823 }, isMobile: true, hasTouch: true };
@@ -49,37 +52,49 @@ export async function beFast(world: Web, { evidence }: Notes): Promise<void> {
   const browser = await chromium.launch({ args: [`--remote-debugging-port=${port}`] });
   const close = () => void browser.close();
   signal.addEventListener("abort", close, { once: true });
-  const misses: string[] = [];
-  const pages: Record<string, unknown> = {};
+  let measured: Map<string, Measured[]>;
   try {
-    for (const path of paths) {
+    measured = await inTurns(paths, (runs) => isFast(summarize(runs)), async (path) => {
       signal.throwIfAborted();
-      const bytes = await weighScripts(`${url}${path}`, signal);
-      if (bytes > SCRIPT_BYTES && !HEAVIER.includes(path)) misses.push(`${path} starts with ${bytes} bytes of scripts`);
-      const runs = await tryUntil((tries) => isFast(summarize(tries)), async () => await measure(`${url}${path}`, port));
-      const { problems, ...result } = summarize(runs);
-      misses.push(...missesOf({ problems, ...result }).map((miss) => `${path}: ${miss}`));
-      // Points that go up and down speak of a busy machine, and steady ones of a slow page.
-      pages[path] = { ...result, scripts: bytes, tries: runs.map(({ scores }) => scores.performance) };
-      log.info({ path, ...result, scripts: bytes, tries: runs.map(({ scores }) => scores.performance) }, "measured a page");
-    }
+      const run = await measure(`${url}${path}`, port);
+      log.info({ path, ...run }, "measured a page");
+      return run;
+    });
   } finally {
     signal.removeEventListener("abort", close);
     await browser.close();
   }
-  const rounds = await tryUntil((tries) => tries.some(({ ms }) => ms <= INTERACTION_MS), async () => await touchPages(world));
-  const slowest = rounds.reduce((best, next) => (next.ms < best.ms ? next : best));
-  if (slowest.ms > INTERACTION_MS) misses.push(`${slowest.what} takes ${slowest.ms} ms to show an effect`);
-  evidence({ pages, slowest });
+  const misses: string[] = [];
+  const pages: Record<string, unknown> = {};
+  for (const [path, runs] of measured) {
+    const scripts = await weighScripts(`${url}${path}`, signal);
+    if (scripts > SCRIPT_BYTES && !HEAVIER.includes(path)) misses.push(`${path} starts with ${scripts} bytes of scripts`);
+    const { problems, ...result } = summarize(runs);
+    misses.push(...missesOf({ problems, ...result }).map((miss) => `${path}: ${miss}`));
+    // Points that go up and down speak of a busy machine, and steady ones of a slow page.
+    pages[path] = { ...result, scripts, tries: runs.map(({ scores }) => scores.performance) };
+  }
+
+  const reactions: Record<string, Reaction> = {};
+  for (const [path, tries] of await inTurns(Object.keys(USES), (all) => all.some(({ ms }) => ms <= INTERACTION_MS), (path) => use(world, path))) {
+    const { ms, what } = tries.reduce((fastest, next) => (next.ms < fastest.ms ? next : fastest));
+    if (ms > INTERACTION_MS) misses.push(`${path} takes ${ms} ms to show an effect of a ${what}`);
+    reactions[path] = { ms, what };
+  }
+  evidence({ pages, reactions });
   mustEqual("the targets that were missed", misses, []);
 }
 
-/** Tries again until it was good enough, or until the time is up. */
-export async function tryUntil<T>(isEnough: (tries: readonly T[]) => boolean, attempt: () => Promise<T>): Promise<T[]> {
+/** Tries everything once, and whatever was not good enough again and again, until it was or the time is up. */
+export async function inTurns<T>(names: readonly string[], isEnough: (tries: readonly T[]) => boolean, attempt: (name: string) => Promise<T>): Promise<Map<string, T[]>> {
   const end = performance.now() + TRYING_MS;
-  const tries = [await attempt()];
-  while (!isEnough(tries) && performance.now() < end) tries.push(await attempt());
-  return tries;
+  const all = new Map(names.map((name): [string, T[]] => [name, []]));
+  let left = [...all];
+  do {
+    for (const [name, tries] of left) tries.push(await attempt(name));
+    left = left.filter(([, tries]) => !isEnough(tries));
+  } while (left.length > 0 && performance.now() < end);
+  return all;
 }
 
 const report = z.object({
@@ -148,35 +163,35 @@ export async function weighScripts(address: string, signal: AbortSignal): Promis
 const NOTE_INTERACTIONS = `window.slowest = { ms: 0, what: "nothing" };
 new PerformanceObserver((list) => {
   for (const { duration, interactionId, name, target } of list.getEntries()) {
-    if (interactionId > 0 && duration > window.slowest.ms) window.slowest = { ms: duration, what: name + " on " + (target?.outerHTML.slice(0, 120) ?? "something") + " of " + location.pathname };
+    if (interactionId > 0 && duration > window.slowest.ms) window.slowest = { ms: duration, what: name + " on " + (target?.outerHTML.slice(0, 120) ?? "something") };
   }
 }).observe({ type: "event", durationThreshold: 16, buffered: true });`;
-const slowestInteraction = z.object({ ms: z.number(), what: z.string() });
-type Slowest = z.infer<typeof slowestInteraction>;
+const reaction = z.object({ ms: z.number(), what: z.string() });
+type Reaction = z.infer<typeof reaction>;
 
-/** Uses some pages on a phone that is four times slower than this machine, and returns the slowest reaction. */
-async function touchPages({ visit }: Web): Promise<Slowest> {
-  const touch = async (path: string, use: (page: Page) => Promise<void>): Promise<Slowest> =>
-    await visit("W18", path, async (page) => {
-      const session = await page.context().newCDPSession(page);
-      await session.send("Emulation.setCPUThrottlingRate", { rate: SLOWDOWN });
-      await use(page);
-      return slowestInteraction.parse(await page.evaluate("new Promise((resolve) => setTimeout(() => resolve(window.slowest), 500))"));
-    }, { visitor: PHONE, prepare: (context) => context.addInitScript(NOTE_INTERACTIONS) });
-  const found = [
-    await touch("/", async (page) => {
-      // A finger hits the label. The radio button behind it is only there for the keyboard and for screen readers.
-      await page.getByRole("contentinfo").getByText("Dark", { exact: true }).tap();
-      await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-      await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).tap();
-      await page.getByRole("dialog").getByText("No wallet found.").waitFor();
-      await page.getByRole("dialog").getByRole("button", { name: "Close" }).tap();
-    }),
-    await touch("/claim", async (page) => {
-      await page.getByRole("textbox", { name: "Address", exact: true }).pressSequentially("0x000000000000000000000000000000000000dead");
-      await page.getByRole("button", { name: "Show payouts" }).tap();
-      await page.getByText("No payouts for this address yet.").waitFor();
-    }),
-  ];
-  return found.reduce((slowest, next) => (next.ms > slowest.ms ? next : slowest));
+/** What a thumb does on some of the pages. */
+const USES: Record<string, (page: Page) => Promise<void>> = {
+  "/": async (page) => {
+    // A finger hits the label. The radio button behind it is only there for the keyboard and for screen readers.
+    await page.getByRole("contentinfo").getByText("Dark", { exact: true }).tap();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).tap();
+    await page.getByRole("dialog").getByText("No wallet found.").waitFor();
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).tap();
+  },
+  "/claim": async (page) => {
+    await page.getByRole("textbox", { name: "Address", exact: true }).pressSequentially("0x000000000000000000000000000000000000dead");
+    await page.getByRole("button", { name: "Show payouts" }).tap();
+    await page.getByText("No payouts for this address yet.").waitFor();
+  },
+};
+
+/** Uses a page on a phone that is four times slower than this machine, and returns its slowest reaction. */
+async function use({ visit }: Web, path: string): Promise<Reaction> {
+  return await visit("W18", path, async (page) => {
+    const session = await page.context().newCDPSession(page);
+    await session.send("Emulation.setCPUThrottlingRate", { rate: SLOWDOWN });
+    await present(USES[path], `nobody uses ${path}`)(page);
+    return reaction.parse(await page.evaluate("new Promise((resolve) => setTimeout(() => resolve(window.slowest), 500))"));
+  }, { visitor: PHONE, prepare: (context) => context.addInitScript(NOTE_INTERACTIONS) });
 }
