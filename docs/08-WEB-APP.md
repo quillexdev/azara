@@ -236,7 +236,7 @@ Galat tak dikenal: `Something went wrong. Reference: {requestId}`.
 |---|---|
 | Lighthouse ponsel, halaman publik | Performance ≥ 90, Accessibility 100, Best Practices ≥ 95, SEO ≥ 95 |
 | LCP / INP / CLS | ≤ 2,5 dtk / ≤ 200 ms / ≤ 0,1 |
-| JS awal halaman publik | ≤ 180 KB gzip, kecuali `/create` (`16` D-109). wagmi dimuat saat diperlukan |
+| JS awal halaman publik | ≤ 180 KB gzip. `/create` dan `/manage`, tempat issuer bekerja, ≤ 250 KB (`16` D-109). wagmi dimuat saat diperlukan |
 | Lebar layar | 360 px sampai 1920 px tanpa gulir samping |
 | Peramban | Dua versi terakhir Chrome, Safari, Firefox, Edge |
 

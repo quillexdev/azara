@@ -97,8 +97,8 @@ checks one after the other.
 - **What waits in a `Suspense` never appears without JavaScript**, because only a script can put it into its place.
 - A page that loads its data in the browser gets `<Queries>` in its `layout.tsx`. Then
   `useQuery({ queryKey: ["status"], queryFn: ({ signal }) => api.status({ signal }), refetchInterval: 15_000 })`.
-- Public pages stay below 180 KB of JavaScript. Whatever needs viem comes with `await import("@/lib/chain.ts")`, after
-  somebody has asked for it.
+- Public pages stay below 180 KB of JavaScript, and `/create` and `/manage` below 250 KB. Whatever needs viem comes with
+  `await import("@/lib/chain.ts")`, after somebody has asked for it.
 - **The acceptance tests read every page that another one links to**, with the rules in
   `services/ops/src/acceptance/content`: it answers 200, has exactly one `<h1>`, and uses none of the words that promise
   too much. Nothing that production loads names the test network, which is why `api.launch()` brings its schema along only

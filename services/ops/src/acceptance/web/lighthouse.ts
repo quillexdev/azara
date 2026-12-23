@@ -9,6 +9,7 @@ import { must, mustEqual, present } from "../check.ts";
 import type { Notes } from "../runner.ts";
 import { expect } from "./pages.ts";
 import type { Web } from "./shared.ts";
+import { QUESTIONS } from "./wizard.ts";
 
 /** Points out of 100. */
 const TARGETS = { performance: 90, accessibility: 100, "best-practices": 95, seo: 95 } as const;
@@ -19,8 +20,9 @@ const LAYOUT_SHIFT = 0.1;
 const INTERACTION_MS = 200;
 /** All scripts that a page names in its HTML, packed with gzip. */
 const SCRIPT_BYTES = 180_000;
-/** Not a public page to read, but a form for issuers that ends in a transaction. It checks every entry in the browser and may bring more. */
-const HEAVIER = ["/create"];
+/** Two pages where issuers work. They check every entry in the browser and may bring more. See D-109. */
+const FORMS = ["/create", "/manage"];
+const FORM_SCRIPT_BYTES = 250_000;
 /**
  * Other programs on this machine can make a page look slower than it is, and never faster. So the
  * slow ones are tried again for this long, in turns, and the fastest try counts.
@@ -50,7 +52,7 @@ export async function beFast(world: Web, { evidence }: Notes): Promise<void> {
   const { url, log, signal } = world;
   const { distributor, id, account } = await world.sample();
   const paths = [
-    "/", "/explore", `/d/${distributor}`, `/d/${distributor}/epochs/${id}`, `/claim?address=${account}`, "/create", "/verify", "/status",
+    "/", "/explore", `/d/${distributor}`, `/d/${distributor}/epochs/${id}`, `/claim?address=${account}`, "/create", "/manage", "/verify", "/status",
     "/docs", "/docs/how-shares-are-calculated", "/security", "/terms",
   ];
   const port = await freePort();
@@ -73,7 +75,8 @@ export async function beFast(world: Web, { evidence }: Notes): Promise<void> {
   const pages: Record<string, unknown> = {};
   for (const [path, runs] of measured) {
     const scripts = await weighScripts(`${url}${path}`, signal);
-    if (scripts > SCRIPT_BYTES && !HEAVIER.includes(path)) misses.push(`${path} starts with ${scripts} bytes of scripts`);
+    const most = FORMS.includes(path) ? FORM_SCRIPT_BYTES : SCRIPT_BYTES;
+    if (scripts > most) misses.push(`${path} starts with ${scripts} bytes of scripts, and not at most ${most}`);
     const { problems, ...result } = summarize(runs);
     misses.push(...missesOf({ problems, ...result }).map((miss) => `${path}: ${miss}`));
     // Points that go up and down speak of a busy machine, and steady ones of a slow page.
@@ -213,6 +216,16 @@ const USES: Record<string, (page: Page) => Promise<void>> = {
     await page.getByRole("textbox", { name: "Address", exact: true }).pressSequentially("0x000000000000000000000000000000000000dead");
     await page.getByRole("button", { name: "Show payouts" }).tap();
     await page.getByText("No payouts for this address yet.").waitFor();
+  },
+  "/create": async (page) => {
+    const goOn = page.getByRole("button", { name: "Continue" });
+    const group = (name: string) => page.getByRole("group", { name });
+    await group(QUESTIONS.asset).getByText("ETH", { exact: true }).tap();
+    await goOn.tap();
+    await group(QUESTIONS.recipients).getByText("Fixed list", { exact: true }).tap();
+    await page.getByRole("textbox", { name: "Recipients and shares" }).pressSequentially("0x000000000000000000000000000000000000dead, 1");
+    await goOn.tap();
+    await page.getByRole("textbox", { name: "Minimum pool" }).waitFor();
   },
 };
 
