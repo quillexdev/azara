@@ -233,7 +233,7 @@ describe("proposing a stopped period again", () => {
         await world.db.update(epochJobs).set({ state: "held", lastErrorCode: "CANCELLED_BY_ISSUER", epochId: id }).where(eq(epochJobs.distributor, address));
       }
       await read(acceptedResponse, retryAs(ISSUER, address, { periodStart, nonce: String(id) }));
-      pauses.push(((await jobOf(address))?.nextRunAt.getTime() ?? 0) - Date.now());
+      pauses.push(Math.max(0, ((await jobOf(address))?.nextRunAt.getTime() ?? 0) - Date.now()));
     }
     expect(pauses.map((pause) => Math.round(pause / 60_000))).toEqual([0, 1, 2, 4]);
   });

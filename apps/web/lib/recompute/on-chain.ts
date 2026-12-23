@@ -1,6 +1,6 @@
 // What a recompute has to match, read from the chain by the visitor's own browser. Azara's API only
 // gives a hint: the transaction to look into. With a wrong one, there is one thing less to compare.
-import type { Address, Hex } from "@azara/protocol";
+import type { Hex } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
 import { parseEventLogs, TransactionReceiptNotFoundError } from "viem";
 import type { ChainClient } from "../chain.ts";
