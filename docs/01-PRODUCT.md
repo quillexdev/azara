@@ -98,7 +98,7 @@ Halaman kondisi sistem dari pengukuran nyata: ketinggalan blok indexer, epoch te
 
 ## 7. Ukuran keberhasilan
 
-Dihitung dari data nyata, ditampilkan di `/status` dan laporan internal:
+Dihitung dari data nyata. `/status` menampilkan dua yang pertama, dan perintah `status` dari `ops` yang terakhir. Kedua metrik klaim tidak diukur, karena itu butuh melacak pengunjung (`16` D-105):
 
 | Metrik | Target 90 hari pertama |
 |---|---|

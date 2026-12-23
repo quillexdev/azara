@@ -14,7 +14,7 @@ What it found is a line in the log and a row in the table `ops_runs`.
 | Command | What it does |
 |---|---|
 | `autopilot` | Launches Azara, then runs the regular jobs. The only command that never ends |
-| `status` | Shows contracts, wallets, services, the steps of the launch and the last runs |
+| `status` | Shows contracts, wallets, services, how many distributors have opened two epochs, the steps of the launch and the last runs |
 | `retry-step <id>` | Lets the autopilot try a step again that needs attention |
 | `gate-mainnet` | Checks everything that mainnet requires, once and now |
 | `drift-check`, `recompute-audit` | Run one of the regular jobs, once and now |

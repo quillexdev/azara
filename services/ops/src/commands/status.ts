@@ -5,6 +5,7 @@ import { asc, desc, isNotNull } from "drizzle-orm";
 import { defineCommand } from "../command.ts";
 import { lowercase, openChain, operatorsOf, treasuryAccess } from "../context.ts";
 import { planContracts } from "../contracts/plan.ts";
+import { countActive } from "../hidden.ts";
 
 const RECENT_RUNS = 10;
 
@@ -42,6 +43,7 @@ export default defineCommand({
       summary: {
         chain: { id: config.chainId, block: block.number, time: block.timestamp },
         contracts, wallets: balances, services,
+        activeDistributors: await countActive(db, block.timestamp),
         launch: steps.map(({ id, state, attempt, detail }) => ({ id, state, attempt, message: detail.message ?? null })),
         runs: runs.map(({ command, commit, passed, startedAt }) => ({ command, commit, passed, startedAt })),
       },
