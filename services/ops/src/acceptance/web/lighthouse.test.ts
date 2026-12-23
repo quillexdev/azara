@@ -52,11 +52,11 @@ it("measures only the slow pages again, in turns, and gives up after a quarter o
   vi.useFakeTimers();
   const speeds: Record<string, number[]> = { "/": [97], "/explore": [70, 85, 92], "/claim": [71, 72, 73, 74] };
   const order: string[] = [];
-  const measured = await inTurns(Object.keys(speeds), (tries) => tries.some((speed) => speed >= 90), (path) => {
+  const measured = await inTurns(Object.keys(speeds), (path) => {
     vi.advanceTimersByTime(140_000);
     order.push(path);
     return Promise.resolve(speeds[path]?.shift() ?? 0);
-  });
+  }, (tries) => tries.some((speed) => speed >= 90));
   expect(order).toEqual(["/", "/explore", "/claim", "/explore", "/claim", "/explore", "/claim"]);
   expect([...measured]).toEqual([["/", [97]], ["/explore", [70, 85, 92]], ["/claim", [71, 72, 73]]]);
 });

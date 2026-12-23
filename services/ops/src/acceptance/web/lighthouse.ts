@@ -54,12 +54,12 @@ export async function beFast(world: Web, { evidence }: Notes): Promise<void> {
   signal.addEventListener("abort", close, { once: true });
   let measured: Map<string, Measured[]>;
   try {
-    measured = await inTurns(paths, (runs) => isFast(summarize(runs)), async (path) => {
+    measured = await inTurns(paths, async (path) => {
       signal.throwIfAborted();
       const run = await measure(`${url}${path}`, port);
       log.info({ path, ...run }, "measured a page");
       return run;
-    });
+    }, (runs) => isFast(summarize(runs)));
   } finally {
     signal.removeEventListener("abort", close);
     await browser.close();
@@ -76,7 +76,7 @@ export async function beFast(world: Web, { evidence }: Notes): Promise<void> {
   }
 
   const reactions: Record<string, Reaction> = {};
-  for (const [path, tries] of await inTurns(Object.keys(USES), (all) => all.some(({ ms }) => ms <= INTERACTION_MS), (path) => use(world, path))) {
+  for (const [path, tries] of await inTurns(Object.keys(USES), (path) => use(world, path), (all) => all.some(({ ms }) => ms <= INTERACTION_MS))) {
     const { ms, what } = tries.reduce((fastest, next) => (next.ms < fastest.ms ? next : fastest));
     if (ms > INTERACTION_MS) misses.push(`${path} takes ${ms} ms to show an effect of a ${what}`);
     reactions[path] = { ms, what };
@@ -86,7 +86,7 @@ export async function beFast(world: Web, { evidence }: Notes): Promise<void> {
 }
 
 /** Tries everything once, and whatever was not good enough again and again, until it was or the time is up. */
-export async function inTurns<T>(names: readonly string[], isEnough: (tries: readonly T[]) => boolean, attempt: (name: string) => Promise<T>): Promise<Map<string, T[]>> {
+export async function inTurns<T>(names: readonly string[], attempt: (name: string) => Promise<T>, isEnough: (tries: readonly T[]) => boolean): Promise<Map<string, T[]>> {
   const end = performance.now() + TRYING_MS;
   const all = new Map(names.map((name): [string, T[]] => [name, []]));
   let left = [...all];
