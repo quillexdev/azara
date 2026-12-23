@@ -74,8 +74,10 @@ function pageOf(items, query, asOf) {
 
 function summaryOf({ of, epochs }) {
   const last = epochs.at(-1)?.summary;
+  // New rules may count for the running period already, before the contract has noted them.
+  const { recipients } = (of.pendingPolicy?.effectiveAt ?? Infinity) <= (of.nextEpoch?.periodStart ?? 0) ? of.pendingPolicy : of;
   return {
-    address: of.address, name: of.profile?.name ?? null, asset: of.asset, recipients: of.recipients, claimed: of.totals.claimed,
+    address: of.address, name: of.profile?.name ?? null, asset: of.asset, recipients, claimed: of.totals.claimed,
     lastEpoch: last === undefined ? null : { id: last.id, status: last.status, periodEnd: last.periodEnd },
     nextPeriodEnd: of.nextEpoch?.periodEnd ?? null, createdAt: of.createdAt,
   };

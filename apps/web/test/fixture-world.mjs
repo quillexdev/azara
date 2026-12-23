@@ -346,6 +346,9 @@ export function createWorld(now) {
     // Azara had other operators when these two were created. The issuer of the second one has scheduled the new ones.
     if (index === 4 || index === 5) meadow.operators = { publisher: address("old publisher"), attester: address("old attester"), azara: false, retired: true };
     if (index === 5) meadow.pendingOperators = { ...OPERATORS, effectiveAt: now + 2 * DAY };
+    // The first of these has new rules that count since the running period began. Those of the second came too late for it.
+    const began = meadow.startAt + (9 + index) * WEEK;
+    if (index === 6 || index === 7) meadow.pendingPolicy = { policyHash, effectiveAt: index === 6 ? began : began + 1, policy, recipients };
     add(meadow, epochs);
   }
 

@@ -6,7 +6,7 @@
 // ONLY="payouts,release" runs the flows whose names contain one of these words. PATIENCE=90 waits up to
 // 90 seconds for everything, which helps while others keep the workbench busy.
 import { readFile } from "node:fs/promises";
-import { computeEpoch, readLedgerHeader, writeLedger } from "@azara/protocol";
+import { computeEpoch, keccak256Hex, readLedgerHeader, writeLedger } from "@azara/protocol";
 import { chromium, expect as base } from "@playwright/test";
 import { address, VISITOR } from "../../apps/web/test/fixture-world.mjs";
 
@@ -21,7 +21,7 @@ const ROSE = address("distributor Rose Garden");
 const FERN = address("distributor The Fern and Bracken Exchange Fee Return");
 const SAGE = address("distributor Sage Collective");
 const FOXGLOVE = address("distributor Foxglove");
-const MEADOW_5 = address("distributor Meadow 5");
+const [MEADOW_5, MEADOW_6, MEADOW_7] = [5, 6, 7].map((number) => address(`distributor Meadow ${number}`));
 const ROSE_6 = `/d/${ROSE}/epochs/6`;
 
 const get = async (path) => await (await fetch(`${API}/v1${path}`)).json();
@@ -238,6 +238,20 @@ const flows = {
     await expect(page.getByText(/Until somebody does, the old operators stay\. Azara runs both of the new ones\.$/)).toBeVisible();
     return page;
   },
+  async "shows new rules as the current ones once their first period has begun"() {
+    const page = await open(`/d/${MEADOW_6}`);
+    const current = page.getByRole("region", { name: "Rules", exact: true });
+    await expect(page.getByRole("heading", { name: /^New rules took effect .+ UTC\.$/ })).toBeVisible();
+    await expect(current).toContainText("addresses split the pool by fixed shares.");
+    await page.getByText("See what has changed").click();
+    const changes = rows(page, "Rules before the change and now");
+    await expect(changes.first().getByRole("columnheader")).toHaveText(["Rule", "Before", "Now"]);
+    await expect(changes.nth(1).getByRole("cell")).toHaveText([/Holders of ROSE/, /Fixed list/]);
+    await page.goto(`/d/${MEADOW_7}`);
+    await expect(page.getByRole("heading", { name: /^New rules apply to the first period that starts after .+ UTC\.$/ })).toBeVisible();
+    await expect(current).toContainText("holders of ROSE share the pool");
+    return page;
+  },
   async "saves every payout as a table"() {
     const page = await open(ROSE_6);
     const { name, bytes } = await saved(page, () => page.getByRole("button", { name: "Download CSV" }).click());
@@ -341,6 +355,16 @@ const flows = {
     await expect.poll(() => table.nth(1).innerText()).not.toBe(before);
     await table.nth(1).getByRole("button", { name: /^Release/ }).click();
     await says(page, "There is nothing to release right now.");
+    // The asset can freeze the address of a distributor.
+    const data = keccak256Hex(Buffer.from("TransferFailed()")).slice(0, 10);
+    const refuse = (answer) => (answer.error === undefined ? answer : { ...answer, error: { ...answer.error, data } });
+    await page.route(`${API}/rpc`, async (route) => {
+      const response = await route.fetch();
+      const answers = await response.json();
+      await route.fulfill({ response, json: Array.isArray(answers) ? answers.map(refuse) : refuse(answers) });
+    });
+    await table.nth(1).getByRole("button", { name: /^Release/ }).click();
+    await says(page, "This distributor can't receive WETH right now. Its share waits in the splitter.");
     return page;
   },
 };

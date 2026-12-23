@@ -8,9 +8,20 @@ import { recipientsText } from "./policy-text.ts";
 
 type Rules = { policy: Policy; recipients: Recipients };
 
+type Props = {
+  before: Rules;
+  after: Rules;
+  asset: Asset;
+  /** The new rules count already. */
+  isDone?: boolean;
+};
+
 /** What a scheduled policy changes, rule by rule. Both sets of rules pay out the same asset. */
-export function PolicyDiff({ before, after, asset }: { before: Rules; after: Rules; asset: Asset }) {
-  return <DiffTable caption="Rules now and after the change" rows={rowsOf(before, after, asset)} />;
+export function PolicyDiff({ before, after, asset, isDone = false }: Props) {
+  const labels = isDone
+    ? { caption: "Rules before the change and now", beforeLabel: "Before", afterLabel: "Now" }
+    : { caption: "Rules now and after the change" };
+  return <DiffTable {...labels} rows={rowsOf(before, after, asset)} />;
 }
 
 function rowsOf(before: Rules, after: Rules, asset: Asset): DiffRow[] {

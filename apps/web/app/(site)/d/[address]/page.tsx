@@ -11,6 +11,7 @@ import { DistributorHead } from "@/components/distributor/head.tsx";
 import { NextEpochSection } from "@/components/distributor/next-epoch-section.tsx";
 import { runByAzara, servedBy } from "@/components/distributor/next-epoch.ts";
 import { PendingChanges } from "@/components/distributor/pending-changes.tsx";
+import { currentRules } from "@/components/distributor/rules.ts";
 import { Splitters } from "@/components/distributor/splitters.tsx";
 import { Strangers } from "@/components/distributor/strangers.tsx";
 import { PolicySentence } from "@/components/domain/policy-sentence.tsx";
@@ -63,7 +64,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-function describe({ asset, policy, recipients }: DistributorResponse): string {
+function describe(distributor: DistributorResponse): string {
+  const { asset, asOfTime } = distributor;
+  const { policy, recipients } = currentRules(distributor, chainTime(asOfTime));
   const rules = policy === null ? [] : policySentences(policy, recipients, asset);
   return [`This distributor pays out ${asset.symbol} on Robinhood Chain.`, ...rules, "See its epochs, its funds, and who controls it."].join(" ");
 }
@@ -88,10 +91,11 @@ export default async function DistributorPage({ params, searchParams }: Props) {
   }
   const [epochs, funding] = await lists;
   const { config } = await getSite();
-  const { asset, policy, recipients, splitters, operators } = distributor;
+  const { asset, splitters, operators } = distributor;
   const served = servedBy(distributor, config);
   const servedLater = distributor.pendingOperators === null ? null : runByAzara(distributor.pendingOperators, config);
   const now = chainTime(distributor.asOfTime);
+  const { policy, recipients, since } = currentRules(distributor, now);
   // Otherwise the section about the next epoch says what stands in the way.
   const isOnItsWay =
     served.publisher && !operators.retired && distributor.maxPool !== "0" && distributor.hold === null && distributor.nextEpoch !== null;
@@ -116,7 +120,7 @@ export default async function DistributorPage({ params, searchParams }: Props) {
       <AutoRefresh />
       <div className="grid grid-cols-1 gap-8">
         <DistributorHead distributor={distributor} />
-        <PendingChanges distributor={distributor} now={now} served={served} servedLater={servedLater} />
+        <PendingChanges distributor={distributor} now={now} rulesSince={since} served={served} servedLater={servedLater} />
         <Strangers assets={config?.assets ?? null} distributor={distributor} served={served} servedLater={servedLater} />
         <Figures distributor={distributor} />
       </div>
@@ -124,6 +128,7 @@ export default async function DistributorPage({ params, searchParams }: Props) {
         distributor={distributor}
         last={cursors.epochs === undefined ? (epochs.data?.items[0] ?? null) : null}
         now={now}
+        policy={policy}
         served={served}
       />
       <section aria-labelledby="rules" className="grid grid-cols-1 gap-x-12 gap-y-6 lg:grid-cols-[1fr_2fr]">

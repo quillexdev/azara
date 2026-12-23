@@ -1,3 +1,4 @@
+import type { Policy } from "@azara/protocol";
 import type { DistributorResponse, EpochsResponse } from "@azara/protocol/api";
 import type { Route } from "next";
 import Link from "next/link";
@@ -15,6 +16,8 @@ import type { NextPeriod, Served } from "./next-epoch.ts";
 
 type Props = {
   distributor: DistributorResponse;
+  /** The rules of the running period. See rules.ts. */
+  policy: Policy | null;
   served: Served;
   /** The newest epoch there is. Null when there is none, or when nobody knows. */
   last: EpochsResponse["items"][number] | null;
@@ -23,7 +26,7 @@ type Props = {
 };
 
 /** When the next epoch comes, and what it would pay out. All of it is a forecast, and the words say so. */
-export function NextEpochSection({ distributor, served, last, now }: Props) {
+export function NextEpochSection({ distributor, policy, served, last, now }: Props) {
   return (
     <section aria-labelledby="next" className="grid grid-cols-1 gap-x-12 gap-y-6 lg:grid-cols-[1fr_2fr]">
       <h2 className="text-28" id="next">
@@ -31,13 +34,13 @@ export function NextEpochSection({ distributor, served, last, now }: Props) {
       </h2>
       <div className="grid grid-cols-1 gap-6">
         {distributor.indexing !== null && <Indexing epochCount={distributor.epochCount} percent={distributor.indexing.percent} />}
-        <Outlook distributor={distributor} last={last} now={now} served={served} />
+        <Outlook distributor={distributor} last={last} now={now} policy={policy} served={served} />
       </div>
     </section>
   );
 }
 
-function Outlook({ distributor, served, last, now }: Props) {
+function Outlook({ distributor, policy, served, last, now }: Props) {
   const { hold, nextEpoch, maxPool, operators } = distributor;
   if (operators.retired) return <Text>There will be no next epoch until this distributor has new operators. Its funds stay where they are.</Text>;
   if (!served.publisher) return <Text>Only the publisher of this distributor knows when it will propose the next epoch.</Text>;
@@ -50,7 +53,7 @@ function Outlook({ distributor, served, last, now }: Props) {
       <Clock period={period} />
       <Pool distributor={distributor} next={nextEpoch} period={period} />
       {period.phase === "preparing" && <Preparing last={last} period={period} />}
-      {period.periods > 1 && <SeveralPeriods count={period.periods} hasTransfers={distributor.policy?.mode === "holders-twab"} />}
+      {period.periods > 1 && <SeveralPeriods count={period.periods} hasTransfers={policy?.mode === "holders-twab"} />}
     </>
   );
 }
