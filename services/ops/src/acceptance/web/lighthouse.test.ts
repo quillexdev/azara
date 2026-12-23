@@ -2,7 +2,7 @@ import { gzipSync } from "node:zlib";
 import { afterEach, expect, it, vi } from "vitest";
 import { startServer } from "../../testing/server.ts";
 import type { TestServer } from "../../testing/server.ts";
-import { inTurns, missesOf, summarize, weighScripts } from "./lighthouse.ts";
+import { blockingTime, inTurns, missesOf, summarize, weighScripts } from "./lighthouse.ts";
 import type { Measured } from "./lighthouse.ts";
 
 let site: TestServer | undefined;
@@ -38,7 +38,20 @@ it("doesn't take a page without scripts, or one with a missing script, for a sma
 });
 
 const run = (performance: number, changes: Partial<Measured> = {}): Measured => ({
-  scores: { performance, accessibility: 100, "best-practices": 100, seo: 100 }, largestPaint: 1_000, layoutShift: 0, problems: [], ...changes,
+  scores: { performance, accessibility: 100, "best-practices": 100, seo: 100 }, byClock: performance, largestPaint: 1_000, layoutShift: 0, problems: [], ...changes,
+});
+
+it("counts what blocks a page after its first paint, in the time of the processor", () => {
+  const main = { pid: 7, tid: 1 };
+  const task = (thread: typeof main, ts: number, dur: number, tdur?: number) => ({ name: "RunTask", ...thread, ts, dur, tdur });
+  const paint = { name: "firstContentfulPaint", ...main, ts: 100_000 };
+  // The first one is over before the paint. The second one needs 120 ms on a phone, and another
+  // program had the processor for the rest of its time. The third one is too short to block anything.
+  const ofThePage = [task(main, 0, 90_000, 90_000), paint, task(main, 110_000, 400_000, 30_000), task(main, 600_000, 12_000, 12_000)];
+  expect(blockingTime(ofThePage)).toBe(70);
+  // Without a processor time, the clock has to do. Another thread blocks nothing.
+  expect(blockingTime([...ofThePage, task(main, 700_000, 20_000), task({ pid: 7, tid: 2 }, 800_000, 500_000, 500_000)])).toBe(100);
+  expect(() => blockingTime([])).toThrow("painted nothing");
 });
 
 it("takes the fastest run, because other programs can only slow a page down", () => {

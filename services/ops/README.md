@@ -204,6 +204,8 @@ that can't show anything in this environment is skipped, and says why.
   `railway ssh --service ops --environment staging -- sh -c "tar -cz -C /tmp/azara-web . | base64" | base64 -d | tar -xz -C <folder>`.
 - **Repetitions.** A flow of `web` that fails is played once more, and its evidence says
   `repeatedAfter` with the first reason.
+- **Speed.** W18 counts the time that blocks a page in processor time. By the clock, a busy machine
+  would cost every page up to 30 points. `byClock` in its evidence holds Lighthouse's own points.
 - **On the workbench** everything runs on one machine, with the same commands. Without `--web` the
   scenarios that need a page fail. The website is built inside of the checkout, so two builds for the
   same commit at the same time break each other:

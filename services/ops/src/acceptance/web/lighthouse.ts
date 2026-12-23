@@ -31,9 +31,14 @@ const SKIPPED = ["is-crawlable"];
 const PHONE = { viewport: { width: 412, height: 823 }, isMobile: true, hasTouch: true };
 /** How much slower a phone is, the same as in Lighthouse. */
 const SLOWDOWN = 4;
+/** A shorter task blocks nothing that a person would notice. */
+const SHORT_TASK_MS = 50;
 
 export type Measured = {
+  /** The points for the performance count the blocking time in processor time. See `blockingTime`. */
   scores: Record<Category, number>;
+  /** Lighthouse's own points for the performance, by the clock of this machine. */
+  byClock: number;
   largestPaint: number;
   layoutShift: number;
   /** The audits that cost points, apart from those about speed. */
@@ -100,23 +105,48 @@ export async function inTurns<T>(names: readonly string[], attempt: (name: strin
 const report = z.object({
   runtimeError: z.object({ code: z.string(), message: z.string() }).optional(),
   categories: z.record(z.string(), z.object({ score: z.number().nullable(), auditRefs: z.array(z.object({ id: z.string(), weight: z.number() })) })),
-  audits: z.record(z.string(), z.object({ title: z.string(), score: z.number().nullable(), numericValue: z.number().optional() })),
+  audits: z.record(z.string(), z.object({
+    title: z.string(), score: z.number().nullable(), numericValue: z.number().optional(), scoringOptions: z.object({ p10: z.number(), median: z.number() }).optional(),
+  })),
 });
+/** What the browser has noted about its own work, in microseconds: by the clock, and of the processor. */
+const trace = z.array(z.object({ name: z.string(), pid: z.number(), tid: z.number(), ts: z.number(), dur: z.number().optional(), tdur: z.number().optional() }));
 
 async function measure(address: string, port: number): Promise<Measured> {
   // It takes a while to load, and no other command needs it.
-  const { default: lighthouse } = await import("lighthouse");
+  const { default: lighthouse, Audit } = await import("lighthouse");
   const answer = await lighthouse(address, { port, output: "json", logLevel: "silent", onlyCategories: CATEGORIES, skipAudits: SKIPPED });
   const { runtimeError, categories, audits } = report.parse(answer?.lhr);
   must(runtimeError === undefined, `Lighthouse can't measure ${address}: ${runtimeError?.message ?? ""}`);
-  const numberOf = (audit: string) => present(audits[audit]?.numericValue, `Lighthouse has no ${audit} for ${address}`);
-  const scoreOf = (category: Category) => Math.round(100 * present(categories[category]?.score, `Lighthouse has no score for ${category} of ${address}`));
-  const costly = CATEGORIES.filter((category) => category !== "performance").flatMap((category) => categories[category]?.auditRefs ?? []);
+  const known = <T>(value: T | null | undefined, what: string) => present(value, `Lighthouse has no ${what} for ${address}`);
+  const numberOf = (audit: string) => known(audits[audit]?.numericValue, audit);
+  const scoreOf = (category: Category) => known(categories[category]?.score, category);
+  const refsOf = (category: Category) => categories[category]?.auditRefs ?? [];
+
+  const byClock = known(audits["total-blocking-time"], "blocking time");
+  const byProcessor = Audit.computeLogNormalScore(known(byClock.scoringOptions, "scale"), blockingTime(trace.parse(answer?.artifacts.Trace.traceEvents)));
+  const weightOf = (refs: { id: string; weight: number }[]) => refs.reduce((sum, { weight }) => sum + weight, 0);
+  const share = weightOf(refsOf("performance").filter(({ id }) => id === "total-blocking-time")) / weightOf(refsOf("performance"));
+  const performance = scoreOf("performance") + share * (byProcessor - known(byClock.score, "score of the blocking time"));
+
+  const points = (score: number) => Math.round(100 * score);
+  const costly = CATEGORIES.filter((category) => category !== "performance").flatMap(refsOf);
   return {
-    scores: { performance: scoreOf("performance"), accessibility: scoreOf("accessibility"), "best-practices": scoreOf("best-practices"), seo: scoreOf("seo") },
-    largestPaint: Math.round(numberOf("largest-contentful-paint")), layoutShift: numberOf("cumulative-layout-shift"),
+    scores: { performance: points(performance), accessibility: points(scoreOf("accessibility")), "best-practices": points(scoreOf("best-practices")), seo: points(scoreOf("seo")) },
+    byClock: points(scoreOf("performance")), largestPaint: Math.round(numberOf("largest-contentful-paint")), layoutShift: numberOf("cumulative-layout-shift"),
     problems: costly.filter(({ id, weight }) => weight > 0 && (audits[id]?.score ?? 1) < 1).map(({ id }) => `${id}: ${audits[id]?.title ?? ""}`),
   };
+}
+
+/**
+ * How long the tasks of a page block it on a phone after its first paint. Lighthouse takes their
+ * length by the clock, which also runs while the host of this machine or another program has the
+ * processor. On a busy machine that costs a page up to 30 points, for nothing that it has done.
+ */
+export function blockingTime(events: z.infer<typeof trace>): number {
+  const paint = present(events.findLast(({ name }) => name === "firstContentfulPaint"), "the page has painted nothing");
+  const tasks = events.filter(({ name, pid, tid, ts, dur = 0 }) => name === "RunTask" && pid === paint.pid && tid === paint.tid && ts + dur > paint.ts);
+  return tasks.reduce((sum, { dur = 0, tdur = dur }) => sum + Math.max(0, (SLOWDOWN * tdur) / 1_000 - SHORT_TASK_MS), 0);
 }
 
 /** The best speed of all runs, and the worst of what other programs have no influence on. */
@@ -128,7 +158,7 @@ export function summarize(runs: readonly Measured[]): Measured {
       performance: highest(({ scores }) => scores.performance), accessibility: lowest(({ scores }) => scores.accessibility),
       "best-practices": lowest(({ scores }) => scores["best-practices"]), seo: lowest(({ scores }) => scores.seo),
     },
-    largestPaint: lowest(({ largestPaint }) => largestPaint), layoutShift: highest(({ layoutShift }) => layoutShift),
+    byClock: highest(({ byClock }) => byClock), largestPaint: lowest(({ largestPaint }) => largestPaint), layoutShift: highest(({ layoutShift }) => layoutShift),
     problems: [...new Set(runs.flatMap(({ problems }) => problems))],
   };
 }
