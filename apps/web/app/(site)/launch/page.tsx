@@ -27,8 +27,10 @@ const networks: Networks = {
 };
 
 export default async function LaunchPage() {
-  if (settings.env === "production") notFound();
-  // Production must not load a script that names the other network.
-  const { LaunchView } = await import("@/components/launch/launch-view.tsx");
-  return <LaunchView first={await firstAnswer(api.launch, { revalidate: FRESH_SECONDS })} networks={networks} />;
+  // Next leaves out what production can't reach, so its files don't name the other network.
+  if (process.env.NEXT_PUBLIC_APP_ENV !== "production") {
+    const { LaunchView } = await import("@/components/launch/launch-view.tsx");
+    return <LaunchView first={await firstAnswer(api.launch, { revalidate: FRESH_SECONDS })} networks={networks} />;
+  }
+  notFound();
 }
