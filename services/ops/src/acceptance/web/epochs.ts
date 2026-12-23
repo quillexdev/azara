@@ -23,6 +23,8 @@ import type { Lab, Web } from "./shared.ts";
 /** Three quarters of it are a whole number, so the page shows a whole percent. */
 const SHARED = 1_000_000_000_000n;
 const EPOCHS = 3n;
+/** Longer than any run, so that nobody finds one of these epochs open. */
+const LONG_REVIEW = 24n * HOUR;
 /** Nobody serves a file there. The page only has to say that the publisher names it. */
 const LEDGER_AT = "https://example.org/azara/epoch.ledger";
 /** So many payouts stand on one page. */
@@ -201,9 +203,8 @@ async function mustShowFunds(page: Page, { client, link }: Lab, address: Address
   await untilShown(page, "where the funds are", () => readAmounts(sectionOf(page, "Funds")), [received, paid, reserved, available].map((value) => exactText(value, ETH)));
 }
 
-/** The review is longer than any run. */
 async function startReview(lab: Lab, rules: Rules): Promise<Examples["review"]> {
-  const place = await createOperated(lab, rules, { reviewPeriod: HOUR });
+  const place = await createOperated(lab, rules, { reviewPeriod: LONG_REVIEW });
   await review(lab, place, 1n);
   return { ...place, recipient: present(rules.policy.shares[0], "the rules pay nobody").account };
 }
@@ -267,7 +268,7 @@ async function scheduleEverything(lab: Lab, rules: Rules): Promise<Examples["bus
   const next = fixedRules(lab, [...rules.policy.shares.map(({ account, share }) => ({ account, share: BigInt(share) })), { account: newAddress(), share: 2n }]);
   const hash = await publishRules(lab, next);
   const { address, issuer } = await startPaying(lab, NOWHERE, rules.hash, {
-    reviewPeriod: HOUR, splitter: { beneficiary: newAddress(), shareBps: 2_500 },
+    reviewPeriod: LONG_REVIEW, splitter: { beneficiary: newAddress(), shareBps: 2_500 },
   });
   await issuer.send({ to: address, data: encodeFunctionData({ abi: distributorAbi, functionName: "schedulePolicy", args: [hash] }) });
   await issuer.send({

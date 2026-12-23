@@ -24,7 +24,7 @@ it("refuses everything else", () => {
   const elsewhere = encodeFunctionData({ abi: distributorAbi, functionName: "claimTo", args: [1n, 5n, proof, newAddress()] });
   const refuse = (call: Parameters<typeof onlyClaims>[0]) => expect(() => onlyClaims(call, multicall, account));
   refuse({ to: distributor, data: claim(account) }).toThrow(`asks for a transaction to ${distributor}`);
-  refuse({ data: good }).toThrow("asks for a transaction to a new contract");
+  refuse({ to: null, data: good }).toThrow("asks for a transaction to a new contract");
   refuse({ to: multicall, data: good, value: 1n }).toThrow("with 1 wei");
   refuse({ to: multicall }).toThrow();
   refuse({ to: multicall, data: together([claim(account), claim(newAddress())]) }).toThrow(`not for a claim of ${account}`);

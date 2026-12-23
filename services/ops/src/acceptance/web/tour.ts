@@ -43,7 +43,9 @@ export type Tour = {
   pictures: number;
   overflow: string[];
   violations: string[];
-  /** What could not be looked at. */
+  /** Why a page had to be opened a second time. */
+  repeatedAfter: string[];
+  /** What could not be looked at, even then. */
   failed: string[];
 };
 
@@ -54,7 +56,7 @@ export const nameOf = (target: string): string => (target === "/" ? "home" : tar
 export async function takeTour({ folder, log, signal, visit }: Web, stops: readonly Stop[]): Promise<Tour> {
   const target = path.join(folder, PAGES_FOLDER);
   await mkdir(target, { recursive: true });
-  const tour: Tour = { stops: stops.length, pictures: 0, overflow: [], violations: [], failed: [] };
+  const tour: Tour = { stops: stops.length, pictures: 0, overflow: [], violations: [], repeatedAfter: [], failed: [] };
   const look = async ({ name, path: address, act, isWindow = false, ...options }: Stop) => {
     const overflow: string[] = [];
     const violations = new Map<string, string[]>();
@@ -78,18 +80,22 @@ export async function takeTour({ folder, log, signal, visit }: Web, stops: reado
     return { overflow, pictures, violations: [...violations].map(([violation, views]) => `${violation}, on ${views.join(" ")}`) };
   };
   await Promise.all(stops.map(async (stop) => {
+    const explain = (error: unknown) => {
+      signal.throwIfAborted();
+      return `${stop.name}: ${error instanceof Error ? error.message : String(error)}`;
+    };
     try {
       const seen = await look(stop).catch((error: unknown) => {
-        signal.throwIfAborted();
-        log.warn({ stop: stop.name, err: error }, "a page could not be looked at and is opened once more");
+        const reason = explain(error);
+        log.warn({ reason }, "a page could not be looked at and is opened once more");
+        tour.repeatedAfter.push(reason);
         return look(stop);
       });
       tour.pictures += seen.pictures;
       tour.overflow.push(...seen.overflow);
       tour.violations.push(...seen.violations);
     } catch (error) {
-      signal.throwIfAborted();
-      tour.failed.push(`${stop.name}: ${error instanceof Error ? error.message : String(error)}`);
+      tour.failed.push(explain(error));
     }
   }));
   return tour;
@@ -236,12 +242,14 @@ function planWizard(lab: Lab): Stop[] {
   ];
 }
 
+const repetitionsOf = ({ repeatedAfter }: Tour) => (repeatedAfter.length === 0 ? {} : { repeatedAfter });
+
 /** W15 */
 export async function breakNoRule(web: Web, { evidence }: Notes): Promise<void> {
   const tour = await web.tour();
   mustEqual("the pages that could not be opened", tour.failed, []);
   mustEqual("the rules of accessibility that a page breaks", tour.violations, []);
-  evidence({ pages: tour.stops, widths: CHECKED_WIDTHS, themes: THEMES });
+  evidence({ pages: tour.stops, widths: CHECKED_WIDTHS, themes: THEMES, ...repetitionsOf(tour) });
 }
 
 /** W16 */
@@ -249,5 +257,5 @@ export async function fitEveryScreen(web: Web, { evidence }: Notes): Promise<voi
   const tour = await web.tour();
   mustEqual("the pages that could not be opened", tour.failed, []);
   mustEqual("the pages that scroll sideways", tour.overflow, []);
-  evidence({ pages: tour.stops, pictures: tour.pictures, folder: path.join(web.folder, PAGES_FOLDER) });
+  evidence({ pages: tour.stops, pictures: tour.pictures, folder: path.join(web.folder, PAGES_FOLDER), ...repetitionsOf(tour) });
 }

@@ -55,14 +55,20 @@ it("finds what is wrong on a page, in which width and which theme", { timeout: 1
   // Dark grey on black can't be read, and each page says so once for all widths.
   expect(tour.violations).toHaveLength(2);
   for (const violation of tour.violations) expect(violation).toMatch(/^color-contrast .+, on \w+-360-dark \w+-1280-dark$/);
-  expect(tour.failed).toEqual([expect.stringContaining("gone: the status of /gone is 404, not 200")]);
+  const gone = expect.stringContaining("gone: the status of /gone is 404, not 200") as string;
+  expect(tour.failed).toEqual([gone]);
+  expect(tour.repeatedAfter.sort()).toEqual([gone, expect.stringContaining("slow: the status of /slow is 503, not 200")]);
   expect(["wide-360-light.png", "slow-1920-dark.png"].map((name) => existsSync(path.join(folder, "pages", name)))).toEqual([true, true]);
 
-  const judge = (flow: typeof breakNoRule, found: Tour) => flow({ folder, tour: () => Promise.resolve(found) } as Web, { transaction: () => undefined, evidence: () => undefined });
-  const clean: Tour = { stops: 1, pictures: 8, overflow: [], violations: [], failed: [] };
+  const judge = async (flow: typeof breakNoRule, found: Tour) => {
+    let evidence = {};
+    await flow({ folder, tour: () => Promise.resolve(found) } as Web, { transaction: () => undefined, evidence: (seen) => { evidence = seen; } });
+    return evidence;
+  };
+  const clean: Tour = { stops: 1, pictures: 8, overflow: [], violations: [], repeatedAfter: [], failed: [] };
   await expect(judge(breakNoRule, tour)).rejects.toThrow("/gone");
   await expect(judge(breakNoRule, { ...tour, failed: [] })).rejects.toThrow("color-contrast");
   await expect(judge(fitEveryScreen, { ...tour, failed: [] })).rejects.toThrow("wide-360-light");
-  await expect(judge(breakNoRule, clean)).resolves.toBeUndefined();
-  await expect(judge(fitEveryScreen, clean)).resolves.toBeUndefined();
+  expect(await judge(breakNoRule, clean)).not.toHaveProperty("repeatedAfter");
+  expect(await judge(fitEveryScreen, { ...clean, repeatedAfter: ["home: slow"] })).toMatchObject({ pictures: 8, repeatedAfter: ["home: slow"] });
 });

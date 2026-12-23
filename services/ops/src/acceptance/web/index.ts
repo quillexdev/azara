@@ -76,7 +76,7 @@ const FLOWS: readonly Flow[] = [
   twice({ id: "W2", title: "Compare the numbers on the home page with the chain", environments: EVERYWHERE, isAlone: true, run: compareNumbers }),
   { id: "W15", title: "Break no rule of accessibility on any page", environments: EVERYWHERE, isAlone: true, run: breakNoRule },
   { id: "W16", title: "Fit every screen without scrolling sideways", environments: EVERYWHERE, isAlone: true, run: fitEveryScreen },
-  { id: "W18", title: "Be fast and sound on a phone", environments: TEST_NETWORKS, isAlone: true, run: beFast },
+  twice({ id: "W18", title: "Be fast and sound on a phone", environments: TEST_NETWORKS, isAlone: true, run: beFast }),
 ];
 
 export const webSuite = {
