@@ -248,6 +248,13 @@ const openFlows = {
 const closedFlows = {
   async "opens the texts before the site does, and links to nothing that is still closed"() {
     const page = await open("/");
+    // The site counts as open until the API has answered the server for the first time.
+    await expect
+      .poll(async () => {
+        await page.goto("/");
+        return await page.getByRole("heading", { level: 1 }).innerText();
+      }, { timeout: 60_000 })
+      .toBe("Azara opens soon.");
     for (const path of TEXTS) {
       expect([path, (await page.goto(path)).status(), new URL(page.url()).pathname]).toEqual([path, 200, path]);
       const links = await page.evaluate(() => [...document.querySelectorAll("a[href]")].filter(({ origin }) => origin === window.location.origin).map(({ pathname }) => pathname));
