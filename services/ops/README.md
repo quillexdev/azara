@@ -189,6 +189,8 @@ that can't show anything in this environment is skipped, and says why.
   failed or was stopped. Whatever a killed run has left in the directory goes with the next run.
 - **What a run needs.** The Treasury fills up every one of the 25 test wallets to what a whole run may
   need. They keep what is left, so the next run costs less.
+- **What strangers write.** `content` leaves out what others have chosen: the name, the description and
+  the website of a distributor, the name of a token, and where a foreign publisher keeps a ledger.
 - **Pictures.** `web` leaves the page of every failure in `/tmp/azara-web`, and all pages and their
   states in four widths and both themes in `/tmp/azara-web/pages`. W16 only finds pages that scroll
   sideways, so somebody has to look at them. The next run removes them. A flow of `web` that fails is
