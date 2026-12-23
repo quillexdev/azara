@@ -3,7 +3,7 @@ import type { Asset, Recipients } from "@azara/protocol/api";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { CodeBlock } from "@/components/ui/code-block.tsx";
 import { Disclosure } from "@/components/ui/disclosure.tsx";
-import { HOLD_TEXT } from "@/lib/errors.ts";
+import { HOLD_TEXT } from "@/lib/hold-text.ts";
 import { policySentences } from "./policy-text.ts";
 
 type Props = {

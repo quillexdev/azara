@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { computeEpoch, proofFor } from "@azara/protocol";
 import { API_CODES } from "@azara/protocol/errors";
 import { expect, test } from "vitest";
-import { HOLD_TEXT } from "@/lib/errors.ts";
+import { HOLD_TEXT } from "@/lib/hold-text.ts";
 import { PAGES } from "@/lib/pages.ts";
 import { DOC_PAGES } from "./docs/index.ts";
 

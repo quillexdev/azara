@@ -3,9 +3,11 @@ import { preflightReasonSchema } from "@azara/protocol/api";
 import { API_CODES, HOLD_CODES } from "@azara/protocol/errors";
 import { describe, expect, test } from "vitest";
 import {
-  ApiError, CANNOT_LOAD, CONTRACTS_NOT_LIVE, explainError, explainRevert, explainWallet, gasText, HOLD_TEXT, notEnoughText,
-  PREFLIGHT_TEXT, REVERT_TEXT, SETTINGS_MISMATCH, WALLET_TEXT, WalletError, whyNothingIsSent,
+  ApiError, CANNOT_LOAD, CONTRACTS_NOT_LIVE, explainError, explainWallet, gasText, notEnoughText, PREFLIGHT_TEXT,
+  SETTINGS_MISMATCH, WALLET_TEXT, WalletError, whyNothingIsSent,
 } from "./errors.ts";
+import { HOLD_TEXT } from "./hold-text.ts";
+import { explainRevert, REVERT_TEXT } from "./revert-text.ts";
 
 const FORBIDDEN = /audit|guarantee|trustless|risk-free|100%|\bbeta\b|dividend|yield|\bapy\b|investment|profit share/i;
 

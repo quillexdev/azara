@@ -151,8 +151,9 @@ checks one after the other.
 
 ## Words, amounts and times
 
-- The texts are final and come from `docs/08`. What the site says about an error is in `lib/errors.ts` and nowhere else:
-  `explainError()` takes whatever `api`, the wallet or a contract threw.
+- The texts are final and come from `docs/08`. What the site says about an error is in `lib/errors.ts`,
+  `lib/revert-text.ts` and `lib/hold-text.ts`, and nowhere else. `explainError()` takes whatever `api`, the wallet or a
+  contract threw. Every page loads `lib/errors.ts`, and only some of them the other two.
 - Amounts stay `bigint` or the text that the API sends. Only `lib/format.ts` turns them into words, and it never shows
   `0` for a small amount.
 - What somebody types goes through `readAmount()` or `readPayment()` of `lib/amount.ts`, and `readAddress()` or

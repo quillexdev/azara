@@ -3,10 +3,10 @@
 import type { Address, Hex } from "@azara/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import type { Claim } from "@/lib/claims/claims.ts";
+import type { Claim, Refusal } from "@/lib/claims/claims.ts";
 import { CLAIMS_PER_TRANSACTION, payoutKey } from "@/lib/claims/payouts.ts";
 import type { Payout } from "@/lib/claims/payouts.ts";
-import { explainRevert, WALLET_TEXT, WalletError } from "@/lib/errors.ts";
+import { WALLET_TEXT, WalletError } from "@/lib/errors.ts";
 import type { Explanation } from "@/lib/errors.ts";
 import { countOf } from "@/lib/format.ts";
 import type { TransactionState } from "@/lib/transaction.ts";
@@ -15,8 +15,6 @@ import { useTransaction } from "@/lib/use-transaction.ts";
 import { useWallet } from "@/lib/wallet.ts";
 
 const CHECK_AGAIN_MS = 30_000;
-
-type Refusal = { payout: Payout; explanation: Explanation };
 
 /** viem comes along only when there is something to claim. */
 async function loadClaims() {
@@ -67,7 +65,7 @@ export function useClaims(account: Address, payouts: readonly Payout[], onClaime
     setProblem(null);
     reset();
     try {
-      const { client, checkClaims, batchesOf, claimAll: allOf, claimedIn } = await loadClaims();
+      const { client, checkClaims, batchesOf, claimAll: allOf, claimedIn, wasFirst } = await loadClaims();
       // Much can happen between the last check and the click.
       const { ready, claimed, refused } = await checkClaims(client, account, payouts);
       onClaimed(claimed, null);
@@ -117,9 +115,6 @@ export function useClaims(account: Address, payouts: readonly Payout[], onClaime
     state: problem !== null ? failedWith(problem) : isPreparing ? CHECKING : state,
   };
 }
-
-/** The money has arrived, but somebody else has sent the claim. */
-const wasFirst = (payout: Payout): Refusal => ({ payout, explanation: explainRevert("AlreadyClaimed") });
 
 const CHECKING: TransactionState = { step: "checking" };
 const failedWith = (explanation: Explanation): TransactionState => ({ step: "failed", hash: null, explanation });

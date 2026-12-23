@@ -7,9 +7,10 @@ import { distributorAbi } from "@azara/protocol/abi";
 import { decodeFunctionResult, encodeFunctionData, parseAbi, parseEventLogs } from "viem";
 import type { TransactionReceipt } from "viem";
 import type { ChainClient } from "@/lib/chain.ts";
-import { ApiError, explainError, explainRevert } from "@/lib/errors.ts";
+import { ApiError, explainError } from "@/lib/errors.ts";
 import type { Explanation } from "@/lib/errors.ts";
 import { isDistributor } from "@/lib/factories.ts";
+import { explainRevert } from "@/lib/revert-text.ts";
 import { revertName } from "@/lib/revert.ts";
 import { CLAIMS_PER_TRANSACTION, payoutKey } from "./payouts.ts";
 import type { Payout } from "./payouts.ts";
@@ -17,13 +18,18 @@ import type { Payout } from "./payouts.ts";
 /** A payout with everything that a claim takes. */
 export type Claim = Payout & { proof: Hex[] };
 
+export type Refusal = { payout: Payout; explanation: Explanation };
+
 export type CheckedClaims = {
   /** These would work right now. */
   ready: Claim[];
   /** Somebody has claimed these, and the API doesn't know it yet. */
   claimed: Payout[];
-  refused: { payout: Payout; explanation: Explanation }[];
+  refused: Refusal[];
 };
+
+/** The money has arrived, but somebody else has sent the claim. */
+export const wasFirst = (payout: Payout): Refusal => ({ payout, explanation: explainRevert("AlreadyClaimed") });
 
 const multicallAbi = parseAbi([
   "struct Call { address target; bool allowFailure; bytes callData; }",

@@ -7,9 +7,11 @@ import type {
   Abi, ContractFunctionArgs, ContractFunctionName, ReplacementReturnType, TransactionReceipt,
 } from "viem";
 import type { ChainClient } from "./chain.ts";
-import { explainRevert, explainWallet, gasText, notEnoughText, WALLET_TEXT, WalletError } from "./errors.ts";
-import type { Explanation, RevertName } from "./errors.ts";
+import { explainWallet, gasText, notEnoughText, WALLET_TEXT, WalletError } from "./errors.ts";
+import type { Explanation } from "./errors.ts";
 import { amountText } from "./format.ts";
+import { explainRevert } from "./revert-text.ts";
+import type { RevertName } from "./revert-text.ts";
 import { findRevert } from "./revert.ts";
 
 export type TransactionState =

@@ -1,11 +1,9 @@
-// What the site says when something goes wrong, for every code of docs/08 section 13. The texts
-// live here and nowhere else. Finding out which contract error happened needs viem, so that part
-// is in lib/revert.ts, which only wallet code loads.
+// What the site says when something goes wrong, for every code of docs/08 section 13. Every page loads
+// this file. So the texts that only some of them need have files of their own: revert-text.ts for the
+// errors of the contracts, and hold-text.ts for periods on hold.
 import type { Hex } from "@azara/protocol";
-import type { distributorAbi, factoryAbi, splitterAbi } from "@azara/protocol/abi";
 import type { ConfigResponse, PreflightReason } from "@azara/protocol/api";
-import type { ApiCode, HoldCode } from "@azara/protocol/errors";
-import type { ContractErrorName } from "viem";
+import type { ApiCode } from "@azara/protocol/errors";
 import type { Settings } from "./config.ts";
 import { countOf } from "./format.ts";
 
@@ -79,16 +77,6 @@ export const POLICY_FILE_TEXT = {
 
 /** The API answers 503 for a token while it goes on reading. */
 export const STILL_READING = "Azara is still reading this token's history. Try again in a few minutes.";
-
-export const HOLD_TEXT: Record<HoldCode, string> = {
-  POLICY_UNKNOWN: "The rules for this period haven't been published. The issuer needs to upload the policy file.",
-  POLICY_MISMATCH:
-    "The rules for this period name a different asset or network than this distributor, so it can't be computed. The issuer can schedule other operators to settle it.",
-  RECONCILIATION_FAILED: "Balances computed from transfers don't match the token contract. The payout is on hold.",
-  ATTESTER_REJECTED: "The two engines didn't agree, so nothing was paid. The pool is still in the distributor.",
-  CANCELLED_BY_ISSUER: "The issuer stopped this epoch.",
-  CAPACITY_EXCEEDED: "This period has more transfers than one epoch can hold.",
-};
 
 /** For whatever `lib/api.ts` and the wallet throw, and any other error a page runs into. */
 export function explainError(error: unknown): Explanation {
@@ -197,52 +185,4 @@ export function explainWallet(error: unknown): Explanation {
     if (NOT_CONNECTED.includes(String(name))) return { text: WALLET_TEXT.noWallet };
   }
   return { text: WALLET_TEXT.walletFailed };
-}
-
-/** Every custom error that a call of this site can meet. */
-export type RevertName =
-  | ContractErrorName<typeof distributorAbi>
-  | ContractErrorName<typeof factoryAbi>
-  | ContractErrorName<typeof splitterAbi>;
-
-/** The words fit the most common call, claiming. Other calls can pass better ones to `useTransaction`. */
-export const REVERT_TEXT: Record<RevertName, string> = {
-  AlreadyClaimed: "This payout was already claimed.",
-  WrongStatus: "This epoch isn't open for claims.",
-  InvalidProof: "This payout doesn't match the epoch. Refresh the page and try again.",
-  TransferFailed: "The receiving address rejected the transfer. Claim to another address instead.",
-  SafeERC20FailedOperation: "The token contract rejected the transfer.",
-  InvalidRecipient: "Funds can't be sent to this address. Choose another one.",
-  ExceedsTotal: "This claim is larger than what is left in the epoch.",
-  InsufficientFunds: "The distributor doesn't hold enough for this epoch.",
-  NotPublisher: "Only the publisher of this distributor can do this.",
-  NotAttester: "Only the attester of this distributor can do this.",
-  NotAllowed: "This wallet isn't allowed to do this.",
-  OwnableUnauthorizedAccount: "Only the issuer of this distributor can do this.",
-  OwnableInvalidOwner: "The issuer can't be the zero address.",
-  NotBeneficiary: "Only the beneficiary of this splitter can do this.",
-  InvalidRoles: "The publisher and the attester must be two different addresses.",
-  InvalidPolicy: "The new rules are missing.",
-  InvalidProposal: "The contract didn't accept this proposal.",
-  EpochPending: "Another epoch is still in progress.",
-  RootMismatch: "The hashes don't match the proposal.",
-  NothingScheduled: "No change is scheduled.",
-  TooEarly: "The delay for this change hasn't passed yet.",
-  AssetMismatch: "This contract pays out a token, so it doesn't accept ETH.",
-  CannotRescueAsset: "The payout asset can't be withdrawn.",
-  RenounceDisabled: "A distributor always needs an issuer.",
-  ReentrancyGuardReentrantCall: "The contract is busy with another call. Try again.",
-  InvalidConfig: "The contract didn't accept these settings. Check the times and addresses.",
-  UnknownDistributor: "This address isn't an Azara distributor.",
-  NothingToRelease: "There is nothing to release right now.",
-};
-
-export function explainRevert(name: string | null, texts: Partial<Record<RevertName, string>> = {}): Explanation {
-  if (name === null || !isRevertName(name)) return { text: WALLET_TEXT.refused };
-  const text = texts[name] ?? REVERT_TEXT[name];
-  return name === "TransferFailed" ? { text, action: "claim-to" } : { text };
-}
-
-function isRevertName(name: string): name is RevertName {
-  return Object.hasOwn(REVERT_TEXT, name);
 }
