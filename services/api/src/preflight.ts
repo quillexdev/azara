@@ -82,7 +82,8 @@ export function createPreflight({ config, db, strangers: client, explorer, log }
     size: CACHED_TOKENS,
     keepMs: ({ reasons }) => (reasons.length === 0 ? 10 * MINUTE_MS : MINUTE_MS / 2),
   });
-  const held = createCache<Contracts | null>({ size: CACHED_TOKENS, keepMs: () => 10 * MINUTE_MS });
+  // An RPC may have left out a single transfer, so a refusal has to be able to pass quickly.
+  const held = createCache<Contracts | null>({ size: CACHED_TOKENS, keepMs: (found) => (found === null ? MINUTE_MS / 2 : 10 * MINUTE_MS) });
 
   async function measure(token: Address, visitor: string): Promise<Measured> {
     const [known] = await db.select({ status: tokens.status }).from(tokens).where(eq(tokens.address, token));

@@ -167,6 +167,26 @@ describe("a token that can't be used", () => {
     expect(await inspect(fresh({ strangers }), token)).toMatchObject({ eligible: false, reasons: ["BALANCES_DONT_RECONCILE"], transfers24h: 4, contracts: [] });
   });
 
+  it("may only look like one because the RPC left out a transfer, so it is soon looked at again", async () => {
+    let answers = 0;
+    const forgetful = through(async (method, _, answer) => {
+      const logs = await answer();
+      if (method !== "eth_getLogs" || !Array.isArray(logs) || logs.length === 0) return logs;
+      answers += 1;
+      return answers === 2 ? logs.slice(1) : logs; // the first one only serves to count
+    });
+    const app = fresh({ strangers: forgetful });
+    expect(await inspect(app, token)).toMatchObject({ eligible: false, reasons: ["BALANCES_DONT_RECONCILE"] });
+    expect(await inspect(app, token)).toMatchObject({ eligible: false });
+    const now = performance.now.bind(performance);
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now() + 31_000);
+    try {
+      expect(await inspect(app, token)).toMatchObject({ eligible: true, reasons: [] });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("was found out by the indexer, whatever its last day looks like", async () => {
     const app = fresh();
     expect(await inspect(app, token)).toMatchObject({ eligible: true });
