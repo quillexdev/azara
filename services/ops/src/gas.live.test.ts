@@ -53,7 +53,9 @@ it("matches what the transactions really use", async () => {
   await chain.send(ISSUER, splitter, "0x", 10n ** 18n);
   await send("release", PUBLISHER, splitter, encodeFunctionData({ abi: splitterAbi, functionName: "release" }));
 
-  // One epoch before the one that is measured, so that no storage is used for the first time.
+  // One epoch before the one that is measured, so that no storage is used for the first time. And no
+  // recipient is new, because the first ETH of an account costs 25,000 gas more.
+  await Promise.all(Array.from({ length: 25 }, (_, i) => chain.client.setBalance({ address: wallet(i), value: 1n })));
   await chain.wait(60);
   for (const epochId of [1n, 2n]) {
     const latest = await chain.client.getBlockNumber();
@@ -70,8 +72,9 @@ it("matches what the transactions really use", async () => {
     await send("propose", PUBLISHER, distributor, encodeFunctionData({ abi: distributorAbi, functionName: "propose", args }));
     await send("attest", ATTESTER, distributor, encodeFunctionData({ abi: distributorAbi, functionName: "attest", args: [epochId, root, dataHash] }));
     await chain.wait(15);
-    const [payout] = payouts;
-    if (payout === undefined) throw new Error("nobody gets anything");
+    // Of 25 leaves some have a proof of four hashes, and which ones differs each time.
+    const payout = payouts.find(({ account }) => proofFor(tree, account).length === 5);
+    if (payout === undefined) throw new Error("no proof has five hashes");
     const claim = [epochId, payout.account, payout.amount, proofFor(tree, payout.account)] as const;
     await send("claim", ISSUER, distributor, encodeFunctionData({ abi: distributorAbi, functionName: "claim", args: claim }));
     await chain.wait(601);
