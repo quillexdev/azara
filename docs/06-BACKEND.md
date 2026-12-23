@@ -126,7 +126,7 @@ Membaca keadaan semua distributor dari RPC B tiap 15 detik (2 detik di `rehearsa
 ### 6.3 Aturan kemandirian
 
 - RPC B harus dari penyedia berbeda. Bila di testnet hanya ada satu RPC yang memadai, setel `ATTESTER_RPC_INDEPENDENT=false` dan status menampilkannya. Di production nilai ini **harus** `true`.
-- Attester tidak membaca `payouts`, `token_transfers` publik, atau hasil publisher. Epoch yang disetujui dengan kuncinya tanpa catatannya sendiri diperiksa dengan cara yang sama, dan dibatalkan sebelum klaim dibuka bila tidak lolos atau tidak sempat diperiksa (`16` D-70). Ia hanya membaca berkas ledger dan isi policy, lalu memeriksa hash keduanya.
+- Attester tidak membaca `payouts`, `token_transfers` publik, atau hasil publisher. Epoch yang disetujui dengan kuncinya tanpa catatannya sendiri diperiksa dengan cara yang sama, dan dibatalkan sebelum klaim dibuka bila tidak lolos atau tidak sempat diperiksa (`16` D-70). Pembatalan yang gagal dicoba lagi di setiap putaran selama epoch itu masih `Review`. Ia hanya membaca berkas ledger dan isi policy, lalu memeriksa hash keduanya.
 - Kunci attester hanya menandatangani keputusan yang dibuat proses itu sendiri sejak mulai. Isi databasenya bukan alasan untuk menyetujui apa pun: setelah restart, usulan yang persetujuannya belum terkirim diperiksa lagi (`16` D-80).
 
 ### 6.4 Rekonsiliasi saldo

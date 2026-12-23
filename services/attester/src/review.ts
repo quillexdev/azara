@@ -44,6 +44,9 @@ export type Reviewer = {
   engine: Engine;
 };
 
+/** A distributor, and the factory that has created it. */
+export type ReviewedState = DistributorState & { factory: Address };
+
 export type Review = {
   /**
    * "wrong input" is final. "in doubt" means that something differs from what this service
@@ -126,7 +129,7 @@ export type ReviewOptions = {
 
 /** Throws when it can't tell, for example because an RPC doesn't answer. */
 export async function review(
-  reviewer: Reviewer, state: DistributorState, epoch: EpochOnChain, { withMoney, safe, signal }: ReviewOptions,
+  reviewer: Reviewer, state: ReviewedState, epoch: EpochOnChain, { withMoney, safe, signal }: ReviewOptions,
 ): Promise<Review> {
   const { db, client, finder, store, config, engine } = reviewer;
   const checks: ReviewCheck[] = [];
@@ -136,15 +139,15 @@ export async function review(
   };
   const conclude = (failed: Review["verdict"]): Review => ({ verdict: checks.every(({ passed }) => passed) ? "passed" : failed, checks });
 
-  check("A1", null, `The factory ${config.factory} created this distributor, and it names this attester.`);
+  check("A1", null, `The factory ${state.factory} created this distributor, and it names this attester.`);
   const bytes = await readLedger(db, epoch.dataHash);
   const isRight = bytes !== null && hashLedger(bytes) === epoch.dataHash;
-  check("A2", isRight ? null : "The stored ledger has another hash than the contract.", "The ledger has the hash that the contract stores.");
+  check("A2", isRight ? null : "The stored ledger doesn't have the hash that the contract stores.", "The ledger has the hash that the contract stores.");
   if (!isRight) return conclude("wrong input");
 
   const policy = await readPolicy(db, epoch.policyHash);
   if (policy === null) {
-    check("A4", "The stored policy has another hash than the contract.", "");
+    check("A4", "The stored policy doesn't have the hash that the contract stores.", "");
     return conclude("wrong input");
   }
   let header: LedgerHeader;

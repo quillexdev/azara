@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BlockFinder, safeBlock } from "@azara/chain/blocks";
 import type { ChainConfig } from "@azara/chain/config";
+import { Explorer } from "@azara/chain/explorer";
 import { buildLedgerInput, findWindow } from "@azara/chain/snapshot";
 import { createKeeper } from "@azara/chain/transfers";
 import { Rounds } from "@azara/chain/turns";
@@ -23,10 +24,10 @@ import { canonicalizePolicy, computeEpoch, hashPolicy, writeLedger, ZERO_ADDRESS
 import type { Address, FixedPolicy, Hex, HoldersPolicy, LedgerInput, Policy } from "@azara/protocol";
 import { distributorAbi, EPOCH_STATUSES } from "@azara/protocol/abi";
 import { createLogger, createWatch } from "@azara/shared";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { encodeEventTopics, encodeFunctionData, erc20Abi, parseAbi } from "viem";
 import type { PublicClient } from "viem";
-import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, onTestFinished, vi } from "vitest";
 import { registerFactory } from "../../indexer/src/factory.ts";
 import { createTestIndexer } from "../../indexer/src/testing/index.ts";
 import { packLedger, storeLedger } from "../../publisher/src/jobs.ts";
@@ -34,10 +35,10 @@ import { createRound } from "../../publisher/src/round.ts";
 import { createSpace } from "../../publisher/src/space.ts";
 import { loadEngine } from "./engine.ts";
 import type { Engine } from "./engine.ts";
-import { syncDistributors, syncTokens, tidyUp } from "./follow.ts";
+import { rememberTokens, syncDistributors, syncTokens, tidyUp } from "./follow.ts";
 import type { FollowContext } from "./follow.ts";
 import { readPolicy } from "./review.ts";
-import { attestRound, nameOf, readStates, refuse } from "./submit.ts";
+import { attestRound, nameOf, readStates, refuse, runRound } from "./submit.ts";
 import type { Attester } from "./submit.ts";
 
 const ETHER = 10n ** 18n;
@@ -89,19 +90,18 @@ async function start(azara: Azara, options: Options = {}) {
   const store = createTransferStore(db);
   const alerts: string[] = [];
   const finder = new BlockFinder(client);
-  const doubted = new Set<Address>();
   const decided: Attester["decided"] = new Map();
   const context: Attester = {
-    db, client, finder, store, config, engine, log, decided, strange: new Map(), doubted, rounds: new Rounds(), alert: (code) => alerts.push(code),
+    db, client, finder, store, config, engine, log, decided, strange: new Map(), rounds: new Rounds(), alert: (code) => alerts.push(code),
     outbox: new Outbox({
       store: createOutboxStore(db), client, account: chain.account(ATTESTER), maxFee: ETHER, receiptWaitMs: 500, patienceMs,
       refuse: (tx) => Promise.resolve(refuse({ decided }, tx)),
     }),
   };
   const follow: FollowContext = {
-    db, client, config, store, finder, explorer: null, keepFrom: createKeeper(finder), doubted, givenUp: new Map(), waiting: new Map(), log,
+    db, client, config, store, finder, explorer: null, keepFrom: createKeeper(finder), givenUp: new Map(), waiting: new Map(), log,
     readAgain: new Map(), rounds: { round: 0, apart: new Set() },
-    watch: createWatch(() => undefined, "TASK_FAILING"), policyOf: (hash) => readPolicy(db, hash).catch(() => null),
+    watch: createWatch(() => undefined, "TASK_FAILING"), tokenOf: rememberTokens((hash) => readPolicy(db, hash).catch(() => null)),
   };
   /** Finds its distributors, and reads the transfers of their tokens. In the service, another loop does this. */
   const read = async () => {
@@ -336,6 +336,9 @@ describe("an honest epoch", () => {
     expect(states.map(({ address }) => address).sort()).toEqual([late, ours].sort());
     await attestRound(services.context, states, signal);
     expect([await statusOf(late), await statusOf(ours)]).toEqual(["Review", "Review"]);
+    const firstCheckOf = async (distributor: Address) => (await services.reviews(distributor))[0]?.checks[0]?.detail;
+    expect([await firstCheckOf(late), await firstCheckOf(ours)]).toEqual([older, azara].map(({ factory }) =>
+      `The factory ${factory} created this distributor, and it names this attester.`));
     // An empty database knows nothing about the older one, unless somebody tells the service.
     const empty = await start(azara);
     await syncDistributors({ db: empty.db, client: chain.reader, explorer: null }, { factory: azara.factory, olderFactories: [older.factory] }, signal);
@@ -373,6 +376,55 @@ describe("a round", () => {
     getBlock.mockClear();
     expect((await readStates(services.context)).map(({ address }) => address)).toEqual([ours]);
     expect(getBlock).toHaveBeenCalledTimes(3);
+  });
+
+  it("fails when no distributor could be read, and forgets none of them", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara, { client: { ...chain.reader } });
+    const distributor = await open(azara, services, fixed());
+    await services.read();
+    const noted: Address[][] = [];
+    const round = () => runRound(services.context, (states) => noted.push(states.map(({ address }) => address)), signal);
+    await round();
+    const read = vi.spyOn(services.context.client, "readContract").mockRejectedValue(new Error("the state of that block is gone"));
+    await expect(round()).rejects.toThrow("no distributor could be read: the state of that block is gone");
+    read.mockRestore();
+    await round();
+    expect(noted).toEqual([[distributor], [distributor]]);
+  });
+
+  it("sends what was decided before, also when no distributor could be read", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara, { client: { ...chain.reader } });
+    const { client } = services.context;
+    const policy = fixed();
+    const distributor = await open(azara, services, policy);
+    await chain.wait(PERIOD);
+    await forge(azara, services, distributor, policy, { input: (input) => ({ ...input, minAmount: 5n }) });
+    await services.read();
+    const round = () => runRound(services.context, () => undefined, signal);
+    const send = vi.spyOn(client, "call").mockRejectedValue(new Error("the connection broke"));
+    await round();
+    expect(await statusOf(distributor)).toBe("Proposed");
+    send.mockRestore();
+    vi.spyOn(client, "readContract").mockRejectedValue(new Error("the state of that block is gone"));
+    await round().catch(() => undefined);
+    expect(await statusOf(distributor)).toBe("Cancelled");
+  });
+
+  it("serves the distributors that it knows while the search for new ones fails", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const distributor = await open(azara, services, fixed());
+    await services.read();
+    await chain.wait(PERIOD);
+    await services.publish();
+    // Another factory was named, and the explorer that knows its first block is down.
+    services.config.olderFactories = [chain.address(9)];
+    const explorer = new Explorer("http://127.0.0.1:1/api");
+    await expect(syncDistributors({ db: services.db, client: chain.reader, explorer }, services.config, signal)).rejects.toThrow("fetch failed");
+    await runRound(services.context, () => undefined, signal);
+    expect(await statusOf(distributor)).toBe("Review");
   });
 });
 
@@ -686,6 +738,19 @@ describe("trouble of its own", () => {
     expect(await transactionsOf(ATTESTER)).toBe(before + 1);
   });
 
+  it("with a transaction that has no receipt yet makes new proposals wait", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const distributor = await open(azara, services, fixed());
+    await chain.wait(PERIOD);
+    await services.publish();
+    vi.spyOn(services.context.outbox, "pump").mockResolvedValueOnce(false);
+    await services.attest();
+    expect(await services.reviews(distributor)).toEqual([]);
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Review");
+  });
+
   it("before a confirmation was signed makes it look at the epoch again", async () => {
     const azara = await deployAzara(chain);
     const first = await start(azara, { client: broken({ estimateGas: fail }) });
@@ -813,6 +878,39 @@ describe("somebody who can write into its database", () => {
 });
 
 describe("a confirmation that it did not make", () => {
+  /** An epoch that breaks its own rules, and the last block before its proposal. */
+  async function falselyProposed(azara: Azara, services: Services) {
+    const policy = fixed();
+    const distributor = await open(azara, services, policy, { reviewPeriod: 4_000n });
+    await chain.wait(PERIOD);
+    const before = await chain.client.getBlockNumber();
+    await forge(azara, services, distributor, policy, { input: (input) => ({ ...input, minAmount: 5n }) });
+    return { distributor, before };
+  }
+  /** The same, confirmed by somebody with both keys. */
+  async function falselyConfirmed(azara: Azara, services: Services) {
+    const proposed = await falselyProposed(azara, services);
+    await azara.attest(proposed.distributor, 1n, await readEpoch(proposed.distributor));
+    return proposed;
+  }
+  const sentBy = ({ db }: Services) => db.select({ status: outboxTxs.status, error: outboxTxs.error }).from(outboxTxs);
+  const setBaseFee = async (baseFeePerGas: bigint) => {
+    await chain.client.setNextBlockBaseFeePerGas({ baseFeePerGas });
+    await chain.client.mine({ blocks: 1 });
+  };
+  /** Makes every transaction cost more than it may, and returns what undoes that. */
+  const makeGasExpensive = async () => {
+    await setBaseFee(10n ** 14n);
+    return () => setBaseFee(10n ** 9n);
+  };
+  /** Takes what the attester pays its transactions with, and returns what gives it back. */
+  const emptyWallet = async () => {
+    const address = chain.address(ATTESTER);
+    const value = await chain.client.getBalance({ address });
+    await chain.client.setBalance({ address, value: 0n });
+    return () => chain.client.setBalance({ address, value });
+  };
+
   it("with its own key is reported and cancelled", async () => {
     const azara = await deployAzara(chain);
     const services = await start(azara);
@@ -824,6 +922,130 @@ describe("a confirmation that it did not make", () => {
     await services.attest();
     expect(await statusOf(distributor)).toBe("Cancelled");
     expect(services.alerts).toEqual(["UNEXPECTED_ATTESTATION"]);
+  });
+
+  it.each<[string, (services: Services) => (() => unknown) | Promise<() => unknown>]>([
+    ["the database refuses the verdict", ({ db }) => {
+      const refused = vi.spyOn(db, "transaction").mockRejectedValue(new Error("No space left on device"));
+      return () => {
+        refused.mockRestore();
+      };
+    }],
+    ["the RPC does not answer", ({ context: { client } }) => {
+      const broken = vi.spyOn(client, "call").mockRejectedValue(new Error("the connection broke"));
+      return () => {
+        broken.mockRestore();
+      };
+    }],
+    ["the fee is above the limit", makeGasExpensive],
+    ["the wallet is empty", emptyWallet],
+  ])("is cancelled at last when %s for some rounds", async (_, begin) => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara, { client: { ...chain.reader } });
+    const { distributor } = await falselyConfirmed(azara, services);
+    const states = await services.read();
+    const end = await begin(services);
+    try {
+      for (let round = 0; round < 2; round++) await attestRound(services.context, states, signal).catch(() => undefined);
+      expect(await statusOf(distributor)).toBe("Review");
+    } finally {
+      await end();
+    }
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Cancelled");
+    expect(new Set(services.alerts)).toEqual(new Set(["UNEXPECTED_ATTESTATION"]));
+    await services.attest();
+    expect(await services.reviews(distributor)).toMatchObject([{ verdict: "cancelled" }]);
+    expect(await sentBy(services)).toEqual([{ status: "confirmed", error: null }]);
+  });
+
+  it("is cancelled in the next round when a server of the RPC was behind, so that the transaction failed", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara, { client: { ...chain.reader } });
+    const { distributor, before } = await falselyConfirmed(azara, services);
+    vi.spyOn(services.context.client, "call").mockImplementationOnce(({ data, account }) =>
+      chain.reader.call({ to: distributor, data, account, blockNumber: before }));
+    await services.attest();
+    expect(await sentBy(services)).toEqual([{ status: "failed", error: "WrongStatus" }]);
+    expect(await statusOf(distributor)).toBe("Review");
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Cancelled");
+  });
+
+  it("is checked once more by the next process, before that one signs a cancellation that this one has not sent", async () => {
+    const azara = await deployAzara(chain);
+    const first = await start(azara, { client: { ...chain.reader, estimateGas: () => Promise.reject(new Error("the connection broke")) } });
+    const { distributor } = await falselyConfirmed(azara, first);
+    await first.attest();
+    expect(await sentBy(first)).toEqual([{ status: "queued", error: null }]);
+    const [before] = await first.reviews(distributor);
+    const second = await start(azara, { database: first.database });
+    await second.attest();
+    const [after] = await second.reviews(distributor);
+    expect(after).toMatchObject({ verdict: "cancelled" });
+    expect(after?.checkedAt.getTime()).toBeGreaterThan(before?.checkedAt.getTime() ?? Infinity);
+    expect(await statusOf(distributor)).toBe("Cancelled");
+  });
+
+  it("is reported while another transaction is stuck, and cancelled once that is over", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara, { patienceMs: 0 });
+    await open(azara, services, fixed());
+    await chain.wait(PERIOD);
+    await services.publish();
+    const end = await emptyWallet();
+    let distributor: Address;
+    try {
+      await services.attest();
+      expect(await sentBy(services)).toEqual([{ status: "sent", error: null }]);
+      await chain.client.setBalance({ address: chain.address(ATTESTER), value: ETHER }); // the thief pays for his own
+      ({ distributor } = await falselyConfirmed(azara, services));
+      await chain.client.setBalance({ address: chain.address(ATTESTER), value: 0n });
+      await services.attest();
+      expect(services.alerts).toEqual(["UNEXPECTED_ATTESTATION"]);
+    } finally {
+      await end();
+    }
+    await services.attest();
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Cancelled");
+  });
+
+  it("is reported as well when this service had rejected the epoch, but could not cancel it yet", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { distributor } = await falselyProposed(azara, services);
+    const end = await makeGasExpensive();
+    try {
+      await services.attest();
+      expect(services.alerts).toEqual(["ATTESTER_REJECTED"]);
+      await azara.attest(distributor, 1n, await readEpoch(distributor));
+      await services.attest();
+      expect(await statusOf(distributor)).toBe("Review");
+      expect(services.alerts).toEqual(["ATTESTER_REJECTED", "UNEXPECTED_ATTESTATION"]);
+    } finally {
+      await end();
+    }
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Cancelled");
+  });
+
+  it("raises another alarm when nothing could stop it before people can claim", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const alert = vi.spyOn(services.context, "alert");
+    const { distributor } = await falselyConfirmed(azara, services);
+    const end = await makeGasExpensive();
+    try {
+      await services.attest();
+      await chain.wait(4_000);
+      for (let round = 0; round < 2; round++) await services.attest();
+      expect(await statusOf(distributor)).toBe("Open");
+    } finally {
+      await end();
+    }
+    const said = `epoch 1 of ${distributor} was confirmed with our key, but not by us`;
+    expect(alert.mock.calls.map(([, message]) => message)).toEqual([said, `${said}, and people can claim from it`]);
   });
 
   it("gets a second look when something is only in doubt, because the RPC may be wrong", async () => {
@@ -875,6 +1097,40 @@ describe("a confirmation that it did not make", () => {
     await services.attest();
     expect(services.alerts).toEqual(["UNEXPECTED_ATTESTATION"]);
     expect(await services.db.select().from(outboxTxs)).toEqual([]);
+  });
+
+  it("is cancelled as well when a reorganisation takes back that the issuer was faster", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const { distributor } = await falselyConfirmed(azara, services);
+    const id = await chain.client.snapshot();
+    await azara.call(ISSUER, distributor, distributorAbi, "cancel", [1n]);
+    await services.attest();
+    expect(await sentBy(services)).toEqual([]);
+    await chain.client.revert({ id });
+    expect(await statusOf(distributor)).toBe("Review");
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Cancelled");
+  });
+
+  it("is cancelled before people can claim, also when somebody else became the publisher right after it", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara);
+    const alert = vi.spyOn(services.context, "alert");
+    const { distributor } = await falselyConfirmed(azara, services);
+    // The operators have changed, so another attester could have confirmed it. This one can't be sure.
+    await azara.call(ISSUER, distributor, distributorAbi, "scheduleRoles", [chain.address(6), chain.address(ATTESTER)]);
+    await chain.wait(125);
+    await azara.call(6, distributor, distributorAbi, "applyRoles");
+    for (let round = 0; round < 2; round++) await services.attest();
+    expect(await statusOf(distributor)).toBe("Review");
+    expect(services.alerts).toEqual([]);
+    await chain.wait(3_000);
+    await services.attest();
+    expect(await statusOf(distributor)).toBe("Cancelled");
+    expect(alert.mock.calls.map(([code, message]) => [code, message])).toEqual([
+      ["UNEXPECTED_ATTESTATION", `epoch 1 of ${distributor} was confirmed by another attester or with our key, but not by us`],
+    ]);
   });
 
   it("says nothing about one that another attester made before this one", async () => {
@@ -1028,6 +1284,22 @@ describe("an epoch that covers less than every period that is over", () => {
 });
 
 describe("the transfers of a token", () => {
+  /** An RPC like the one of mainnet, which soon forgets the state of a block. */
+  const forgetful = (): PublicClient => ({ ...chain.reader, getCode: () => Promise.reject(new Error("missing trie node")) });
+
+  /** An epoch that is right and about to get its second look, because the indexer leaves out the first mint, so nothing adds up. */
+  async function misled(azara: Azara) {
+    const services = await start(azara, { client: forgetful() });
+    const { distributor, token } = await withHolders(azara, services);
+    await services.publish();
+    const { stream, firstTransfer } = chainCursors;
+    await services.app.update(chainCursors).set({ firstTransfer: sql`${firstTransfer} + 1` }).where(eq(stream, `token:${token}`));
+    await services.attest();
+    expect(await services.reviews(distributor)).toMatchObject([{ attempt: 1, verdict: "rechecking" }]);
+    await services.hurry();
+    return { services, distributor };
+  }
+
   it("are deleted a week after the last policy that named it, and not before", async () => {
     const azara = await deployAzara(chain);
     const services = await start(azara);
@@ -1045,8 +1317,7 @@ describe("the transfers of a token", () => {
 
   it("are read from where the indexer found the first one, unless they turned out wrong", async () => {
     const azara = await deployAzara(chain);
-    // An RPC like the one of mainnet, which soon forgets the state of a block.
-    const services = await start(azara, { client: { ...chain.reader, getCode: () => Promise.reject(new Error("missing trie node")) } });
+    const services = await start(azara, { client: forgetful() });
     const { distributor, token } = await withHolders(azara, services);
     const startOf = async () => (await services.db.select().from(chainCursors).where(eq(chainCursors.stream, `token:${token}`)))[0]?.startBlock;
     await services.read();
@@ -1069,5 +1340,61 @@ describe("the transfers of a token", () => {
     expect(await startOf()).toBe(0n);
     expect(await statusOf(distributor)).toBe("Review");
     expect(services.alerts).toEqual([]);
+  });
+
+  it("wait ten minutes for the indexer before they are read from the first block, each time that they are needed anew", async () => {
+    const azara = await deployAzara(chain);
+    const services = await start(azara, { client: forgetful() });
+    const { token } = await withHolders(azara, services);
+    const isRead = async () => (await services.store.nextBlock(token)) !== null;
+    const clock = vi.spyOn(Date, "now");
+    onTestFinished(() => {
+      clock.mockRestore();
+    });
+    const wait = () => clock.mockReturnValue(Date.now() + 11 * 60_000);
+    await services.read();
+    expect(await isRead()).toBe(false);
+    wait();
+    await services.read();
+    expect(await isRead()).toBe(true);
+
+    await services.store.forget(token); // as after a week in which no policy named it
+    await services.read();
+    expect(await isRead()).toBe(false);
+    // The only policy that names it goes before the time is over, and another one comes later.
+    await tidyUp(services.follow, [], await safeBlock(chain.reader, services.config.safeMode));
+    wait();
+    await services.read();
+    expect(await isRead()).toBe(false);
+  });
+
+  it("are read from the first block for a second look, also when the database fails right then", async () => {
+    const { services, distributor } = await misled(await deployAzara(chain));
+    vi.spyOn(services.store, "start").mockRejectedValueOnce(new Error("the connection broke"));
+    for (let round = 0; round < 3; round++) await services.attest();
+    expect(await statusOf(distributor)).toBe("Review");
+    expect(services.alerts).toEqual([]);
+  });
+
+  it("are read from the first block for a second look, also when another start is stored right then", async () => {
+    const { services, distributor } = await misled(await deployAzara(chain));
+    const other = createTransferStore(services.db);
+    vi.spyOn(services.store, "start").mockImplementationOnce(async (token, block) => {
+      await other.start(token, await chain.client.getBlockNumber());
+      await other.start(token, block);
+    });
+    for (let round = 0; round < 3; round++) await services.attest();
+    expect(await statusOf(distributor)).toBe("Review");
+    expect(services.alerts).toEqual([]);
+  });
+
+  it("are read from the first block for a second look, also when the service starts again right then", async () => {
+    const azara = await deployAzara(chain);
+    const { services, distributor } = await misled(azara);
+    await services.attest();
+    const next = await start(azara, { database: services.database, client: forgetful() });
+    for (let round = 0; round < 2; round++) await next.attest();
+    expect(await statusOf(distributor)).toBe("Review");
+    expect(next.alerts).toEqual([]);
   });
 });

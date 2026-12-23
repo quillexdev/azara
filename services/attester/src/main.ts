@@ -13,15 +13,14 @@ import { createKeeper } from "@azara/chain/transfers";
 import { Rounds } from "@azara/chain/turns";
 import { Outbox } from "@azara/chain/tx";
 import { createOutboxStore, createTransferStore } from "@azara/db";
-import type { Address, Hex, Policy } from "@azara/protocol";
 import { connect, createWatch, noteTransactions, repeat, startService, waitForFactory } from "@azara/shared";
 import { privateKeyToAccount } from "viem/accounts";
 import { z } from "zod";
 import { readVerdict, releaseSchema, waitForEngine } from "./engine.ts";
-import { noteStart, syncDistributors, syncTokens, tidyUp } from "./follow.ts";
+import { noteStart, rememberTokens, syncDistributors, syncTokens, tidyUp } from "./follow.ts";
 import type { FollowContext } from "./follow.ts";
 import { NotYet, readPolicy } from "./review.ts";
-import { attestRound, readStates, refuse } from "./submit.ts";
+import { refuse, runRound } from "./submit.ts";
 import type { Attester, OwnDistributor } from "./submit.ts";
 
 const MINUTE = 60_000;
@@ -77,21 +76,15 @@ await startService({
       onEvent: noteTransactions({ log, alert }),
     });
     const finder = new BlockFinder(client);
-    const doubted = new Set<Address>();
     const context: Attester = {
-      db, client, finder, store, config, engine, outbox, log, alert, decided, strange: new Map(), doubted, rounds: new Rounds(),
+      db, client, finder, store, config, engine, outbox, log, alert, decided, strange: new Map(), rounds: new Rounds(),
     };
-    const policies = new Map<Hex, Policy>();
-    const policyOf = async (hash: Hex): Promise<Policy | null> => {
-      const policy = policies.get(hash) ?? (await readPolicy(db, hash).catch((error: unknown) => {
-        if (error instanceof NotYet) return null; // somebody may still publish it
-        throw error;
-      }));
-      if (policy !== null) policies.set(hash, policy);
-      return policy;
-    };
+    const tokenOf = rememberTokens((hash) => readPolicy(db, hash).catch((error: unknown) => {
+      if (error instanceof NotYet) return null; // somebody may still publish it
+      throw error;
+    }));
     const follow: FollowContext = {
-      db, client, config, store, finder, explorer, policyOf, doubted, log, keepFrom: createKeeper(finder), watch: createWatch(alert, "TASK_FAILING"),
+      db, client, config, store, finder, explorer, tokenOf, log, keepFrom: createKeeper(finder), watch: createWatch(alert, "TASK_FAILING"),
       givenUp: new Map(), waiting: new Map(), readAgain: new Map(), rounds: { round: 0, apart: new Set() },
     };
 
@@ -99,13 +92,14 @@ await startService({
     let states: OwnDistributor[] | null = null;
     const everyMs = config.appEnv === "rehearsal" ? 2_000 : 15_000;
     const task = { signal, log, alert };
+    const note = (found: OwnDistributor[]) => {
+      states = found;
+      report({ served: found.length });
+    };
     await Promise.all([
-      repeat({ ...task, name: "attest", everyMs, limitMs: 20 * MINUTE }, async (round) => {
-        await syncDistributors({ db, client, explorer }, config, round);
-        states = await readStates(context);
-        report({ served: states.length });
-        await attestRound(context, states, round);
-      }),
+      // The known ones don't wait for the search for new ones, which can fail or take hours for reasons of its own.
+      repeat({ ...task, name: "distributors", everyMs, limitMs: 20 * MINUTE }, (round) => syncDistributors({ db, client, explorer }, config, round)),
+      repeat({ ...task, name: "attest", everyMs, limitMs: 20 * MINUTE }, (round) => runRound(context, note, round)),
       repeat({ ...task, name: "tokens", everyMs, limitMs: 30 * MINUTE }, async (round) => {
         if (states !== null) await syncTokens(follow, states, await safeBlock(client, config.safeMode), round);
       }),

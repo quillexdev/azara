@@ -8,7 +8,7 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 |---|---|---|
 | `ATTESTER_REJECTED` | Kritis | Attester membatalkan epoch. Bila hanya A8 yang gagal (ada dana baru), satu alarm per distributor tiap enam jam |
 | `UNEXPECTED_PROPOSAL` | Kritis | `EpochProposed` dengan kunci publisher tanpa catatan di outbox, yang ledger, root, total, atau jumlah penerimanya tidak bisa dihitung ulang |
-| `UNEXPECTED_ATTESTATION` | Kritis | Epoch yang disetujui dengan kunci attester tanpa catatan di `attester.reviews`, dan tidak lolos pemeriksaan atau tidak sempat diperiksa sebelum klaim dibuka |
+| `UNEXPECTED_ATTESTATION` | Kritis | Epoch yang disetujui dengan kunci attester, atau mungkin oleh attester sebelumnya (§2), tanpa catatan persetujuan di `attester.reviews`, dan tidak lolos pemeriksaan atau tidak sempat diperiksa sebelum klaim dibuka. Bila klaimnya sudah dibuka, teksnya berakhir dengan `and people can claim from it`, dan alarm itu datang walau epoch yang sama sudah dilaporkan |
 | `UNEXPECTED_CANCELLATION` | Kritis | Dalam sehari terakhir, epoch sebuah distributor dibatalkan dengan kunci publisher atau attester tanpa catatan di outbox atau `attester.reviews`. Satu alarm per distributor dan kunci tiap enam jam. Sampai sehari setelah `restore`, ia juga bisa menyebut pembatalan Azara sendiri yang belum ada di cadangan itu |
 | `DRIFT` | Kritis | Database berbeda dari kontrak |
 | `RECOMPUTE_MISMATCH` | Kritis | `recompute-audit` gagal, atau ledger sebuah epoch hilang dan tidak bisa dihitung lagi |
@@ -39,9 +39,9 @@ Dalam 1 jam setelah dikonfirmasi: `notice "<teks>"`. Teks biasa berbahasa Inggri
 
 **Usulan, persetujuan, atau pembatalan yang tidak dikenal (kemungkinan kunci bocor)**
 
-`UNEXPECTED_PROPOSAL` berarti kunci publisher, `UNEXPECTED_ATTESTATION` berarti kunci attester, dan `UNEXPECTED_CANCELLATION` menyebut kunci yang dipakai.
+`UNEXPECTED_PROPOSAL` berarti kunci publisher, `UNEXPECTED_ATTESTATION` berarti kunci attester, dan `UNEXPECTED_CANCELLATION` menyebut kunci yang dipakai. Bila `UNEXPECTED_ATTESTATION` berbunyi `by another attester or with our key`, operator distributor itu berganti setelah epochnya disetujui, dan attester tidak punya catatan siapa operator sebelumnya. Lihat dulu di explorer siapa attester distributor itu saat `attest` dikirim: bila alamat lain, tidak ada kunci yang bocor.
 
-1. Kunci yang masih aman segera `cancel` semua epoch `Proposed` dan `Review` yang tidak dikenal. Service melakukan ini otomatis untuk usulan dan persetujuan. Pembatalan tidak memindahkan dana, hanya menunda pembayaran, dan publisher mengusulkan lagi dengan jeda yang tumbuh.
+1. Kunci yang masih aman segera `cancel` semua epoch `Proposed` dan `Review` yang tidak dikenal. Service melakukan ini otomatis untuk usulan dan persetujuan. Bila pembatalan sebuah persetujuan gagal, attester mencobanya lagi di setiap putaran sampai berhasil atau klaim dibuka. Pembatalan tidak memindahkan dana, hanya menunda pembayaran, dan publisher mengusulkan lagi dengan jeda yang tumbuh.
 2. Hentikan service yang kuncinya dicurigai, hanya selama kunci yang lain aman. **Bila keduanya bocor, biarkan keduanya menyala dengan kunci lamanya:** pencuri bisa mengusulkan dan menyetujui sendiri, dan pembatalan dari kedua service itulah yang masih menahannya. Service dengan kunci baru tidak bisa membatalkan apa pun di distributor lama.
 3. Biarkan sisa ETH di dompet operator itu. Service menolak mengirimnya, dan memindahkannya dengan tangan berarti membuka kunci di komputer lain. Pencuri mendapat paling banyak gas untuk 30 hari, karena Treasury tidak mengirim lebih dari itu dalam seminggu (`10` §6). Bila dompetnya terus dikosongkan, `LOW_GAS` memberi tahu. Service yang harus tetap membatalkan lalu butuh ETH sedikit demi sedikit, langsung dari Anda. Setiap kiriman bisa ikut dicuri, jadi cukup untuk beberapa transaksi saja.
 4. Buat dompet baru dengan `create-wallets.mjs --environment <lingkungan> --rotate`. Service yang berjalan tetap memakai kunci lama sampai deploy berikutnya. `--rotate-treasury` tidak cukup, karena ia mempertahankan kedua operator.

@@ -5,7 +5,7 @@ import { blockTime, safeBlock } from "@azara/chain/blocks";
 import type { BlockTime } from "@azara/chain/blocks";
 import { weighAmount } from "@azara/chain/config";
 import { lastCall, readDistributor } from "@azara/chain/distributor";
-import type { DistributorState, EpochOnChain } from "@azara/chain/distributor";
+import type { EpochOnChain } from "@azara/chain/distributor";
 import { readLogs } from "@azara/chain/logs";
 import type { Rounds } from "@azara/chain/turns";
 import type { Outbox, OutboxTx, TxIntent } from "@azara/chain/tx";
@@ -21,7 +21,7 @@ import type { Logger, Service } from "@azara/shared";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, keccak256, parseAbiParameters } from "viem";
 import { NotYet, readPolicy, review } from "./review.ts";
-import type { Review, Reviewer } from "./review.ts";
+import type { Review, ReviewedState, Reviewer } from "./review.ts";
 
 /** Reads that are made at the same moment share one request, and this many still fit into it. */
 const READ_TOGETHER = 40;
@@ -40,21 +40,29 @@ export type Attester = Reviewer & {
   alert: Service<unknown>["alert"];
   /** For each distributor, the call that this process has decided on last. It signs no other. */
   decided: Map<Address, Hex>;
-  /** Since when it knows confirmed epochs that it has no record of, by name, and when to look at each again. */
-  strange: Map<string, { since: number; next: number }>;
-  /** Tokens to read again from the first block of the chain, wherever somebody says that they begin. */
-  doubted: Set<Address>;
+  /** Epochs that were confirmed without a record here, by name. */
+  strange: Map<string, Strange>;
   rounds: Rounds;
 };
 
+/** What this process remembers about an epoch that was confirmed without a record here. */
+type Strange = {
+  /** When it saw the epoch first. */
+  since: number;
+  /** When to look at it again. Infinity when nothing is left to do, unless it comes back into review. */
+  next: number;
+  /** Whether the operators have changed since it was confirmed, so that another attester may have done that. */
+  hasChangedHands: boolean;
+};
+
 /** A distributor that names this attester, and since when, as a block time. Zero when it has never been seen with another one. */
-export type OwnDistributor = DistributorState & { oursSince: bigint };
+export type OwnDistributor = ReviewedState & { oursSince: bigint };
 
 type ReviewRow = typeof reviews.$inferSelect;
 /** An epoch to look at, the newest block that no longer changes, and what time it is on the chain. */
 type Subject = { address: Address; state: OwnDistributor; epoch: EpochOnChain; safe: BlockTime; now: () => bigint };
 
-/** Returns the distributors that name this attester, as they are now, sorted by address. */
+/** Returns the distributors that name this attester, as they are now, sorted by address. Throws when none could be read. */
 export async function readStates({ db, client, config, outbox, log }: Attester): Promise<OwnDistributor[]> {
   const known = await db
     .select({ address: knownDistributors.address, oursSince: knownDistributors.oursSince })
@@ -62,12 +70,20 @@ export async function readStates({ db, client, config, outbox, log }: Attester):
     .where(inArray(knownDistributors.asset, config.assets.map(({ address }) => address)))
     .orderBy(asc(knownDistributors.address));
   const states: OwnDistributor[] = [];
+  const failures: string[] = [];
   for (const part of chunk(known, READ_TOGETHER)) {
     // A new block for each part, because a public RPC forgets the state of a block after 13 seconds.
     const { number, timestamp } = await blockTime(client, "latest");
-    const read = await Promise.allSettled(part.map(async (row) => ({ row, state: await readDistributor(client, row.address, number) })));
+    const read = await Promise.allSettled(part.map(async (row) => {
+      const [state, factory] = await Promise.all([
+        readDistributor(client, row.address, number),
+        client.readContract({ abi: distributorAbi, address: row.address, functionName: "factory", blockNumber: number }),
+      ]);
+      return { row, state: { ...state, factory: factory.toLowerCase() as Address } };
+    }));
     for (const [i, result] of read.entries()) {
       if (result.status === "rejected") {
+        failures.push(reasonOf(result.reason));
         log.warn({ err: result.reason as unknown, distributor: part[i]?.address }, "could not read a distributor");
         continue;
       }
@@ -78,6 +94,8 @@ export async function readStates({ db, client, config, outbox, log }: Attester):
       if (oursSince !== null) states.push({ ...state, oursSince });
     }
   }
+  // Then it is the RPC that fails. An empty list would look as if there was nothing to do.
+  if (known.length > 0 && failures.length === known.length) throw new Error(`no distributor could be read: ${failures[0]}`);
   return states;
 }
 
@@ -87,7 +105,9 @@ const needsALook = ({ status, claimableAt }: EpochOnChain) =>
 
 export async function attestRound(context: Attester, states: readonly OwnDistributor[], signal: AbortSignal): Promise<void> {
   const { client, config, outbox, rounds, log } = context;
-  if (!(await outbox.pump(signal))) return; // the next transaction would need a nonce after that one
+  // While one has no receipt, the next would need a nonce after it, so nothing new is decided. But a thief can
+  // empty the wallet, and then what he has confirmed must not wait until somebody fills it again.
+  const isFree = await outbox.pump(signal);
   const safe = await safeBlock(client, config.safeMode);
   const [{ timestamp }, startedAt] = [await blockTime(client, "latest"), Date.now()];
   const now = () => timestamp + BigInt(Math.floor((Date.now() - startedAt) / 1_000)); // a round can take long
@@ -97,8 +117,8 @@ export async function attestRound(context: Attester, states: readonly OwnDistrib
   for (const subject of rounds.over(subjects, ({ state, epoch }) => weighAmount(config, state.asset, epoch.total), signal)) {
     const { state, epoch } = subject;
     try {
-      if (epoch.status === "Proposed") await decide(context, subject, signal);
-      else await vouch(context, subject, signal);
+      if (epoch.status !== "Proposed") await vouch(context, subject, signal);
+      else if (isFree) await decide(context, subject, signal);
     } catch (error) {
       const about = { distributor: state.address, epochId: epoch.id.toString() };
       if (isOver()) {
@@ -109,6 +129,18 @@ export async function attestRound(context: Attester, states: readonly OwnDistrib
       if (isWaiting(error)) log.info({ ...about, reason: error.message }, "no verdict yet");
       else log.warn({ err: error, ...about }, "could not check an epoch");
     }
+  }
+}
+
+/** The work of one round. `note` gets the distributors as soon as they are read. */
+export async function runRound(context: Attester, note: (states: OwnDistributor[]) => void, signal: AbortSignal): Promise<void> {
+  let states: OwnDistributor[] = [];
+  try {
+    states = await readStates(context);
+    note(states);
+  } finally {
+    // What was decided before goes out, also when no distributor could be read.
+    await attestRound(context, states, signal);
   }
 }
 
@@ -145,9 +177,10 @@ async function saveReview(tx: Tx | Attester["db"], { engine }: Attester, { state
 }
 
 type Verdict = "attested" | "cancelled";
+type Call = TxIntent & { to: Address };
 
 /** The transaction that carries out a verdict. */
-function carryingOut({ state: { address: to }, epoch }: Subject, verdict: Verdict): TxIntent & { to: Address } {
+function carryingOut({ state: { address: to }, epoch }: Subject, verdict: Verdict): Call {
   if (verdict === "cancelled") {
     const data = encodeFunctionData({ abi: distributorAbi, functionName: "cancel", args: [epoch.id] });
     return { purpose: `cancel:${to}:${epoch.id}`, to, data };
@@ -177,21 +210,39 @@ async function conclude(context: Attester, subject: Subject, result: NewReview &
 }
 
 /**
+ * Whether an older verdict counts without another look. An earlier process may have decided that, and then
+ * only what it has signed already does.
+ */
+async function stillCounts({ outbox, decided }: Attester, { purpose, to, data }: Call): Promise<boolean> {
+  const status = (await outbox.find(purpose))?.status;
+  return status === "sent" || status === "confirmed" || decided.get(to) === data;
+}
+
+/** Goes on with a verdict that still counts. If its transaction failed, it goes out again. */
+async function goOn({ outbox }: Attester, call: Call, signal: AbortSignal): Promise<void> {
+  await outbox.enqueue(call);
+  await outbox.pump(signal);
+}
+
+/**
  * Gets ready for the second look at an epoch that was in doubt, for which everything is read anew.
  * Returns false when it is too early for that, or when transfers have to be read first.
  */
 async function startOver(context: Attester, subject: Subject, known: ReviewRow): Promise<boolean> {
-  const { db, store, finder, doubted, log } = context;
+  const { db, store, finder, log } = context;
   const { state, epoch } = subject;
   const pause = state.staleAfter / 4n < LONGEST_PAUSE_SECONDS ? state.staleAfter / 4n : LONGEST_PAUSE_SECONDS;
   if (known.checkedAt.getTime() + Number(pause) * 1_000 > Date.now()) return false;
   const policy = await readPolicy(db, epoch.policyHash);
   const isHistoryInDoubt = policy?.mode === "holders-twab" && known.checks.some(({ id, passed }) => !passed && ABOUT_TRANSFERS.includes(id));
   finder.forget();
-  // Other distributors wait while a token is read again, so only do that for a reason.
+  // Other distributors wait while a token is read again, so only do that for a reason. And then from the first
+  // block of the chain, wherever somebody says that it begins. A restart must not lose that, so it is stored.
   if (isHistoryInDoubt) {
-    doubted.add(policy.token);
     await store.forget(policy.token);
+    await store.start(policy.token, 0n);
+    // The task that reads tokens can store another start between these two, and then that one stays.
+    if ((await store.nextBlock(policy.token)) !== 0n) return false;
   }
   await saveReview(db, context, subject, { attempt: 2, verdict: "rechecking", checks: known.checks });
   log.info({ distributor: state.address, epochId: epoch.id.toString() }, "checking an epoch again, from data that is read anew");
@@ -200,18 +251,14 @@ async function startOver(context: Attester, subject: Subject, known: ReviewRow):
 
 /** Reaches a verdict about a proposal, or waits. */
 async function decide(context: Attester, subject: Subject, signal: AbortSignal): Promise<void> {
-  const { db, log, alert, outbox, decided } = context;
+  const { db, log, alert } = context;
   const { state, epoch, safe } = subject;
   const about = { distributor: state.address, epochId: epoch.id.toString() };
   const stored = await readReview(context, subject);
   if (stored !== null && stored.verdict !== "rechecking") {
-    const intent = carryingOut(subject, stored.verdict);
-    const status = (await outbox.find(intent.purpose))?.status;
-    // Decided before. If the transaction failed, it goes out again. An earlier process may have decided
-    // that, and then only what it has signed already goes out without another look.
-    if (status === "sent" || status === "confirmed" || decided.get(state.address) === intent.data) {
-      await outbox.enqueue(intent);
-      await outbox.pump(signal);
+    const call = carryingOut(subject, stored.verdict);
+    if (await stillCounts(context, call)) {
+      await goOn(context, call, signal);
       return;
     }
   }
@@ -259,7 +306,8 @@ async function hasChangedHands({ client, finder }: Attester, { state, epoch }: S
  * Looks at an epoch that was confirmed without a record here. After a loss of data the checks pass,
  * and the record is written again. Otherwise somebody else has our key. A fault of the RPC looks the
  * same, so what is only in doubt gets a second look here, too. But what nobody could check in time is
- * cancelled as well, because a thief can also just keep the ledger to himself.
+ * cancelled as well, because a thief can also just keep the ledger to himself. A cancellation can fail,
+ * so it is tried in every round until the epoch is no longer in review.
  */
 async function vouch(context: Attester, subject: Subject, signal: AbortSignal): Promise<void> {
   const { db, strange, alert, log } = context;
@@ -268,14 +316,32 @@ async function vouch(context: Attester, subject: Subject, signal: AbortSignal): 
   const confirmedAt = claimableAt - state.reviewPeriod;
   if (confirmedAt < state.oursSince) return; // the attester before this one confirmed it
   const name = `${state.address}:${epoch.id}`;
-  const { since, next } = strange.get(name) ?? { since: Date.now(), next: 0 };
-  const isOutOfTime = () =>
-    epoch.status === "Review" ? now() >= lastCall({ claimableAt, reviewPeriod: state.reviewPeriod }) : epoch.status === "Open" && Date.now() - since > DAY_MS;
-  if (next === Infinity || (next > Date.now() && !isOutOfTime())) return;
+  const before = strange.get(name) ?? { since: Date.now(), next: 0, hasChangedHands: false };
+  const lastLook = lastCall({ claimableAt, reviewPeriod: state.reviewPeriod });
+  const canCancel = epoch.status === "Review"; // otherwise it is too late, or somebody was faster
+  const isOutOfTime = () => (canCancel ? now() >= lastLook : epoch.status === "Open" && Date.now() - before.since > DAY_MS);
+  // A reorganisation can take back what had ended its review, and then there is something left to do after all.
+  if (before.next === Infinity ? !canCancel : before.next > Date.now() && !isOutOfTime()) return;
   const known = await readReview(context, subject);
   if (known?.verdict === "attested") return;
-  strange.set(name, { since, next: Date.now() + MINUTE_MS });
 
+  /** Comes before every attempt to cancel, because that can fail. People hear the same alarm every six hours at most. */
+  const raiseAlarm = (checks: readonly ReviewCheck[]) => {
+    strange.set(name, { ...before, next: canCancel ? 0 : Infinity });
+    const by = before.hasChangedHands ? "by another attester or with our key" : "with our key";
+    const said = `epoch ${epoch.id} of ${state.address} was confirmed ${by}, but not by us`;
+    alert("UNEXPECTED_ATTESTATION", epoch.status === "Open" ? `${said}, and people can claim from it` : said, {
+      distributor: state.address, epochId: epoch.id.toString(), failed: checks.filter(({ passed }) => !passed),
+    });
+  };
+  const cancellation = carryingOut(subject, "cancelled");
+  if (known?.verdict === "cancelled" && (!canCancel || (await stillCounts(context, cancellation)))) {
+    raiseAlarm(known.checks);
+    if (canCancel) await goOn(context, cancellation, signal);
+    return;
+  }
+
+  strange.set(name, { ...before, next: Date.now() + MINUTE_MS });
   const attempt = known === null ? 1 : 2;
   let result: Review;
   try {
@@ -294,17 +360,13 @@ async function vouch(context: Attester, subject: Subject, signal: AbortSignal): 
     await saveReview(db, context, subject, { attempt, verdict: "rechecking", checks: result.checks });
     return;
   }
-  // It may have seen no other attester here only because its records are new.
+  // It may have seen no other attester here only because its records are new. But maybe just the publisher has
+  // changed, and a thief had waited for that. So as long as the epoch can be cancelled, it gets one last look.
   if (state.oursSince === 0n && !isOutOfTime() && now() - confirmedAt < WEEK && (await hasChangedHands(context, subject, confirmedAt, signal))) {
-    strange.set(name, { since, next: Infinity });
-    log.info({ distributor: state.address, epochId: epoch.id.toString() }, "an epoch from the time of another attester does not follow our rules");
+    strange.set(name, { ...before, next: canCancel ? Date.now() + Number(lastLook - now()) * 1_000 : Infinity, hasChangedHands: true });
+    log.info({ distributor: state.address, epochId: epoch.id.toString() }, "an epoch does not follow our rules, but the operators have changed since it was confirmed");
     return;
   }
-  strange.set(name, { since, next: Infinity });
-  const failed = result.checks.filter(({ passed }) => !passed);
-  alert("UNEXPECTED_ATTESTATION", `epoch ${epoch.id} of ${state.address} was confirmed with our key, but not by us`, {
-    distributor: state.address, epochId: epoch.id.toString(), failed,
-  });
-  if (epoch.status !== "Review") return; // too late to cancel, or somebody was faster
-  await conclude(context, subject, { attempt, verdict: "cancelled", checks: result.checks }, signal);
+  raiseAlarm(result.checks);
+  if (canCancel) await conclude(context, subject, { attempt, verdict: "cancelled", checks: result.checks }, signal);
 }

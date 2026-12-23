@@ -27,6 +27,8 @@ const READ_AGAIN = 1_000n;
 const GIVE_UP_FOR_MS = 24 * 3_600_000;
 /** The indexer finds the first transfer of a token within minutes, because its RPC answers long ranges. */
 const HINT_WITHIN_MS = 10 * 60_000;
+/** One takes 200 bytes. With more than this, every round reads all of them again. */
+const REMEMBERED_POLICIES = 10_000;
 
 const lower = (address: string) => address.toLowerCase() as Address;
 const FACTORY = "factory:";
@@ -95,12 +97,10 @@ export type FollowContext = {
   finder: BlockFinder;
   explorer: Explorer | null;
   keepFrom: ReturnType<typeof createKeeper>;
-  /** Reads a policy and checks it against its hash. */
-  policyOf: (hash: Hex) => Promise<Policy | null>;
+  /** The token whose holders a policy pays. Null for fixed shares, and for rules that nobody has published. */
+  tokenOf: (hash: Hex) => Promise<Address | null>;
   /** Tokens that take too much space, and until when they are left alone. */
   givenUp: Map<Address, number>;
-  /** Tokens to read from the first block of the chain on. See `Attester`. */
-  doubted: Set<Address>;
   /** Since when a token waits for Azara's indexer to find its first transfer. */
   waiting: Map<Address, number>;
   /** When a token was read again because a distributor with money had lost its start. See `readLostAgain`. */
@@ -110,12 +110,36 @@ export type FollowContext = {
   log: Logger;
 };
 
+/**
+ * Returns a function that finds the token of a policy. Every round asks for those of all distributors again,
+ * so it remembers them. Anybody can cause more of them, and a policy can have 64 KB. So it keeps only the
+ * tokens, and only of the policies that were asked for last.
+ */
+export function rememberTokens(read: (hash: Hex) => Promise<Policy | null>): FollowContext["tokenOf"] {
+  const known = new Map<Hex, Address | null>();
+  return async (hash) => {
+    let token = known.get(hash);
+    if (token === undefined) {
+      const policy = await read(hash);
+      if (policy === null) return null; // somebody may still publish it
+      token = policy.mode === "holders-twab" ? policy.token : null;
+    }
+    known.delete(hash);
+    known.set(hash, token);
+    if (known.size > REMEMBERED_POLICIES) {
+      const [oldest] = known.keys();
+      if (oldest !== undefined) known.delete(oldest);
+    }
+    return token;
+  };
+}
+
 /** `waiting` is the part of the money that has not been confirmed for anybody yet. */
 type Need = Payer & { waiting: bigint };
 
 /** The tokens that the policies of these distributors name, with what each of them needs. */
 async function neededTokens(
-  { config, policyOf }: FollowContext, states: readonly DistributorState[], now: bigint,
+  { config, tokenOf }: FollowContext, states: readonly DistributorState[], now: bigint,
 ): Promise<Map<Address, Need[]>> {
   const needed = new Map<Address, Need[]>();
   for (const state of states) {
@@ -128,8 +152,8 @@ async function neededTokens(
     };
     const named = new Set<Address>();
     for (const hash of [policyHash, pendingPolicy?.policyHash]) {
-      const policy = hash === undefined ? null : await policyOf(hash);
-      if (policy?.mode === "holders-twab") named.add(policy.token);
+      const token = hash === undefined ? null : await tokenOf(hash);
+      if (token !== null) named.add(token);
     }
     for (const token of named) needed.set(token, [...(needed.get(token) ?? []), need]);
   }
@@ -183,18 +207,19 @@ async function giveUpOn({ givenUp, store }: FollowContext, error: unknown): Prom
  * Where to start with a token. The explorer of mainnet turns servers away, and the attester's
  * RPC needs hours for the whole chain, so Azara's indexer may say where the first transfer is.
  * If that is wrong, the balances don't add up to the total supply, and the epoch is not
- * confirmed. The second look then believes nobody.
+ * confirmed. The second look then believes nobody, see `startOver`.
  */
 async function findStart(context: FollowContext, token: Address, safe: BlockTime): Promise<bigint | null> {
-  const { client, explorer, doubted, waiting } = context;
-  if (doubted.delete(token)) return 0n;
+  const { client, explorer, waiting } = context;
   const created = await creationBlock(client, token, explorer, { patient: true });
-  if (created > 0n) return created;
-  const hint = await firstTransfer(context, token, safe);
-  if (hint !== null) return hint;
+  const start = created > 0n ? created : await firstTransfer(context, token, safe);
   const since = waiting.get(token) ?? Date.now();
-  waiting.set(token, since);
-  return Date.now() - since < HINT_WITHIN_MS ? null : 0n;
+  if (start === null && Date.now() - since < HINT_WITHIN_MS) {
+    waiting.set(token, since);
+    return null;
+  }
+  waiting.delete(token); // it can be forgotten and needed again, and then it waits anew
+  return start ?? 0n;
 }
 
 /** The first block that can hold a transfer, according to the indexer. Null while it is still looking. */
@@ -209,7 +234,7 @@ async function firstTransfer({ db }: FollowContext, token: Address, safe: BlockT
 
 /** Deletes the transfers of tokens that no policy has named for a week, and shares the space among the others. */
 export async function tidyUp(context: FollowContext, states: readonly DistributorState[], safe: BlockTime): Promise<void> {
-  const { db, config, store, finder, keepFrom, readAgain, log } = context;
+  const { db, config, store, finder, keepFrom, waiting, readAgain, log } = context;
   const [needed, limits] = [await neededTokens(context, states, safe.timestamp), storeLimits(config)];
   const unused = await db
     .select({ stream: chainCursors.stream })
@@ -219,6 +244,7 @@ export async function tidyUp(context: FollowContext, states: readonly Distributo
     const token = stream.slice(tokenStream("0x").length - 2) as Address;
     if (!needed.has(token)) await store.forget(token);
   }
+  for (const token of waiting.keys()) if (!needed.has(token)) waiting.delete(token);
   const attempt = async (work: Promise<void>) => {
     try {
       await work;
