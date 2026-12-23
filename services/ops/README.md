@@ -137,7 +137,7 @@ Every field is required, and no other field is allowed:
 
 ```json
 {
-  "tag": "v1.0.0",
+  "tag": "run-1-rc1",
   "commit": "0123456789abcdef0123456789abcdef01234567",
   "rehearsal": {
     "runs": [
@@ -159,7 +159,7 @@ Every field is required, and no other field is allowed:
 
 | Field | Meaning, and what the gate wants |
 |---|---|
-| `tag` | The release tag, such as `v1.0.0` |
+| `tag` | The release tag, such as `run-1-rc1` |
 | `commit` | The full hash of the release commit. The gate wants the commit that staging runs |
 | `rehearsal.runs` | Every run of `acceptance all` with this commit, oldest first. The last three have to be passed |
 | `contracts.slither` | Open findings of high and of medium severity. Both have to be 0 |

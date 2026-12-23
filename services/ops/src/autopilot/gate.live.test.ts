@@ -42,11 +42,11 @@ afterAll(async () => {
 const missing = ({ items }: Settings["gate"]) => Object.fromEntries(items.filter(({ passed }) => !passed).map(({ id, detail }) => [id, detail]));
 
 describe("the test network", () => {
-  const evidence = "https://github.com/quillexdev/azara/blob/v1.0.0/reports/run-1/rehearsal.md";
+  const evidence = "https://github.com/quillexdev/azara/blob/run-1-rc1/reports/run-1/rehearsal.md";
   const run = { finishedAt: "2026-01-02T03:04:05Z", passed: true, evidence };
   const failedRun = { ...run, passed: false };
   const good = {
-    tag: "v1.0.0", commit: COMMIT,
+    tag: "run-1-rc1", commit: COMMIT,
     rehearsal: { runs: [failedRun, run, run, run] },
     contracts: {
       slither: { high: 0, medium: 0 }, coverage: { lines: 100, statements: 100, branches: 98, functions: 100 }, mutations: { planted: 20, caught: 20 }, evidence,

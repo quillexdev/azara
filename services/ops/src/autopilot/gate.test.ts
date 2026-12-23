@@ -10,10 +10,10 @@ import { GATE_ITEMS, summarize, whyClosed } from "./gate.ts";
 const now = () => Math.floor(Date.now() / 1_000);
 const items = GATE_ITEMS.map((item) => ({ ...item, passed: true, detail: "" }));
 
-const evidence = "https://github.com/quillexdev/azara/blob/v1.0.0/reports/run-1/rehearsal.md";
+const evidence = "https://github.com/quillexdev/azara/blob/run-1-rc1/reports/run-1/rehearsal.md";
 const run = { finishedAt: "2026-01-02T03:04:05Z", passed: true, evidence };
 const file = {
-  tag: "v1.0.0", commit: COMMIT,
+  tag: "run-1-rc1", commit: COMMIT,
   rehearsal: { runs: [run, run, run] },
   contracts: {
     slither: { high: 0, medium: 0 }, coverage: { lines: 100, statements: 100, branches: 98.5, functions: 100 }, mutations: { planted: 20, caught: 20 }, evidence,
@@ -82,7 +82,7 @@ describe("the evidence from the build run", () => {
     ["an unknown field", { ...file, isFine: true }, "isFine"],
     ["a missing field", { ...file, review: undefined }, "review"],
     ["a short commit", { ...file, commit: COMMIT.slice(0, 7) }, "commit: must be the full hash of the release commit"],
-    ["a branch for a tag", { ...file, tag: "main" }, "tag: must be a release tag such as v1.0.0"],
+    ["a branch for a tag", { ...file, tag: "main" }, "tag: must be a release tag such as run-1-rc1"],
     ["no run at all", { ...file, rehearsal: { runs: [] } }, "rehearsal.runs"],
     ["a run without a time", { ...file, rehearsal: { runs: [{ ...run, finishedAt: "yesterday" }] } }, "rehearsal.runs.0.finishedAt"],
     ["a text for a yes", { ...file, restore: { passed: "yes", evidence } }, "restore.passed"],

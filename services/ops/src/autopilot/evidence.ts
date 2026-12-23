@@ -16,7 +16,7 @@ const evidence = z.url().refine((url) => url.startsWith(`${REPOSITORY}/`), "must
 
 /** The format of the file. services/ops/README.md describes every field. */
 export const evidenceSchema = z.strictObject({
-  tag: z.string().regex(/^v\d+\.\d+\.\d+$/, "must be a release tag such as v1.0.0"),
+  tag: z.string().regex(/^run-\d+-rc\d+$/, "must be a release tag such as run-1-rc1"),
   commit: z.string().regex(/^[0-9a-f]{40}$/, "must be the full hash of the release commit"),
   rehearsal: z.strictObject({
     /** Every run of `acceptance all` with this commit, oldest first. */
