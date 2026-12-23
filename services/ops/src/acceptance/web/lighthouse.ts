@@ -7,6 +7,7 @@ import type { Page } from "@playwright/test";
 import { z } from "zod";
 import { must, mustEqual, present } from "../check.ts";
 import type { Notes } from "../runner.ts";
+import { expect } from "./pages.ts";
 import type { Web } from "./shared.ts";
 
 /** Points out of 100. */
@@ -18,6 +19,8 @@ const LAYOUT_SHIFT = 0.1;
 const INTERACTION_MS = 200;
 /** All scripts that a page names in its HTML, packed with gzip. */
 const SCRIPT_BYTES = 180_000;
+/** Not a public page to read, but a form for issuers that ends in a transaction. It checks every entry in the browser and may bring more. */
+const HEAVIER = ["/create"];
 /** Another program on this machine can slow down a single run, so after a miss the middle one of three counts. */
 const RUNS_AFTER_A_MISS = 2;
 /** The test networks ask search engines to stay away, and Lighthouse would count that as a mistake. */
@@ -52,7 +55,7 @@ export async function beFast(world: Web, { evidence }: Notes): Promise<void> {
     for (const path of paths) {
       signal.throwIfAborted();
       const bytes = await weighScripts(`${url}${path}`, signal);
-      if (bytes > SCRIPT_BYTES) misses.push(`${path} starts with ${bytes} bytes of scripts`);
+      if (bytes > SCRIPT_BYTES && !HEAVIER.includes(path)) misses.push(`${path} starts with ${bytes} bytes of scripts`);
       const runs = [await measure(`${url}${path}`, port)];
       if (missesOf(middleOf(runs)).length > 0) {
         for (let run = 0; run < RUNS_AFTER_A_MISS; run++) runs.push(await measure(`${url}${path}`, port));
@@ -152,7 +155,9 @@ async function touchPages({ visit }: Web): Promise<Slowest> {
     }, { visitor: PHONE, prepare: (context) => context.addInitScript(NOTE_INTERACTIONS) });
   const found = [
     await touch("/", async (page) => {
-      await page.getByRole("contentinfo").getByRole("radio", { name: "Dark" }).tap();
+      // A finger hits the label. The radio button behind it is only there for the keyboard and for screen readers.
+      await page.getByRole("contentinfo").getByText("Dark", { exact: true }).tap();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
       await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).tap();
       await page.getByRole("dialog").getByText("No wallet found.").waitFor();
       await page.getByRole("dialog").getByRole("button", { name: "Close" }).tap();

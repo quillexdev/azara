@@ -9,12 +9,13 @@ import { fixedRules, HOUR, publishRules, startPaying } from "../distributors.ts"
 import { NOWHERE } from "../runner.ts";
 import type { Notes } from "../runner.ts";
 import { readNow } from "../wallets.ts";
-import { claimAll, claimLink, mustOffer, mustPay } from "./claims.ts";
+import { claimAll, mustOffer, mustPay } from "./claims.ts";
 import { connect, expect, rowsOf, sectionOf, sendBy } from "./pages.ts";
 import { recompute } from "./recompute.ts";
 import { labOf, newAddress, walletOf } from "./shared.ts";
 import type { Lab, Web } from "./shared.ts";
 import type { VisitOptions } from "./visits.ts";
+import { BrowserWallet } from "./wallet.ts";
 import { answerTo, create, fieldOf, goOn, NOT_READ_YET, PROMISES, QUESTIONS } from "./wizard.ts";
 
 const CANNOT_LOAD = "We can't load this right now. Your funds aren't affected.";
@@ -59,11 +60,14 @@ async function readWithoutApi(web: Web, lab: Lab): Promise<void> {
   const { distributor, id, account } = await web.sample();
   const [claims, epoch, own]: [Api, Api, Api] = [{ is: "silent" }, { is: "gone" }, { is: "gone" }];
   const wallet = walletOf(lab, lab.nextIssuer());
+  // The server of the site knows whose payouts a link is about, but not which wallet is connected.
+  const recipient = new BrowserWallet({ wallet: lab.nextIssuer(), client: lab.client, chainId: lab.config.chainId, address: account });
   await Promise.all([
-    web.visit("W14", claimLink(account), async (page) => {
+    web.visit("W14", "/claim", async (page) => {
+      await connect(page);
       await mustRecover(page, claims);
       await expect(rowsOf(page, "Ready to claim").first()).toBeVisible();
-    }, between(web, claims)),
+    }, { wallet: recipient, ...between(web, claims) }),
     web.visit("W14", `/d/${distributor}/epochs/${id}`, async (page) => {
       await page.getByRole("button", { name: "Recompute", exact: true }).click();
       await mustRecover(page, epoch);

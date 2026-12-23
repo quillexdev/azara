@@ -149,8 +149,10 @@ async function planStates(world: Web, lab: Lab): Promise<Stop[]> {
     { name: "claim-upcoming", path: claimLink(review.recipient) },
     { name: "claim-expired", path: claimLink(missed.late) },
     { name: "claim-nothing", path: claimLink(newAddress()) },
-    { name: "claim-without-api", path: claimLink(missed.late), ...between(world, { is: "gone" }), act: (page) =>
-      page.getByRole("main").getByRole("button", { name: "Try again" }).waitFor() },
+    { name: "claim-without-api", path: "/claim", wallet: walletOf(lab, visitor), ...between(world, { is: "gone" }), act: async (page) => {
+      await connect(page);
+      await page.getByRole("main").getByRole("button", { name: "Try again" }).waitFor();
+    } },
     { name: "wallet-connected", path: "/claim", wallet: walletOf(lab, visitor), isWindow: true, act: async (page) => {
       await connect(page);
       await page.getByRole("banner").getByRole("button", { name: /^Your wallet/ }).click();
