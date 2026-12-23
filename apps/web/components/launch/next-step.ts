@@ -58,6 +58,21 @@ export function nextStepOf(launch: LaunchResponse, now: number, isMismatched: bo
   return next;
 }
 
+/**
+ * What stands above the results of the gate. Nothing can close it once mainnet has its contracts, so
+ * nobody checks it again then. Once mainnet is open, a newer version keeps T8 without any results.
+ */
+export function gateNoteOf({ testnet, gate: { checkedAt }, mainnet }: LaunchResponse): string {
+  if (checkedAt === null) {
+    return isDone(testnet.steps, "T8")
+      ? "An earlier version passed every check. Since mainnet is open, they don't run again."
+      : "Step T8 checks this version. The results appear here.";
+  }
+  return `Checked on ${dateText(checkedAt)}${isDone(mainnet.steps, "M3") ? "" : ", and again every 10 minutes"}.`;
+}
+
+const isDone = (steps: readonly LaunchStep[], id: string) => steps.some((step) => step.id === id && step.state === "done");
+
 function byState({ testnet, gate, mainnet }: LaunchResponse, now: number): NextStep {
   switch (mainnet.state) {
     case "done":

@@ -11,11 +11,10 @@ import { AlertIcon } from "@/components/ui/icons.tsx";
 import { SkeletonLines } from "@/components/ui/skeleton.tsx";
 import { ApiError, explainError } from "@/lib/errors.ts";
 import type { First } from "@/lib/first-answer.ts";
-import { dateText } from "@/lib/format.ts";
 import { FundingAddress } from "./funding.tsx";
 import { LinkedText } from "./linked-text.tsx";
 import type { Networks } from "./networks.ts";
-import { nextStepOf } from "./next-step.ts";
+import { gateNoteOf, nextStepOf } from "./next-step.ts";
 import type { NextStep } from "./next-step.ts";
 import { Checks, Steps } from "./steps.tsx";
 
@@ -35,9 +34,10 @@ export function LaunchView({ first, isMismatched, networks }: Props) {
       <Report>
         <Headline look={isLoading ? null : hasNoReport ? NO_REPORT : SILENT} title="Launch">
           {!isLoading && hasNoReport && <p className="max-w-measure text-21 text-muted">The first one comes a few minutes after the first deployment.</p>}
-          {freshness}
+          {contact !== "loading" && freshness}
         </Headline>
-        {isLoading ? <SkeletonLines count={8} /> : !hasNoReport && <ErrorState explanation={explainError(error)} onRetry={retry} />}
+        {/* One line for each step and each check, so that the end of the page is as far away as later. */}
+        {isLoading ? <SkeletonLines count={23} /> : !hasNoReport && <ErrorState explanation={explainError(error)} onRetry={retry} />}
       </Report>
     );
   }
@@ -62,11 +62,7 @@ export function LaunchView({ first, isMismatched, networks }: Props) {
         <Steps explorerUrl={networks.testnet.explorerUrl} steps={testnet.steps} />
       </Section>
       <Section title="What mainnet requires">
-        <p className="max-w-measure text-muted">
-          {gate.checkedAt === null
-            ? "Step T8 checks this version. The results appear here."
-            : `Checked on ${dateText(gate.checkedAt)}, and again every 10 minutes.`}
-        </p>
+        <p className="max-w-measure text-muted">{gateNoteOf(launch)}</p>
         {gate.items.length > 0 && <Checks items={gate.items} />}
       </Section>
       <Section title="Mainnet">

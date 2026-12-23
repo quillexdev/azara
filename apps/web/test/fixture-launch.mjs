@@ -22,7 +22,7 @@ const DONE = {
   M2: ["0.012 ETH arrived.", 0],
   M3: [`The factory is at ${address("mainnet factory")}. ${FACTORY_CHECKED} Anybody can read the source of AzaraFactory.`, 1],
   M4: [SERVICES_READY, 2],
-  M5: [`Three payouts of ${address("first distributor")} were claimed through the website, which also computed them again with the same result.`, 5],
+  M5: [`Three payouts of ${address("first distributor")} were claimed through the website. The website computed them again with the same result.`, 5],
   M6: ["The site is open, and every test of it passed.", 0],
 };
 
@@ -43,12 +43,12 @@ const CHECKS = [
 ];
 const FAILURES = {
   review: `Round 3 found 2 new problems. ${REPORTS}/S11.md`,
-  rpc: "Add a second mainnet RPC as RPC_URLS_B in Railway.",
+  rpc: "Mainnet needs a second RPC from another provider. Put its address into owner.env as RPC_URL_SECONDARY.",
 };
 
 const NOT_CHECKED = { passed: false, checkedAt: null, items: [] };
-const gateWith = (now, failures) => ({
-  passed: Object.keys(failures).length === 0, checkedAt: now - 4 * 60,
+const gateWith = (checkedAt, failures) => ({
+  passed: Object.keys(failures).length === 0, checkedAt,
   items: CHECKS.map(([id, label, detail]) => ({ id, label, passed: failures[id] === undefined, detail: failures[id] ?? detail })),
 });
 
@@ -123,17 +123,22 @@ function stepsOf(all, now, { done, open = {} }) {
 export function launchOf(scenario, now, commit) {
   const { testnet, mainnet = LOCKED, failures } = LAUNCHES[scenario];
   const { balanceWei = "31000000000000000", hoursLeft = null } = testnet;
+  const mainnetSteps = stepsOf(MAINNET_STEPS, now, mainnet);
+  const [first, , contracts] = mainnetSteps;
+  // Mainnet begins once the test network has passed, and nobody checks the gate again after M3.
+  const testnetSteps = stepsOf(TESTNET_STEPS, (testnet.state === "done" ? first.finishedAt : null) ?? now, testnet);
+  const checkedAt = (contracts.finishedAt ?? now) - 4 * 60;
   return {
     commit,
     testnet: {
       state: testnet.state, chainId: CHAIN_ID, address: address("treasury"), requiredWei: "50000000000000000", costs: TESTNET_COSTS, balanceWei,
-      soakEndsAt: hoursLeft === null ? null : now + hoursLeft * HOUR, steps: stepsOf(TESTNET_STEPS, now, testnet),
+      soakEndsAt: hoursLeft === null ? null : now + hoursLeft * HOUR, steps: testnetSteps,
     },
-    gate: failures === undefined ? NOT_CHECKED : gateWith(now, failures),
+    gate: failures === undefined ? NOT_CHECKED : gateWith(checkedAt, failures),
     mainnet: {
       state: mainnet.state, address: mainnet.address ?? null, requiredWei: mainnet.requiredWei ?? null, costs: mainnet.costs ?? null,
       balanceWei: mainnet.balanceWei ?? null,
-      siteUrl: mainnet.siteUrl ?? null, steps: stepsOf(MAINNET_STEPS, now, mainnet),
+      siteUrl: mainnet.siteUrl ?? null, steps: mainnetSteps,
     },
   };
 }

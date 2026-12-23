@@ -1,7 +1,7 @@
 import type { LaunchResponse, LaunchStep } from "@azara/protocol/api";
 import { MAINNET_STEPS, TESTNET_STEPS } from "@azara/protocol/launch";
 import { expect, test } from "vitest";
-import { nextStepOf } from "./next-step.ts";
+import { gateNoteOf, nextStepOf } from "./next-step.ts";
 
 const NOW = 1_800_000_000;
 const HOUR = 3_600;
@@ -22,8 +22,8 @@ function stepsWith(all: readonly { id: string; label: string }[], states: States
 
 type Changes = { testnet?: Partial<Testnet>; gate?: Partial<LaunchResponse["gate"]>; mainnet?: Partial<Mainnet> };
 
-function launchWith({ testnet = {}, gate = {}, mainnet = {} }: Changes, isMismatched = false) {
-  return nextStepOf({
+function launchOf({ testnet = {}, gate = {}, mainnet = {} }: Changes): LaunchResponse {
+  return {
     commit: "908063c",
     testnet: {
       state: "done", chainId: 46630, address: TREASURY, requiredWei: "50000000000000000", costs: COSTS, balanceWei: "0", soakEndsAt: null,
@@ -33,8 +33,10 @@ function launchWith({ testnet = {}, gate = {}, mainnet = {} }: Changes, isMismat
     mainnet: {
       state: "locked", address: null, requiredWei: null, costs: null, balanceWei: null, siteUrl: null, steps: stepsWith(MAINNET_STEPS, {}), ...mainnet,
     },
-  }, NOW, isMismatched);
+  };
 }
+
+const launchWith = (changes: Changes, isMismatched = false) => nextStepOf(launchOf(changes), NOW, isMismatched);
 
 const item = (id: string, passed: boolean, detail = "") => ({ id, label: `About ${id}`, passed, detail });
 const READY = { state: "waiting_for_funds", address: PRODUCTION, requiredWei: "12000000000000000", costs: COSTS, balanceWei: "0" } as const;
@@ -101,6 +103,19 @@ test("lists what didn't pass", () => {
   expect(next.text).toBe("2 checks didn't pass.");
   expect(next.failed.map(({ id }) => id)).toEqual(["rpc", "review"]);
   expect(launchWith({ gate: { checkedAt: NOW, items: [item("rpc", false)] } }).text).toBe("1 check didn't pass.");
+});
+
+test("says when the gate is checked, and when nobody checks it any more", () => {
+  const noteWith = (checkedAt: number | null, states: States) => gateNoteOf(launchOf({
+    testnet: { steps: stepsWith(TESTNET_STEPS, states) }, gate: { checkedAt }, mainnet: { steps: stepsWith(MAINNET_STEPS, states) },
+  }));
+  const checked = "Checked on 15 Jan 2027, 08:00 UTC";
+  expect(noteWith(null, { T7: "running" })).toBe("Step T8 checks this version. The results appear here.");
+  expect(noteWith(NOW, { T8: "done", M3: "running" })).toBe(`${checked}, and again every 10 minutes.`);
+  expect(noteWith(NOW, { T8: "done", M3: "done" })).toBe(`${checked}.`);
+  // Another factory on the test network starts everything again there.
+  expect(noteWith(null, { T1: "done", M3: "done", M6: "done" })).toBe("Step T8 checks this version. The results appear here.");
+  expect(noteWith(null, { T8: "done", M3: "done", M6: "done" })).toBe("An earlier version passed every check. Since mainnet is open, they don't run again.");
 });
 
 test("goes on working while nobody has checked this version", () => {
