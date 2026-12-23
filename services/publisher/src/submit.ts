@@ -78,21 +78,23 @@ type Request = Pick<OutboxTx, "to" | "data" | "value" | "createdAt">;
 /**
  * Has the last word before a transaction is signed. Tells why not, or null. The API writes into
  * the same database, so what stands there is no reason to use this key for anything but the four
- * calls that it exists for, at contracts that their factory knows.
+ * calls that it exists for, at contracts that one of Azara's factories knows.
  */
 export async function refuse(
   { db, client, config }: Pick<Publisher, "db" | "client" | "config">, { to, data, value, createdAt }: Request,
 ): Promise<string | null> {
   const call = readCall(data);
   if (to === null || value !== 0n || call === null) return "the publisher never sends that";
-  // Not always the newest factory, because the distributors of an older one are still served.
+  // Not always the newest factory, because the distributors of an older one are still served. But only the
+  // configuration says which ones are Azara's, because anybody can write a contract that answers like a factory.
+  const factories = [config.factory, ...config.olderFactories];
   const [origin] = await db
     .select({ factory: distributors.factory })
     .from(distributors)
     .leftJoin(splitters, eq(splitters.distributor, distributors.address))
     .where(or(eq(distributors.address, to), eq(splitters.address, to)))
     .limit(1);
-  const isKnown = origin !== undefined && (await client.readContract({
+  const isKnown = origin !== undefined && factories.includes(origin.factory) && (await client.readContract({
     abi: factoryAbi, address: origin.factory, functionName: call.functionName === "release" ? "isSplitter" : "isDistributor", args: [to],
   }));
   if (!isKnown) return `no factory knows ${to}`;

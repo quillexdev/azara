@@ -19,6 +19,7 @@ export function createRound(
   const { client, outbox, space, alert } = context;
   const strangers: Strangers = { later: new Map(), readAgain: new Set() };
   const rounds = new Rounds();
+  const releases = new Rounds();
   let lastSlot: bigint | null = null;
   return async (signal) => {
     const latest = await blockTime(client, "latest");
@@ -29,7 +30,7 @@ export function createRound(
     const slot = latest.timestamp / slotSeconds;
     if (slot !== lastSlot) {
       await space.look(alert);
-      await releaseSplitters(context, slot);
+      await releaseSplitters(context, releases, slot, signal);
       lastSlot = slot;
     }
     // Money from a splitter has to arrive before the next epoch counts what there is.

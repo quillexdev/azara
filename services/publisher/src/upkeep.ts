@@ -5,6 +5,7 @@ import type { BlockTime } from "@azara/chain/blocks";
 import { maxPoolOf } from "@azara/chain/config";
 import { lastCall } from "@azara/chain/distributor";
 import { reconcileLedger } from "@azara/chain/reconcile";
+import type { Rounds } from "@azara/chain/turns";
 import { createTransferStore } from "@azara/db";
 import type { Db } from "@azara/db";
 import { distributors, epochs, outboxTxs, payouts, splitters } from "@azara/db/schema";
@@ -25,8 +26,14 @@ const HOUR = 3_600_000;
 const CLOSED_PER_ROUND = 20;
 /** More than a release has ever used, with room for the cost of its data. */
 const RELEASE_GAS = 200_000n;
-/** Splitters are emptied when they hold at least this many times what that costs. */
+/** Splitters are emptied when the distributor gets at least this many times what that costs. */
 const WORTH = 10n;
+/**
+ * Anybody can create splitters, and nothing is proposed while they are emptied. So there is a limit for
+ * each slot, or a stranger with thousands of them could stop all epochs and use up the gas.
+ */
+const RELEASED_PER_SLOT = 20;
+const BPS = 10_000n;
 
 const servedByUs = ({ outbox, config }: Publisher) => servedBy(outbox.sender, config.assets.map(({ address }) => address));
 
@@ -47,10 +54,10 @@ export async function closeEnded(context: Publisher, now: bigint): Promise<void>
 }
 
 /** Sends the revenue in splitters on, when it is worth the gas. `slot` allows one release per splitter and slot. */
-export async function releaseSplitters(context: Publisher, slot: bigint): Promise<void> {
+export async function releaseSplitters(context: Publisher, rounds: Rounds, slot: bigint, signal: AbortSignal): Promise<void> {
   const { db, client, outbox } = context;
   const rows = await db
-    .select({ address: splitters.address, asset: distributors.asset })
+    .select({ address: splitters.address, shareBps: splitters.shareBps, asset: distributors.asset })
     .from(splitters)
     .innerJoin(distributors, eq(distributors.address, splitters.distributor))
     .where(servedByUs(context))
@@ -60,11 +67,17 @@ export async function releaseSplitters(context: Publisher, slot: bigint): Promis
     contracts: rows.map(({ address }) => ({ abi: splitterAbi, address, functionName: "pending" }) as const),
   });
   const cost = RELEASE_GAS * (await client.getGasPrice());
-  for (const [i, { address, asset }] of rows.entries()) {
-    const waiting = pending[i]?.result ?? 0n;
-    if (waiting === 0n || inEther(context, asset, waiting) < WORTH * cost) continue;
+  const due = rows.flatMap(({ address, asset, shareBps }, i) => {
+    // The rest belongs to the beneficiary, who can release it as well.
+    const share = inEther(context, asset, ((pending[i]?.result ?? 0n) * BigInt(shareBps)) / BPS);
+    return share > 0n && share >= WORTH * cost ? [{ address, share }] : [];
+  });
+  let released = 0;
+  for (const { address } of rounds.over(due, ({ share }) => share, signal)) {
     const data = encodeFunctionData({ abi: splitterAbi, functionName: "release" });
     await outbox.enqueue({ purpose: `release:${address}:${slot}`, to: address, data });
+    released += 1;
+    if (released === RELEASED_PER_SLOT) return; // the others get their turn in the next slots
   }
 }
 

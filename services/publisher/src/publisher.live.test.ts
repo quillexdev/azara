@@ -13,7 +13,7 @@ import { createTestDatabase } from "@azara/db/testing";
 import type { TestDatabase } from "@azara/db/testing";
 import { canonicalizePolicy, computeEpoch, hashPolicy, proofAt, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, FixedPolicy, Hex, HoldersPolicy, Policy } from "@azara/protocol";
-import { distributorAbi, splitterAbi } from "@azara/protocol/abi";
+import { distributorAbi, factoryAbi, splitterAbi } from "@azara/protocol/abi";
 import { createLogger } from "@azara/shared";
 import { and, asc, eq, like, sql } from "drizzle-orm";
 import { encodeFunctionData, parseAbi } from "viem";
@@ -886,6 +886,35 @@ describe("upkeep", () => {
     await round();
     expect(await epochs(address)).toMatchObject([{ status: "closed" }]);
   });
+
+  it("empties only some splitters at a time, and only for what the distributor gets", async () => {
+    const azara = await deployAzara(chain);
+    const { db, round, epochs } = await start(azara);
+    const { address } = await open(azara, db, fixed());
+    /** A stranger's splitter for this distributor, with one ether in it. */
+    const add = async (shareBps: number) => {
+      await azara.call(9, azara.factory, factoryAbi, "createSplitter", [address, chain.address(9), shareBps]);
+      const { args } = (await chain.client.getContractEvents({ abi: factoryAbi, address: azara.factory, eventName: "SplitterCreated", fromBlock: 0n })).at(-1) ?? {};
+      if (args?.splitter === undefined) throw new Error("no splitter");
+      await chain.send(7, args.splitter, "0x", ETHER);
+      return args.splitter;
+    };
+    const greedy = await add(1);
+    const others: Address[] = [];
+    for (let i = 0; i < 23; i++) others.push(await add(5_000));
+    const isFull = async (splitter: Address) => (await chain.client.readContract({ abi: splitterAbi, address: splitter, functionName: "pending" })) > 0n;
+    const countFull = async () => (await Promise.all(others.map(isFull))).filter(Boolean).length;
+
+    await chain.wait(PERIOD);
+    await round();
+    expect(await countFull()).toBe(3);
+    // The splitters don't keep the epoch from being proposed in the same round.
+    expect(await epochs(address)).toMatchObject([{ periodEnd: (await readEpoch(address, 1n)).periodEnd }]);
+    await chain.wait(5);
+    await round();
+    expect(await countFull()).toBe(0);
+    expect(await isFull(greedy)).toBe(true); // the distributor would get a ten-thousandth
+  });
 });
 
 describe("the key of the publisher", () => {
@@ -912,6 +941,11 @@ describe("the key of the publisher", () => {
     if (row === undefined) throw new Error("the distributor is not stored");
     await db.insert(distributors).values({ ...row, address: fake });
     expect(await ask(fake, cancel)).toBe(`no factory knows ${fake}`);
+    // A contract that says yes to everything doesn't become a factory by standing in the database.
+    const yes = await chain.deploy(DEPLOYER, "0x600a600c600039600a6000f3600160005260206000f3");
+    await db.update(distributors).set({ factory: yes }).where(eq(distributors.address, fake));
+    expect(await chain.client.readContract({ abi: factoryAbi, address: yes, functionName: "isDistributor", args: [fake] })).toBe(true);
+    expect(await ask(fake, cancel)).toBe(`no factory knows ${fake}`);
     expect([await ask(address, release), await ask(splitter, cancel)]).toEqual([`no factory knows ${address}`, `no factory knows ${splitter}`]);
   });
 
@@ -921,7 +955,10 @@ describe("the key of the publisher", () => {
     await registerFactory({ db, client: chain.reader, explorer: null }, 46_630, older.factory);
     const { address } = await open(older, db, fixed());
     await index();
-    expect(await refuse(context, { to: address, data: cancel, value: 0n, createdAt: new Date() })).toBeNull();
+    const request = { to: address, data: cancel, value: 0n, createdAt: new Date() };
+    expect(await refuse(context, request)).toBe(`no factory knows ${address}`);
+    context.config.olderFactories.push(older.factory);
+    expect(await refuse(context, request)).toBeNull();
   });
 
   it("proposes an epoch that waited only while that still pays out what is there", async () => {
