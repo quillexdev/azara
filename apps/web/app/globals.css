@@ -142,6 +142,19 @@
   }
 }
 
+/* Tables are lists below 640 px, and those with `data-wide` already below 768 px. */
+@custom-variant as-list {
+  @media (width < 40rem) {
+    @slot;
+  }
+
+  @media (40rem <= width < 48rem) {
+    &:where([data-wide], [data-wide] *) {
+      @slot;
+    }
+  }
+}
+
 /* The measure of every page: 1,120 px of content with room at both sides. */
 @utility page-width {
   margin-inline: auto;
