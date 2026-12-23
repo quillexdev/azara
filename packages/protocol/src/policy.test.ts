@@ -1,7 +1,7 @@
 import canonicalize from "canonicalize";
 import { describe, expect, test } from "vitest";
 import { keccak256Hex } from "./keccak.ts";
-import { canonicalizePolicy, hashPolicy, lowestMinAmount, parsePolicy } from "./policy.ts";
+import { canonicalizePolicy, hashPolicy, largestPayout, lowestMinAmount, parsePolicy } from "./policy.ts";
 import { MAX_UINT256, ZERO_ADDRESS } from "./values.ts";
 
 const account = (index: number) => `0x${index.toString(16).padStart(40, "0")}`;
@@ -55,6 +55,21 @@ describe("the lowest minimum payout", () => {
     expect(lowestMinAmount(5_000_000_000n)).toBe(2_500n);
     expect(lowestMinAmount(2_000_001n)).toBe(2n);
     expect(lowestMinAmount(1n)).toBe(1n);
+  });
+});
+
+describe("the largest payout", () => {
+  const split = (...shares: number[]) => ({ mode: "fixed-split" as const, shares: shares.map((share, i) => ({ account: account(i + 1), share: String(share) })) });
+
+  test("is the largest part of the largest pool, rounded down as the formula does", () => {
+    expect(largestPayout(split(1, 2), 1_000n)).toBe(666n);
+    expect(largestPayout(split(5, 5), 1_000n)).toBe(500n);
+    expect(largestPayout(split(7), 1_000n)).toBe(1_000n);
+    expect(largestPayout(split(), 1_000n)).toBe(0n);
+  });
+
+  test("can be the whole pool for a holder", () => {
+    expect(largestPayout({ mode: "holders-twab" }, 1_000n)).toBe(1_000n);
   });
 });
 

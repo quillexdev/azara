@@ -11,6 +11,6 @@ export { hashLedger, readLedgerHeader, writeLedger } from "./ledger.ts";
 export { buildTree, proofAt, proofFor, verifyProof } from "./merkle.ts";
 export type { MerkleTree } from "./merkle.ts";
 export { nextPeriod } from "./period.ts";
-export { canonicalizePolicy, hashPolicy, lowestMinAmount, MAX_EXCLUDED, MAX_SHARES, parsePolicy } from "./policy.ts";
+export { canonicalizePolicy, hashPolicy, largestPayout, lowestMinAmount, MAX_EXCLUDED, MAX_SHARES, parsePolicy } from "./policy.ts";
 export type * from "./types.ts";
 export { isAddress, isDecimal, MAX_UINT256, ZERO_ADDRESS } from "./values.ts";

@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { AzaraError } from "./errors.ts";
 import { keccak256Hex } from "./keccak.ts";
-import type { Address, Hex, Policy } from "./types.ts";
+import type { Address, FixedPolicy, Hex, HoldersPolicy, Policy } from "./types.ts";
 import { isDecimal, MAX_UINT256, ZERO_ADDRESS } from "./values.ts";
 
 export const MAX_EXCLUDED = 200;
@@ -15,6 +15,21 @@ export const MAX_SHARES = 500;
  * It is less than the network fee of a claim.
  */
 export const lowestMinAmount = (maxPool: bigint): bigint => (maxPool + 1_999_999n) / 2_000_000n;
+
+/**
+ * The most that one account can get from the largest pool. Under a minimum payout above this,
+ * no epoch could ever pay anybody. One holder may have all tokens, so for them it is the pool.
+ */
+export function largestPayout(policy: Pick<FixedPolicy, "mode" | "shares"> | Pick<HoldersPolicy, "mode">, maxPool: bigint): bigint {
+  if (policy.mode === "holders-twab") return maxPool;
+  let [largest, all] = [0n, 0n];
+  for (const { share } of policy.shares) {
+    const part = BigInt(share);
+    if (part > largest) largest = part;
+    all += part;
+  }
+  return all === 0n ? 0n : (maxPool * largest) / all;
+}
 
 /** Lowercase hex of a fixed length. It is a plain string schema, so OpenAPI can describe it. */
 export function hexSchema(bytes: number, message: string): z.ZodType<Hex, Hex> {

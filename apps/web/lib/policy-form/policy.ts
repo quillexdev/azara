@@ -1,6 +1,6 @@
 // From what somebody has typed to the rules of a distributor. The wizard and `Schedule new rules`
 // share this, so both refuse the same things with the same words.
-import { lowestMinAmount, MAX_EXCLUDED, MAX_SHARES, MAX_UINT256, parsePolicy, ZERO_ADDRESS } from "@azara/protocol";
+import { largestPayout, lowestMinAmount, MAX_EXCLUDED, MAX_SHARES, MAX_UINT256, parsePolicy, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Policy } from "@azara/protocol";
 import type { Asset, ConfigResponse, PreflightResponse, Recipients } from "@azara/protocol/api";
 import { z } from "zod";
@@ -76,6 +76,9 @@ export function readPolicy(entries: PolicyEntries, context: PolicyContext): Read
   if (minAmount.problem !== null) problems.minAmount = minAmount.problem;
   if (!config.periods.includes(periodSeconds)) problems.periodSeconds = "Choose a period from the list.";
   if (entries.mode === null) return { value: null, problems: { ...problems, mode: "Choose who gets paid." } };
+  const checkMost = (most: bigint) => {
+    if (minAmount.amount !== null && minAmount.amount > most) problems.minAmount = `Nobody can get more than ${inWords(most, asset)} from one epoch, so nobody would ever be paid.`;
+  };
   const common = {
     version: "azara-policy-1", chainId: String(config.chainId), asset: asset.address,
     periodSeconds: String(periodSeconds), minPool: String(minPool.amount), minAmount: String(minAmount.amount),
@@ -84,9 +87,11 @@ export function readPolicy(entries: PolicyEntries, context: PolicyContext): Read
   if (entries.mode === "fixed-split") {
     const { shares, problem } = readRecipients(entries.shares, config.limits.maxShares);
     if (problem !== null) problems.shares = problem;
+    else checkMost(largestPayout({ mode: "fixed-split", shares }, largest));
     return finish({ ...common, mode: "fixed-split", shares }, problems);
   }
 
+  checkMost(largestPayout({ mode: "holders-twab" }, largest));
   const lowest = lowestMinAmount(largest);
   if (minAmount.amount !== null && minAmount.amount < lowest) problems.minAmount = `Token holders need a minimum payout of at least ${inWords(lowest, asset)}.`;
   const token = readToken(entries.token, check);

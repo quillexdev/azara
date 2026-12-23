@@ -124,6 +124,17 @@ describe("problems", () => {
     expect(problemsOf({ ...list, minAmount: "0" })).toEqual({});
   });
 
+  test("a smallest payout that nobody could reach is refused", () => {
+    const problem = (most: string) => `Nobody can get more than ${most} from one epoch, so nobody would ever be paid.`;
+    // The largest share of the list is 60%, and one epoch pays out at most 2 ETH.
+    expect(problemsOf({ ...list, minAmount: "1.2" })).toEqual({});
+    expect(problemsOf({ ...list, minAmount: "1.200000000000000001" })).toEqual({ minAmount: problem("1.2 ETH") });
+    expect(problemsOf({ ...holders, minAmount: "2" })).toEqual({});
+    expect(problemsOf({ ...holders, minAmount: "2.1" })).toEqual({ minAmount: problem("2 ETH") });
+    // As long as the list itself is wrong, there is nothing to compare with.
+    expect(problemsOf({ ...list, shares: "", minAmount: "5" })).toEqual({ shares: "Enter at least one recipient." });
+  });
+
   test("lists name one wrong line, or how many there are", () => {
     expect(problemsOf({ ...list, shares: `${A}, 1\n${B}` }).shares).toBe("Line 2: the share is missing.");
     expect(problemsOf({ ...list, shares: `${A}\n${B}` }).shares).toBe("2 lines need attention.");

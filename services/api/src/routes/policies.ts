@@ -1,7 +1,7 @@
 // The rules that distributors are bound to. A contract stores only their hash, so somebody has to
 // keep the text.
 import { distributors, epochs, policies, tokens } from "@azara/db/schema";
-import { AzaraError, canonicalizePolicy, formatAmount, hashPolicy, lowestMinAmount } from "@azara/protocol";
+import { AzaraError, canonicalizePolicy, formatAmount, hashPolicy, largestPayout, lowestMinAmount } from "@azara/protocol";
 import type { HoldersPolicy, Policy } from "@azara/protocol";
 import { policyCreatedResponse } from "@azara/protocol/api";
 import { createRoute } from "@hono/zod-openapi";
@@ -30,7 +30,8 @@ const writeRoute = createRoute({
   description:
     "Do this before the transaction that creates a distributor or changes its rules. Sending the same rules again changes nothing. " +
     "Rules that no distributor uses are deleted after 7 days. " +
-    "When holders share the pool, `minAmount` has to be at least `maxPool` of the asset divided by 2,000,000, rounded up.",
+    "When holders share the pool, `minAmount` has to be at least `maxPool` of the asset divided by 2,000,000, rounded up. " +
+    "It can never be more than what one account can get from the largest pool.",
   request: { body: { required: true, content: { "application/json": { schema: policySchema } } } },
   responses: bodyAnswers("Azara has the rules.", policyCreatedResponse, ["POLICY_INVALID", "TOKEN_NOT_ELIGIBLE"]),
 });
@@ -61,7 +62,8 @@ export function addPolicies(app: App, { config, db }: ApiContext, preflight: Pre
   });
 
   /** Refuses rules that would never pay anything out here. */
-  function checkSupport({ chainId, asset, mode, periodSeconds, minPool, minAmount }: Policy): void {
+  function checkSupport(policy: Policy): void {
+    const { chainId, asset, mode, periodSeconds, minPool, minAmount } = policy;
     const supported = config.assets.find(({ address }) => address === asset);
     if (chainId !== String(config.chainId)) throw new AzaraError("POLICY_INVALID", `chainId: this is chain ${config.chainId}`);
     if (supported === undefined) throw new AzaraError("POLICY_INVALID", "asset: Azara doesn't pay out this token");
@@ -71,6 +73,10 @@ export function addPolicies(app: App, { config, db }: ApiContext, preflight: Pre
     const inWords = (amount: bigint) => `${formatAmount(amount, supported.decimals)} ${supported.symbol}`;
     if (BigInt(minPool) > supported.maxPool) {
       throw new AzaraError("POLICY_INVALID", `minPool: one epoch pays out at most ${inWords(supported.maxPool)}`);
+    }
+    const largest = largestPayout(policy, supported.maxPool);
+    if (BigInt(minAmount) > largest) {
+      throw new AzaraError("POLICY_INVALID", `minAmount: nobody can get more than ${inWords(largest)} from one epoch`);
     }
     const lowest = lowestMinAmount(supported.maxPool);
     if (mode === "holders-twab" && BigInt(minAmount) < lowest) {

@@ -69,6 +69,8 @@ describe("handing in rules", () => {
       [fixed({ periodSeconds: "7200" }), /^periodSeconds: must be one of 60, 3600$/],
       [fixed({ minPool: String(2n * ETHER + 1n) }), /^minPool: one epoch pays out at most 2 ETH$/],
       [fixed({ asset: world.usd, minPool: "5000000001" }), /^minPool: one epoch pays out at most 5,?000 StagingUSD$/],
+      [fixed({ minAmount: String((3n * ETHER) / 2n), shares: shares([1, 2]) }), /^minAmount: nobody can get more than 1\.3\d* ETH from one epoch$/],
+      [holders(token, { minAmount: String(2n * ETHER + 1n) }), /^minAmount: nobody can get more than 2 ETH from one epoch$/],
       [[], /./],
       ["text", /./],
       [null, /./],
