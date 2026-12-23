@@ -33,6 +33,23 @@ export function whyNotAlive(beats: Map<string, Beat>, name: string, commit: stri
   return beat.version === commit ? null : `the ${name} runs another version`;
 }
 
+/**
+ * Raises an alarm for a service that has been silent for a quarter of an hour. They watch what the
+ * others do, but nobody notices that there is no publisher any more. The first look comes after
+ * the same time, because all of them may have been stopped until just now.
+ */
+export function createPulseWatch({ db, alert }: Pick<Ops, "db" | "alert">, silentMs = 15 * 60_000): () => Promise<void> {
+  const startedAt = Date.now();
+  return async () => {
+    if (Date.now() - startedAt < silentMs) return;
+    const beats = await readBeats(db);
+    for (const name of ["api", "indexer", "publisher", "attester"]) {
+      const quietMs = (beats.get(name)?.quietFor ?? Infinity) * 1_000;
+      if (quietMs >= silentMs) alert("TASK_FAILING", `the ${name} has given no sign of life for a quarter of an hour`, { service: name });
+    }
+  };
+}
+
 export async function readSiteConfig({ env }: Pick<Ops, "env">, signal: AbortSignal): Promise<ConfigResponse> {
   const limit = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
   const response = await fetch(`${env.PUBLIC_API_URL}/v1/config`, { signal: limit });

@@ -15,7 +15,8 @@ const LIMITS: Record<string, bigint> = {
   ETH: 2n * 10n ** 18n, WETH: 2n * 10n ** 18n, USDG: 5_000n * 10n ** 6n, StagingUSD: 5_000n * 10n ** 6n,
 };
 const PRODUCTION_ASSETS = ["ETH", "WETH", "USDG"];
-const ADD_AN_RPC = "Add a second mainnet RPC as RPC_URLS_B in Railway.";
+/** The next release would replace what somebody sets in Railway itself. */
+const ADD_AN_RPC = "Mainnet needs a second RPC from another provider. Put its address into owner.env as RPC_URL_SECONDARY.";
 
 const LATEST_BLOCK_SECONDS = 120;
 /** So far back, every server behind an RPC has the block, and it no longer changes. */

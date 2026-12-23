@@ -30,9 +30,10 @@ export function addLaunch(app: App, context: ApiContext): void {
     ]);
     // `ops` stores it soon after its first start. Until then there is no address to show.
     if (funding === null) throw new AzaraError("UPSTREAM_UNAVAILABLE", "The launch hasn't started yet. Try again in a minute.");
-    // The way is free only for the version that has passed.
-    const isUnlocked = gate.passed && peer?.commit === commit;
     const mainnetSteps = MAINNET_STEPS.map(({ id, label }) => peer?.steps.find((step) => step.id === id) ?? notStarted(id, label));
+    // The way is free only for the version that has passed. Nothing closes it any more once the contracts exist.
+    const isUnlocked = stateOf(mainnetSteps, "M3") === "done" || (gate.passed && peer?.commit === commit);
+    const mainnetFunding = isUnlocked ? (peer?.funding ?? null) : null;
     const body: LaunchResponse = {
       commit,
       testnet: {
@@ -48,10 +49,10 @@ export function addLaunch(app: App, context: ApiContext): void {
       gate,
       mainnet: {
         state: mainnetState(mainnetSteps, isUnlocked),
-        address: isUnlocked ? (peer.funding?.address ?? null) : null,
-        requiredWei: isUnlocked ? (peer.funding?.requiredWei ?? null) : null,
-        costs: isUnlocked ? (peer.funding?.costs ?? null) : null,
-        balanceWei: isUnlocked ? (peer.funding?.balanceWei ?? null) : null,
+        address: mainnetFunding?.address ?? null,
+        requiredWei: mainnetFunding?.requiredWei ?? null,
+        costs: mainnetFunding?.costs ?? null,
+        balanceWei: mainnetFunding?.balanceWei ?? null,
         siteUrl: peer?.siteOpen === true ? (peer.siteUrl ?? null) : null,
         steps: mainnetSteps,
       },

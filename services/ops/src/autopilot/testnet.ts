@@ -36,11 +36,15 @@ export async function launchTestnet(ops: Ops, pace: Pace, tools: Tools, work: (s
   await Promise.all([work({ id: "T5", tries: Infinity, run: (progress, signal) => publishSources(ops, progress, signal) }), test()]);
 }
 
-/** After T8, the gate is checked again and again, because what production says about itself changes. */
+/**
+ * After T8, the gate is checked again and again, because what production says about itself changes.
+ * Once its contracts exist, nothing can close it any more.
+ */
 export async function keepGateFresh(ops: Ops, tools: Tools, signal: AbortSignal): Promise<void> {
   const { db } = ops;
   const [step, peer] = await Promise.all([readStep(db, "T8"), readSetting(db, "peer")]);
-  if (step?.state !== "done" || peer?.siteOpen === true) return;
+  const isUsed = peer?.siteOpen === true || peer?.steps.find(({ id }) => id === "M3")?.state === "done";
+  if (step?.state !== "done" || isUsed) return;
   const message = summarize(await checkGate(ops, tools, signal));
   await db.update(launchSteps).set({ detail: sql`${launchSteps.detail} || ${JSON.stringify({ message })}::jsonb` }).where(eq(launchSteps.id, "T8"));
 }

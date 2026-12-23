@@ -20,6 +20,8 @@ import type { TestServer } from "../testing/server.ts";
 import { COMMIT, newAddress } from "../testing/setup.ts";
 import { checkGate, GATE_ITEMS } from "./gate.ts";
 import { SUITES } from "./suites.ts";
+import { keepGateFresh } from "./testnet.ts";
+import { TOOLS } from "./tools.ts";
 
 const OTHER_COMMIT = "fedcba9876543210fedcba9876543210fedcba98";
 const now = () => Math.floor(Date.now() / 1_000);
@@ -131,6 +133,24 @@ describe("the test network", () => {
     expect(missing(await check())).toEqual({ soak: "The watch over the test network is not over yet." });
   });
 
+  it("is checked again until production has its contracts", async () => {
+    const again = () => keepGateFresh(ops, { ...TOOLS, readEvidence: () => Promise.resolve(good) }, signal);
+    const passed = async () => (await readSetting(ops.db, "gate"))?.passed;
+    await again();
+    expect(await passed()).toBeUndefined(); // T8 comes first
+    await ops.db.insert(launchSteps).values({ id: "T8", state: "done", detail: {} });
+    await again();
+    expect(await passed()).toBe(true);
+    // From here on, production no longer checks itself. That says nothing about what has happened.
+    const created = { id: "M3" as const, label: "", state: "done" as const, startedAt: 1, finishedAt: 2, transactions: [], detail: null };
+    await hear({ gate: { checkedAt: now() - 3_601 }, steps: [created] });
+    await again();
+    expect(await passed()).toBe(true);
+    await hear({ gate: { checkedAt: now() - 3_601 }, steps: [{ ...created, state: "running" }] });
+    await again();
+    expect(await passed()).toBe(false);
+  });
+
   it("does not answer for production", async () => {
     const all = (detail: string) => ({ rpc: detail, assets: detail, limits: detail });
     await hear({ commit: OTHER_COMMIT });
@@ -202,7 +222,7 @@ describe("production", () => {
   });
 
   it("needs a second RPC that belongs to somebody else", async () => {
-    const add = { rpc: "Add a second mainnet RPC as RPC_URLS_B in Railway." };
+    const add = { rpc: "Mainnet needs a second RPC from another provider. Put its address into owner.env as RPC_URL_SECONDARY." };
     expect(await check(open(""))).toEqual(add);
     expect(await check(open(`${chain.url}/`))).toEqual(add);
     await beat("attester", { state: "working", maxPools: LIMITS, rpcIndependent: false });

@@ -12,7 +12,7 @@ import type { TestOps } from "../testing/environment.ts";
 import { startServer } from "../testing/server.ts";
 import type { Answer, TestServer } from "../testing/server.ts";
 import { COMMIT, newAddress } from "../testing/setup.ts";
-import { awaitServices, requireOperators } from "./services.ts";
+import { awaitServices, createPulseWatch, requireOperators } from "./services.ts";
 import { NeedsAgent } from "./steps.ts";
 
 const { signal } = new AbortController();
@@ -50,6 +50,31 @@ const waiting = () => ({ note: (message: string) => {
   notes.push(message);
   return Promise.resolve();
 }, signal, everyMs: 10, limitMs: 30 });
+
+describe("a service that has fallen silent", () => {
+  const HOUR = 3_600_000;
+  const all = ["api", "indexer", "publisher", "attester"];
+
+  it("raises an alarm", async () => {
+    for (const name of all) await beat(name, { state: "working" });
+    await createPulseWatch(ops, 0)();
+    expect(ops.alarms).toHaveLength(4); // with no patience at all, everybody is late
+    ops.alarms.length = 0;
+
+    const watch = createPulseWatch(ops, 50);
+    await beat("publisher", { state: "working" }, COMMIT, new Date(Date.now() - HOUR));
+    await watch();
+    expect(ops.alarms).toEqual([]); // everything may have been stopped until just now
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    for (const name of ["api", "indexer"]) await beat(name, { state: "working" }, COMMIT, new Date(Date.now() + HOUR));
+    await database.attester.db.delete(attesterHeartbeats);
+    await watch();
+    expect(ops.alarms.map(({ code, message }) => [code, message])).toEqual([
+      ["TASK_FAILING", "the publisher has given no sign of life for a quarter of an hour"],
+      ["TASK_FAILING", "the attester has given no sign of life for a quarter of an hour"],
+    ]);
+  });
+});
 
 describe("before the factory names both operators for good", () => {
   const ask = () => requireOperators(ops, waiting());

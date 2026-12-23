@@ -89,6 +89,9 @@ describe("the launch page", () => {
     expect(open.steps[1]).toEqual(peer().steps[0]);
     expect((await get(staging, launchResponse, "/v1/launch")).gate).toEqual({ passed: gate.passed, checkedAt: gate.checkedAt, items: gate.items });
     expect(await mainnet(gate, peer({ siteOpen: true }))).toMatchObject({ siteUrl: "https://azara.example" });
+    // A gate that was checked again later, or a newer version on one side, doesn't take back what exists.
+    const steps = (["M1", "M2", "M3"] as const).map((id) => ({ id, label: "", state: "done" as const, startedAt: 1, finishedAt: 2, transactions: [], detail: null }));
+    expect(await mainnet({ ...gate, passed: false }, peer({ commit: OTHER_COMMIT, steps }))).toMatchObject({ ...mainnetFunding, state: "running" });
   });
 
   it("exists in rehearsal and on staging only", async () => {
