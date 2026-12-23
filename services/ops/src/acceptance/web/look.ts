@@ -8,9 +8,9 @@ import { expect } from "./pages.ts";
 
 const WIDTHS = [360, 768, 1_280, 1_920];
 /** The rules of axe depend on the theme, and on whether there is room for a table. */
-const CHECKED_WIDTHS = [360, 1_280];
+export const CHECKED_WIDTHS = [360, 1_280];
 const HEIGHT = 900;
-const THEMES = ["light", "dark"] as const;
+export const THEMES = ["light", "dark"] as const;
 /** Some pages never fall silent, so this is how long to wait for it. */
 const SETTLE_MS = 3_000;
 /** What a page needs to draw a change. */

@@ -11,7 +11,7 @@ import { changeOneByte } from "../faults/lies.ts";
 import { NOWHERE } from "../runner.ts";
 import type { Notes } from "../runner.ts";
 import { claimLink } from "./claims.ts";
-import { lookAround, takePictures } from "./look.ts";
+import { CHECKED_WIDTHS, lookAround, takePictures, THEMES } from "./look.ts";
 import type { Look } from "./look.ts";
 import { between } from "./outage.ts";
 import { chooseFile, connect, expect, sectionOf } from "./pages.ts";
