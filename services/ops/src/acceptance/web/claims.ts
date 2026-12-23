@@ -202,9 +202,11 @@ async function loseRace(world: Web, { evidence, transaction }: Notes): Promise<v
     await connect(page);
     await mustOffer(page, lab, due);
     const receipt = await claimAll(page, own);
+    await expect(page.getByText("Claimed 1 of 2 payouts")).toBeVisible();
     transaction(receipt.transactionHash);
     await mustPay(lab, wallet.address, receipt, { ether: due.ether, dollars: 0n });
-    await expect(page.getByText("Claimed 1 of 2 payouts")).toBeVisible();
+    const missed = page.getByRole("main").getByRole("alert").filter({ hasText: "1 payout didn't go through:" });
+    await expect(missed.getByRole("listitem")).toContainText(`${dollars.name}, epoch 1: This payout was already claimed.`);
     await expect(rowsOf(page, "Claimed")).toHaveCount(2);
   }, { wallet: own });
   mustEqual("whether the dollars were claimed", await hasClaimed(lab, dollars.address, wallet.address), true);

@@ -18,7 +18,7 @@ import { recompute, sendLedger } from "./recompute.ts";
 import { newAddress, walletOf } from "./shared.ts";
 import type { Lab, Web } from "./shared.ts";
 import type { VisitOptions } from "./visits.ts";
-import { answerTo, create, fieldOf, goOn, PROMISES, QUESTIONS } from "./wizard.ts";
+import { answerTo, create, fieldOf, goOn, NOT_READ_YET, PROMISES, QUESTIONS } from "./wizard.ts";
 
 const WIDTHS = [360, 768, 1_280, 1_920];
 /** The rules of axe depend on the theme, and on whether there is room for a table. */
@@ -115,7 +115,7 @@ export async function planTour(world: Web): Promise<Stop[]> {
     { name: "epoch", path: `/d/${distributor}/epochs/${id}` },
     { name: "manage-one", path: `/manage/${distributor}` },
     { name: "not-found", path: "/nothing-is-here", status: 404 },
-    // Where no autopilot runs, the page says that the launch hasn't started.
+    // Where no autopilot runs, there is no report, and the page says so.
     ...(config.appEnv === "production" ? [] : [{ name: "launch", path: "/launch", expected: /^503 \/v1\/launch$/ }]),
     { name: "wallet-none", path: "/claim", isWindow: true, act: async (page) => {
       await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
@@ -235,7 +235,7 @@ function planWizard(lab: Lab): Stop[] {
     { name: "create-schedule", path: "/create", act: enter(2) },
     { name: "create-splitter", path: "/create", act: enter(3) },
     { name: "create-review", path: "/create", wallet: reader, act: enter(4) },
-    { name: "create-done", path: "/create", wallet: buyer, act: async (page) => {
+    { name: "create-done", path: "/create", wallet: buyer, expected: NOT_READ_YET, act: async (page) => {
       await enter(4)(page);
       await create(page, lab, buyer, NOWHERE);
     } },

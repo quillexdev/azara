@@ -15,13 +15,14 @@ import { recompute } from "./recompute.ts";
 import { labOf, newAddress, walletOf } from "./shared.ts";
 import type { Lab, Web } from "./shared.ts";
 import type { VisitOptions } from "./visits.ts";
-import { answerTo, create, fieldOf, goOn, PROMISES, QUESTIONS } from "./wizard.ts";
+import { answerTo, create, fieldOf, goOn, NOT_READ_YET, PROMISES, QUESTIONS } from "./wizard.ts";
 
 const CANNOT_LOAD = "We can't load this right now. Your funds aren't affected.";
 /** A page asks several times before it gives up, and waits some seconds for each answer. */
 const GIVEN_UP_WITHIN_MS = 90_000;
 /** The status page trusts its last answer for two minutes. */
 const LOST_WITHIN_MS = 240_000;
+const NO_ANSWER = /^(net::ERR_FAILED \/v1\/|console: the recompute failed:)/;
 
 /** What the API does. While it is silent, a request stays open until somebody gives up. */
 type Api = { is: "gone" | "silent" | "back" };
@@ -32,7 +33,7 @@ export const between = ({ api: { url } }: Web, api: Api): Pick<VisitOptions, "pr
     if (api.is === "gone") await route.abort();
     else if (api.is === "back") await route.continue();
   }),
-  expected: /^(net::ERR_FAILED \/v1\/|console: the recompute failed:)/,
+  expected: NO_ANSWER,
 });
 
 /** The page says what is going on. It also shows what it has to as soon as the API is back. */
@@ -129,7 +130,7 @@ async function createWithoutApi(web: Web, lab: Lab, notes: Notes): Promise<Addre
     mustEqual("what the wallet was asked for", wallet.asked, ["eth_requestAccounts"]);
     api.is = "back";
     return (await create(page, lab, wallet, notes)).address;
-  }, { wallet, ...between(web, api) });
+  }, { wallet, ...between(web, api), expected: new RegExp(`${NO_ANSWER.source}|${NOT_READ_YET.source}`) });
   const rules = await lab.api.until(`/v1/distributors/${address}`, distributorResponse, "the rules are public", ({ policy }) => policy);
   mustEqual("whose holders get paid", rules.mode === "holders-twab" && rules.token, token);
   return address;
