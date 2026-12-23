@@ -3,6 +3,7 @@
 import { readChainConfig } from "@azara/chain/config";
 import type { AppEnv } from "@azara/chain/config";
 import type { Database } from "@azara/db";
+import type { Address } from "@azara/protocol";
 import type { PublicClient } from "viem";
 import { z } from "zod";
 import { createOps, opsVariables } from "../autopilot/context.ts";
@@ -49,11 +50,13 @@ export function opsVariablesOf(wallets: Wallets, { rpcA, rpcB, api, web, peer = 
 export type TestOps = Ops & { wallets: Ops["wallets"]; alarms: { code: string; message: string }[] };
 
 /** The same as in a process of `ops`, without a process. Nobody answers at a door that is not given. */
-export function openTestOps({ appEnv, client, database, builds, doors = {} }: {
-  appEnv: AppEnv; client: PublicClient; database: Database; builds: ContractBuilds; doors?: Partial<Doors>;
+export function openTestOps({ appEnv, client, database, builds, doors = {}, wallets = createWallets(appEnv), olderFactories = [] }: {
+  appEnv: AppEnv; client: PublicClient; database: Database; builds: ContractBuilds; doors?: Partial<Doors>; wallets?: Wallets; olderFactories?: Address[];
 }): TestOps {
   const nobody = "http://127.0.0.1:9";
-  const variables = opsVariablesOf(createWallets(appEnv), { rpcA: nobody, rpcB: "", api: nobody, web: nobody, ...doors });
+  const variables = {
+    ...opsVariablesOf(wallets, { rpcA: nobody, rpcB: "", api: nobody, web: nobody, ...doors }), OLDER_FACTORIES: olderFactories.join(","),
+  };
   const env = z.object(opsVariables).parse(variables);
   const alarms: TestOps["alarms"] = [];
   const alert: Ops["alert"] = (code, message) => {

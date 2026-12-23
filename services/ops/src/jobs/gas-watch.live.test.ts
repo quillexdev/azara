@@ -14,6 +14,8 @@ import { operatorNeeds, readGasPrices } from "../gas.ts";
 import { openTestOps } from "../testing/environment.ts";
 import type { TestOps } from "../testing/environment.ts";
 import { ETHER } from "../testing/setup.ts";
+import { createWallets, replaceTreasury } from "../wallets.ts";
+import type { Wallets } from "../wallets.ts";
 import { watchGas } from "./gas-watch.ts";
 
 const { signal } = new AbortController();
@@ -34,13 +36,19 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await database.app.db.delete(launchSteps);
-  ops = openTestOps({ appEnv: "rehearsal", client: chain.reader, database: database.app, builds });
-  await chain.client.setBalance({ address: ops.treasury, value: 100n * ETHER });
-  await ops.withTreasury(signal, async (context) => {
+  ops = await launch(createWallets("rehearsal"));
+});
+
+/** With all of its contracts, and with money. */
+async function launch(wallets: Wallets): Promise<TestOps> {
+  const launched = openTestOps({ appEnv: "rehearsal", client: chain.reader, database: database.app, builds, wallets });
+  await chain.client.setBalance({ address: launched.treasury, value: 100n * ETHER });
+  await launched.withTreasury(signal, async (context) => {
     await deployFactory(context);
     await deployTestAssets(context);
   });
-});
+  return launched;
+}
 
 const balanceOf = (address: Address) => chain.client.getBalance({ address });
 const setStep = (id: LaunchStepId, state: "running" | "done" | "needs_agent") =>
@@ -60,6 +68,33 @@ it("fills up an operator that runs low, and leaves the other one alone", async (
   await watchGas(ops, signal);
   expect(await balanceOf(publisher)).toBe(filled);
   expect(ops.alarms).toEqual([]);
+});
+
+it("fills up from a new Treasury as well, although that one uses the same nonces again", async () => {
+  await setStep("T4", "done");
+  const wallets = createWallets("rehearsal");
+  for (const given of [wallets, replaceTreasury(wallets)]) {
+    const { operators, treasury, ...launched } = await launch(given);
+    await chain.client.setBalance({ address: operators.publisher, value: 0n });
+    await watchGas({ ...launched, operators, treasury }, signal);
+    expect(await balanceOf(operators.publisher)).toBeGreaterThan(0n);
+    expect(await chain.client.getTransactionCount({ address: treasury })).toBeGreaterThan(4);
+  }
+});
+
+it("asks somebody else while a new Treasury can't send yet, because distributors of an older factory go on", async () => {
+  const next = openTestOps({
+    appEnv: "rehearsal", client: chain.reader, database: database.app, builds, olderFactories: [ops.config.factory],
+  });
+  await watchGas(next, signal);
+  const { publisher, attester } = next.operators;
+  expect(next.alarms).toEqual([{
+    code: "LOW_GAS",
+    message: `the publisher and the attester will run out of gas, and the new Treasury sends nothing before its contracts exist. Send some ETH to ${publisher} and ${attester}`,
+  }]);
+  for (const address of [publisher, attester]) await chain.client.setBalance({ address, value: ETHER });
+  await watchGas(next, signal);
+  expect(next.alarms).toHaveLength(1);
 });
 
 it("waits until the launch has given out the first gas", async () => {

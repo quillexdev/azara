@@ -60,7 +60,7 @@ Treasury harus **baru dan belum pernah mengirim transaksi**, karena alamat facto
 2. Kirim setiap kunci lewat **stdin** ke `railway variable set <NAME> --stdin --service <svc> --environment <env> --skip-deploys`. Kunci publisher hanya ada di service `publisher`, attester hanya di `attester`.
 3. Tulis cadangan terenkripsi (scrypt + AES-256-GCM) ke `.secrets/<env>.wallets.enc`, dan kata sandi acaknya ke `.secrets/<env>.password.txt`. Folder `.secrets/` diabaikan git.
 4. Cetak **alamat saja**, termasuk alamat factory, `StagingUSD`, dan `StagingToken` yang dihitung dari nonce 0, 1, dan 2.
-5. Menolak berjalan bila variabelnya sudah ada, kecuali dengan `--rotate`.
+5. Menolak berjalan bila variabelnya sudah ada. `--rotate` mengganti semua dompet. `--rotate-treasury` hanya mengganti Treasury, untuk factory berikutnya: publisher dan attester diambil dari cadangan dan tetap sama, karena distributor yang sudah ada menyebut mereka. Cadangan lama tidak pernah dihapus.
 
 Pesan penutup Run 1 meminta pemilik memindahkan kedua berkas ke tempat penyimpanan terpisah lalu menghapusnya dari komputer kerja. Tanpa cadangan ini, sisa ETH operasional hilang bila project Railway terhapus. Dana di distributor tidak terpengaruh, karena issuer bisa menjadwalkan operator baru.
 

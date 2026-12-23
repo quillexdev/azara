@@ -29,6 +29,11 @@ const TRY_AGAIN_MS = 2_000;
 const FUND = ":fund";
 /** The names of the two transactions that create a distributor and pay into it. The second one may pay no other. */
 export const purposesOf = (name: string) => ({ create: `${name}:create`, fund: `${name}${FUND}` });
+/**
+ * The name of a transaction that gives gas. It says which one it will be, so that a run after a
+ * crash finds it again. A new Treasury uses the same nonces once more, so it has to be named as well.
+ */
+export const gasPurpose = (treasury: Address, nonce: number, to: Address) => `gas:${to}:${treasury}:${nonce}`;
 
 /** A transaction that is on chain and did what it should. */
 export type SettledTx = OutboxTx & { hash: Hex };

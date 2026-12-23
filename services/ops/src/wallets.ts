@@ -26,18 +26,40 @@ export type Wallets = {
   addresses: Addresses;
 };
 
+const TREASURY_KEY = "DEPLOYER_PRIVATE_KEY";
+const PUBLISHER_KEY = "PUBLISHER_PRIVATE_KEY";
+const ATTESTER_KEY = "ATTESTER_PRIVATE_KEY";
+
 export function createWallets(environment: AppEnv): Wallets {
   const keys = { treasury: generatePrivateKey(), publisher: generatePrivateKey(), attester: generatePrivateKey() };
   const phrase = environment === "production" ? "CANARY_MNEMONIC" : "TEST_MNEMONIC";
   return {
     environment,
     secrets: [
-      { service: "publisher", name: "PUBLISHER_PRIVATE_KEY", value: keys.publisher },
-      { service: "attester", name: "ATTESTER_PRIVATE_KEY", value: keys.attester },
-      { service: "ops", name: "DEPLOYER_PRIVATE_KEY", value: keys.treasury },
+      { service: "publisher", name: PUBLISHER_KEY, value: keys.publisher },
+      { service: "attester", name: ATTESTER_KEY, value: keys.attester },
+      { service: "ops", name: TREASURY_KEY, value: keys.treasury },
       { service: "ops", name: phrase, value: generateMnemonic(english) },
     ],
     addresses: addressesOf(environment, keys),
+  };
+}
+
+/**
+ * The same wallets with a new Treasury, because every factory needs one that has never sent
+ * anything. The operators stay, because the distributors that exist name them.
+ */
+export function replaceTreasury({ environment, secrets }: Wallets): Wallets {
+  const keyOf = (wanted: string): Hex => {
+    const found = secrets.find(({ name }) => name === wanted);
+    if (found === undefined) throw new Error(`the backup has no ${wanted}`);
+    return found.value as Hex;
+  };
+  const treasury = generatePrivateKey();
+  return {
+    environment,
+    secrets: secrets.map((secret) => (secret.name === TREASURY_KEY ? { ...secret, value: treasury } : secret)),
+    addresses: addressesOf(environment, { treasury, publisher: keyOf(PUBLISHER_KEY), attester: keyOf(ATTESTER_KEY) }),
   };
 }
 
@@ -102,20 +124,37 @@ export function folderTarget(folder: string): Target {
 
 export type BackupFiles = { backup: string; password: string };
 
+const filesOf = (environment: AppEnv, backups: string): BackupFiles => ({
+  backup: path.join(backups, `${environment}.wallets.enc`), password: path.join(backups, `${environment}.password.txt`),
+});
+
+/** The wallets of an environment, from the backup that was written along with them. */
+export function openBackup(environment: AppEnv, backups: string): Wallets {
+  const { backup, password } = filesOf(environment, backups);
+  const missing = [backup, password].filter((file) => !existsSync(file));
+  if (missing.length > 0) throw new Error(`Nothing was changed, because the keys that stay are only in the backup: ${missing.join(" and ")} not found`);
+  const wallets = JSON.parse(decrypt(readFileSync(backup, "utf8"), readPassword(password))) as Wallets;
+  if (wallets.environment !== environment) throw new Error(`${backup} belongs to ${wallets.environment}`);
+  return wallets;
+}
+
+/** Which wallets take the place of others. With `treasury`, no other service gets a new key. */
+export type Rotation = "none" | "treasury" | "all";
+
 /**
  * Writes the encrypted backup first, so that no key exists only in one place, and then
- * hands over the keys. Never replaces a wallet unless `rotate` is set, and even then the
+ * hands over the keys. Never replaces a wallet unless `rotation` says so, and even then the
  * old backup stays.
  */
 export function storeWallets(
   { environment, secrets, addresses }: Wallets,
-  { target, backups, rotate }: { target: Target; backups: string; rotate: boolean },
+  { target, backups, rotation }: { target: Target; backups: string; rotation: Rotation },
 ): BackupFiles {
-  const files = { backup: path.join(backups, `${environment}.wallets.enc`), password: path.join(backups, `${environment}.password.txt`) };
+  const files = filesOf(environment, backups);
   const names = new Map(SERVICES.map((service) => [service, target.names(service)]));
   const taken = secrets.filter(({ service, name }) => names.get(service)?.includes(name) === true).map(({ service, name }) => `${name} of ${service}`);
   taken.push(...Object.values(files).filter(existsSync));
-  if (taken.length > 0 && !rotate) {
+  if (taken.length > 0 && rotation === "none") {
     throw new Error(`${environment} has wallets already, and nothing was changed: ${taken.join(", ")}. Use --rotate to replace them`);
   }
 
@@ -135,7 +174,8 @@ export function storeWallets(
     { service: "ops", name: "PUBLISHER_ADDRESS", value: addresses.Publisher },
     { service: "ops", name: "ATTESTER_ADDRESS", value: addresses.Attester },
   ];
-  for (const variable of [...secrets, ...known]) target.set(variable);
+  const isNew = ({ name }: Variable) => rotation !== "treasury" || name === TREASURY_KEY;
+  for (const variable of [...secrets, ...known].filter(isNew)) target.set(variable);
   return files;
 }
 

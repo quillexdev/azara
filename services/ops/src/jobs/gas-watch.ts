@@ -16,12 +16,14 @@ function roundUp(wei: bigint): bigint {
 /**
  * Fills up an operator that has gas for less than a week. The launch hands out the first gas
  * itself, right after the transactions that have to come before any other. While a step of it
- * needs attention, nothing is sent at all.
+ * needs attention, nothing is sent at all. Operators that work for an older factory already may
+ * run low before that. Then only somebody else can help them.
  */
 export async function watchGas(ops: Ops, signal: AbortSignal): Promise<void> {
   const { db, client, operators, treasury, alert, log, config } = ops;
   const supply = await readStep(db, config.appEnv === "production" ? "M4" : "T4");
-  if (supply?.state !== "done") return;
+  const isSupplied = supply?.state === "done";
+  if (!isSupplied && config.olderFactories.length === 0) return;
   const needs = operatorNeeds(await readGasPrices(client));
   const balances = await Promise.all((["publisher", "attester"] as const).map(async (operator) => ({
     operator, balance: await client.getBalance({ address: operators[operator] }),
@@ -29,6 +31,11 @@ export async function watchGas(ops: Ops, signal: AbortSignal): Promise<void> {
   const low = balances.filter(({ operator, balance }) => balance < LOW_GAS_DAYS * needs[operator]).map(({ operator }) => operator);
   if (low.length === 0) return;
   const names = `the ${low.join(" and the ")}`;
+  if (!isSupplied) {
+    const addresses = low.map((operator) => operators[operator]).join(" and ");
+    alert("LOW_GAS", `${names} will run out of gas, and the new Treasury sends nothing before its contracts exist. Send some ETH to ${addresses}`);
+    return;
+  }
   if (await isStopped(db)) {
     alert("LOW_GAS", `${names} will run out of gas, and nothing is sent while a step of the launch needs attention`);
     return;

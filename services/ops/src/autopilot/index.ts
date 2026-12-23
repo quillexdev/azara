@@ -18,7 +18,7 @@ import { checkGate } from "./gate.ts";
 import { launchMainnet } from "./mainnet.ts";
 import { paceOf } from "./pace.ts";
 import type { Pace } from "./pace.ts";
-import { askPeer } from "./peer.ts";
+import { askPeer, hasDone } from "./peer.ts";
 import { createPulseWatch } from "./services.ts";
 import { createRunner, openSteps, readStep } from "./steps.ts";
 import { keepGateFresh, launchTestnet } from "./testnet.ts";
@@ -50,9 +50,9 @@ export function startAutopilot(tools: Tools = TOOLS, hurry: Partial<Pace> = {}):
       const { commit, config: { appEnv, factory } } = ops;
       const isProduction = appEnv === "production";
 
-      // Once mainnet is open, or has its factory, a new version changes nothing about how that came
-      // to be. Before that it has to go through everything itself.
-      const isKept = isProduction ? await hasFactory(ops) : (await readSetting(db, "peer"))?.siteOpen === true;
+      // Once mainnet has its factory, a new version changes nothing about how that came to be. The
+      // test network goes through everything again until the launch of mainnet is over.
+      const isKept = isProduction ? await hasFactory(ops) : hasDone(await readSetting(db, "peer"), "M6");
       await openSteps(db, (isProduction ? MAINNET_STEPS : TESTNET_STEPS).map(({ id }) => id), { commit, factory }, isKept);
       const work = createRunner({ db, log, alert, signal, retryMs: pace.retryMs });
 

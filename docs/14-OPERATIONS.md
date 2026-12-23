@@ -31,7 +31,7 @@ Dalam 1 jam setelah dikonfirmasi: `ops notice <teks>`. Teks biasa berbahasa Ingg
 1. Kunci yang masih aman segera `cancel` semua epoch `Proposed` dan `Review` yang tidak dikenal. Service melakukan ini otomatis untuk `UNEXPECTED_*`.
 2. Hentikan service yang kuncinya dicurigai.
 3. Biarkan sisa ETH di dompet operator itu. Isinya paling banyak gas untuk 30 hari, service menolak mengirimnya, dan memindahkannya dengan tangan berarti membuka kunci di komputer lain.
-4. Buat kunci baru dan deploy factory baru (`11` §8). Operator lama lalu tercatat pensiun, dan setiap distributor yang masih menyebutnya menampilkan ajakan mengganti operator dengan tautan ke halaman Manage.
+4. Buat dompet baru dengan `create-wallets.mjs --rotate`, lalu deploy factory baru (`11` §8). Operator lama lalu tercatat pensiun, dan setiap distributor yang masih menyebutnya menampilkan ajakan mengganti operator dengan tautan ke halaman Manage.
 5. Tulis laporan kejadian di `reports/incidents/`.
 
 **Attester menolak**
@@ -68,8 +68,8 @@ Tidak ada tindakan. `close` otomatis dan sisanya ikut epoch berikutnya. Jangan m
 
 ## 4. Mengisi gas
 
-`gas-watch` membagikan gas dari Treasury secara otomatis. Bila Treasury sendiri kurang, alarm `LOW_GAS` menyebut alamat dan jumlah yang perlu dikirim.
+`gas-watch` membagikan gas dari Treasury secara otomatis. Bila Treasury sendiri kurang, alarm `LOW_GAS` menyebut alamat dan jumlah yang perlu dikirim. Saat factory diganti, Treasury baru belum boleh mengirim apa pun sebelum kontraknya ada. Bila operator kekurangan gas di masa itu, alarm yang sama menyebut alamat operator, dan gasnya dikirim langsung ke sana.
 
 ## 5. Bila autopilot berhenti
 
-Keadaan `needs_agent` selalu aman: tidak ada transaksi baru yang dikirim. Pemilik membuka folder proyek dengan agent dan mengirim: **"Read PROGRESS.md and fix the launch."** Agent membaca `/v1/launch` dan log `ops`, memperbaiki penyebabnya, membuktikannya di `rehearsal`, membuat tag baru, lalu menyetel ulang langkah yang gagal. Bila yang berubah adalah kontrak, S3, S9, S10, dan S11 diulang, dan Treasury baru dibuat bila nonce 0 sudah terpakai.
+Keadaan `needs_agent` selalu aman: tidak ada transaksi baru yang dikirim. Pemilik membuka folder proyek dengan agent dan mengirim: **"Read PROGRESS.md and fix the launch."** Agent membaca `/v1/launch` dan log `ops`, memperbaiki penyebabnya, membuktikannya di `rehearsal`, membuat tag baru, lalu menyetel ulang langkah yang gagal. Bila yang berubah adalah kontrak, S3, S9, S10, dan S11 diulang, dan Treasury baru dibuat bila nonce 0 sudah terpakai (`create-wallets.mjs --rotate-treasury`, `10` §5).

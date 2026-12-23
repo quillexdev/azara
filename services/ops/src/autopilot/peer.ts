@@ -1,12 +1,18 @@
 // Staging and production tell each other how the launch is going. See docs/07 section 3.
 import { writeSetting } from "@azara/db";
+import type { Settings } from "@azara/db";
 import { peerLaunchResponse } from "@azara/protocol/api";
+import type { LaunchStepId } from "@azara/protocol/launch";
 import { SIGNATURE_HEADER, signRequest } from "@azara/shared";
 import type { Ops } from "./context.ts";
 
 const REQUEST = { method: "GET", path: "/v1/internal/launch" } as const;
 const TIMEOUT_MS = 10_000;
 const OTHER = { staging: "production", production: "staging" } as const;
+
+/** Whether the other environment has finished this step. A new factory starts all of them again, also when its website is open. */
+export const hasDone = (peer: Settings["peer"] | null, step: LaunchStepId): boolean =>
+  peer?.steps.find(({ id }) => id === step)?.state === "done";
 
 /** Asks the other environment and stores the answer. The rehearsal is alone and asks nobody. */
 export async function askPeer({ env, db }: Pick<Ops, "env" | "db">, signal: AbortSignal): Promise<void> {

@@ -8,6 +8,7 @@ import type { DeployContext } from "./contracts/deploy.ts";
 import { planContracts } from "./contracts/plan.ts";
 import { fundingFor, operatorNeeds, readGasPrices } from "./gas.ts";
 import type { Funding } from "./gas.ts";
+import { gasPurpose } from "./treasury.ts";
 import type { Treasury } from "./treasury.ts";
 
 /** An operator with gas for fewer days than this gets more. */
@@ -64,8 +65,7 @@ export async function distributeGas({ client, operators, treasury }: { client: P
     const own = (await client.getBalance({ address: treasury.address })) - TRANSFER_RESERVE_GAS * prices.price;
     const value = own < wanted ? own : wanted;
     if (value > 0n) {
-      // Named after the transaction it will be, so that a run after a crash finds it again.
-      const { hash, value: sent } = await treasury.send({ purpose: `gas:${address}:${nonce}`, to: address, data: "0x", value });
+      const { hash, value: sent } = await treasury.send({ purpose: gasPurpose(treasury.address, nonce, address), to: address, data: "0x", value });
       Object.assign(share, { hash, sent });
     }
     if (share.sent < wanted) share.missing = wanted - share.sent;

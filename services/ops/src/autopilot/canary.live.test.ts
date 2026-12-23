@@ -6,7 +6,7 @@ import { distributors, epochs, outboxTxs, reviews } from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
 import type { TestDatabase } from "@azara/db/testing";
 import { computeEpoch, hashPolicy, parsePolicy, proofFor, writeLedger, ZERO_ADDRESS } from "@azara/protocol";
-import type { Address, EpochResult, FixedPolicy, Hex } from "@azara/protocol";
+import type { Address, EpochResult, FixedPolicy, Hex, Policy } from "@azara/protocol";
 import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
 import { createWalletClient, encodeFunctionData, http } from "viem";
 import type { ContractFunctionArgs } from "viem";
@@ -22,8 +22,11 @@ import type { TestOps } from "../testing/environment.ts";
 import { startServer } from "../testing/server.ts";
 import type { TestServer } from "../testing/server.ts";
 import { ETHER } from "../testing/setup.ts";
+import { createWallets, replaceTreasury } from "../wallets.ts";
+import type { Wallets } from "../wallets.ts";
 import { payFirstEpoch } from "./canary.ts";
 import type { Canary } from "./canary.ts";
+import { createOwn, payIn } from "./distributors.ts";
 import { paceOf } from "./pace.ts";
 import { NeedsAgent } from "./steps.ts";
 import type { Tools } from "./tools.ts";
@@ -64,17 +67,23 @@ beforeEach(async () => {
   await database.attester.db.delete(reviews);
   for (const table of [epochs, distributors, outboxTxs]) await db.delete(table);
   chain = await startChain(Math.floor(Date.now() / 1_000));
-  ops = openTestOps({ appEnv: "rehearsal", client: chain.reader, database: database.app, builds, doors: { api: api.url } });
   stop = new AbortController();
   [notes, recomputed, open] = [[], [], null];
-  const { treasury, operators } = ops;
-  for (const address of [treasury, operators.publisher, operators.attester]) await chain.client.setBalance({ address, value: ETHER });
   await chain.client.mine({ blocks: 60 }); // the fee of a new chain falls for a while
-  await ops.withTreasury(stop.signal, async (context) => {
+  ops = await launch(createWallets("rehearsal"));
+});
+
+/** With all of its contracts, and with money. */
+async function launch(wallets: Wallets): Promise<TestOps> {
+  const launched = openTestOps({ appEnv: "rehearsal", client: chain.reader, database: database.app, builds, doors: { api: api.url }, wallets });
+  const { treasury, operators } = launched;
+  for (const address of [treasury, operators.publisher, operators.attester]) await chain.client.setBalance({ address, value: ETHER });
+  await launched.withTreasury(stop.signal, async (context) => {
     await deployFactory(context);
     await deployTestAssets(context);
   });
-});
+  return launched;
+}
 afterEach(() => {
   stop.abort(new Error("the test is over"));
   chain.stop();
@@ -199,6 +208,30 @@ it("goes on when somebody pays in, makes the attester stop an epoch over money, 
   expect(await paying).toMatchObject({ distributor, epoch: 2n, root: result.root, total: CANARY_VALUE + 3n, claimedOnSite: 1 });
   expect(recomputed).toEqual([2n]);
   for (const account of accounts) expect(await chain.client.readContract({ ...of(distributor), functionName: "hasClaimed", args: [2n, account] })).toBe(true);
+}, 120_000);
+
+it("begins with a distributor of its own when there is a new factory, and with the same one otherwise", async () => {
+  const wallets = createWallets("rehearsal");
+  const timing = paceOf("rehearsal", null).canary;
+  const found: Address[] = [];
+  for (const given of [wallets, replaceTreasury(wallets)]) {
+    const launched = await launch(given);
+    const rules: Policy = {
+      version: "azara-policy-1", chainId: "46630", asset: ZERO_ADDRESS, periodSeconds: "60", minPool: "1", minAmount: "0",
+      mode: "fixed-split", shares: [{ account: launched.treasury, share: "1" }],
+    };
+    const create = () => launched.withTreasury(stop.signal, async ({ treasury }) => {
+      const { address } = await createOwn(launched, treasury, { name: "canary", policy: rules, timing, signal: stop.signal });
+      await payIn(treasury, "canary", address, 5n);
+      return address;
+    });
+    const address = await create();
+    expect(await create()).toBe(address);
+    expect(await chain.client.readContract({ abi: factoryAbi, address: launched.config.factory, functionName: "isDistributor", args: [address] })).toBe(true);
+    expect(await chain.client.getBalance({ address })).toBe(5n);
+    found.push(address);
+  }
+  expect(new Set(found).size).toBe(2);
 }, 120_000);
 
 it("stops when the attester has found anything else wrong", async () => {

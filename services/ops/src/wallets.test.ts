@@ -141,6 +141,39 @@ describe("create-wallets.mjs", { timeout }, () => {
     expect(decrypt(readFileSync(path.join(backups, old), "utf8"), password)).toContain(ops.DEPLOYER_PRIVATE_KEY);
   });
 
+  it("replaces only the Treasury when another factory needs one", () => {
+    const target = path.join(folder, "again");
+    const backups = path.join(folder, "again-backups");
+    const args = ["--environment", "production", "--to-folder", target, "--backups", backups];
+    const files = ["production.wallets.enc", "production.password.txt"];
+    const read = (service: string) => readFileSync(path.join(target, `${service}.env`), "utf8");
+    const open = (): Wallets => {
+      const [backup = "", password = ""] = files.map((file) => readFileSync(path.join(backups, file), "utf8").trim());
+      return JSON.parse(decrypt(backup, password)) as Wallets;
+    };
+    const tooEarly = runScript("create-wallets", [...args, "--rotate-treasury"]);
+    expect(tooEarly).toMatchObject({ status: 1 });
+    expect(tooEarly.output).toContain("Nothing was changed");
+
+    expect(runScript("create-wallets", args).status).toBe(0);
+    const [publisher, attester, ops, before] = [read("publisher"), read("attester"), valuesOf(target, "ops"), open()];
+    const { status, output } = runScript("create-wallets", [...args, "--rotate-treasury"]);
+    expect(status).toBe(0);
+    const after = open();
+    expect([read("publisher"), read("attester")]).toEqual([publisher, attester]);
+    expect(valuesOf(target, "ops")).toEqual({ ...ops, DEPLOYER_PRIVATE_KEY: after.secrets.find(({ name }) => name === "DEPLOYER_PRIVATE_KEY")?.value });
+    expect(after.addresses).toMatchObject({ Publisher: before.addresses.Publisher, Attester: before.addresses.Attester });
+    for (const name of ["Treasury", "AzaraFactory"] as const) {
+      expect(after.addresses[name]).not.toBe(before.addresses[name]);
+      expect(output).toContain(after.addresses[name]);
+    }
+    const changed = after.secrets.filter(({ value }) => !before.secrets.some((secret) => secret.value === value));
+    expect(changed.map(({ service, name }) => `${name} of ${service}`)).toEqual(["DEPLOYER_PRIVATE_KEY of ops"]);
+    for (const { value } of after.secrets) expect(output).not.toContain(value);
+    // The key of the one before may still be worth something, so its backup stays.
+    expect(readdirSync(backups).filter((name) => /^\d{4}-.*\.production\./.test(name))).toHaveLength(2);
+  });
+
   /** Stands in for Railway's tool, notes how it was called and answers from files. */
   function fakeRailway(name: string, existing: Record<string, Record<string, string | null>>, failOn = "") {
     const bin = path.join(folder, name);
@@ -179,6 +212,17 @@ describe("create-wallets.mjs", { timeout }, () => {
     }
     expect(output).toContain(sent[4]?.input);
     expect(output).not.toContain("rpc.example");
+  });
+
+  it("tells no other service about a new Treasury", () => {
+    const { bin, calls } = fakeRailway("railway-4", {});
+    const args = ["--environment", "staging", "--backups", path.join(bin, "backups")];
+    expect(runScript("create-wallets", args, bin).status).toBe(0);
+    const before = calls().length;
+    expect(runScript("create-wallets", [...args, "--rotate-treasury"], bin).status).toBe(0);
+    expect(calls().slice(before).filter(({ args: words }) => words[1] === "set").map(({ args: words }) => words.slice(1, 6))).toEqual([
+      ["set", "DEPLOYER_PRIVATE_KEY", "--stdin", "--service", "ops"],
+    ]);
   });
 
   it("changes nothing when a service has its key already, also when nobody can read it", () => {

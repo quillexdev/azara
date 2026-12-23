@@ -6,6 +6,7 @@
 //   node services/ops/scripts/create-wallets.mjs --environment <rehearsal|staging|production>
 //
 //   --rotate               replaces wallets that exist. The old backup stays under another name
+//   --rotate-treasury      replaces only the Treasury, for another factory. Needs the backup
 //   --to-folder <folder>   writes the variables into files instead of Railway
 //   --backups <folder>     where the backup goes, .secrets of the repository by default
 import { existsSync } from "node:fs";
@@ -45,6 +46,7 @@ try {
     options: {
       environment: { type: "string" },
       rotate: { type: "boolean", default: false },
+      "rotate-treasury": { type: "boolean", default: false },
       "to-folder": { type: "string" },
       backups: { type: "string", default: path.join(ROOT, ".secrets") },
     },
@@ -54,10 +56,11 @@ try {
     throw new Error("Say which environment: --environment rehearsal, staging or production");
   }
   prepareViem();
-  const { createWallets, folderTarget, railwayTarget, storeWallets } = await import("../src/wallets.ts");
+  const { createWallets, folderTarget, openBackup, railwayTarget, replaceTreasury, storeWallets } = await import("../src/wallets.ts");
   const target = values["to-folder"] === undefined ? railwayTarget(environment, ROOT) : folderTarget(values["to-folder"]);
-  const wallets = createWallets(environment);
-  const files = storeWallets(wallets, { target, backups, rotate });
+  const isTreasuryOnly = values["rotate-treasury"];
+  const wallets = isTreasuryOnly ? replaceTreasury(openBackup(environment, backups)) : createWallets(environment);
+  const files = storeWallets(wallets, { target, backups, rotation: isTreasuryOnly ? "treasury" : rotate ? "all" : "none" });
   for (const [name, address] of Object.entries(wallets.addresses)) console.log(`${name.padEnd(14)}${address}`);
   console.log(`\nBackup    ${files.backup}\nPassword  ${files.password}`);
 } catch (error) {

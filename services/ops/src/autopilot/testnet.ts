@@ -8,6 +8,7 @@ import { checkDeployment, createFactory, publishSources, supplyServices } from "
 import { waitForFunds } from "./funds.ts";
 import { checkGate, summarize } from "./gate.ts";
 import type { Pace } from "./pace.ts";
+import { hasDone } from "./peer.ts";
 import { watchTestNetwork } from "./soak.ts";
 import { readStep } from "./steps.ts";
 import type { Step } from "./steps.ts";
@@ -43,8 +44,7 @@ export async function launchTestnet(ops: Ops, pace: Pace, tools: Tools, work: (s
 export async function keepGateFresh(ops: Ops, tools: Tools, signal: AbortSignal): Promise<void> {
   const { db } = ops;
   const [step, peer] = await Promise.all([readStep(db, "T8"), readSetting(db, "peer")]);
-  const isUsed = peer?.siteOpen === true || peer?.steps.find(({ id }) => id === "M3")?.state === "done";
-  if (step?.state !== "done" || isUsed) return;
+  if (step?.state !== "done" || hasDone(peer, "M3")) return;
   const message = summarize(await checkGate(ops, tools, signal));
   await db.update(launchSteps).set({ detail: sql`${launchSteps.detail} || ${JSON.stringify({ message })}::jsonb` }).where(eq(launchSteps.id, "T8"));
 }

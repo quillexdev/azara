@@ -5,6 +5,7 @@ import { afterEach, expect, inject, it } from "vitest";
 import { planContracts } from "../contracts/plan.ts";
 import { startLaunch } from "../testing/launch.ts";
 import type { Launch } from "../testing/launch.ts";
+import { gasPurpose } from "../treasury.ts";
 
 let launch: Launch;
 
@@ -35,7 +36,7 @@ it("gets through every step on a test network, although it is killed at each of 
   const purposes = await launch.spent();
   const contracts = planContracts("rehearsal", addresses.Treasury);
   expect(purposes.slice(0, 4)).toEqual(contracts.map(({ purpose }) => purpose));
-  expect(purposes.slice(4, 6)).toEqual([`gas:${addresses.Publisher}:4`, `gas:${addresses.Attester}:5`]);
+  expect(purposes.slice(4, 6)).toEqual([gasPurpose(addresses.Treasury, 4, addresses.Publisher), gasPurpose(addresses.Treasury, 5, addresses.Attester)]);
   expect(purposes.filter((purpose) => purpose.endsWith(":create"))).toHaveLength(3);
   expect([...deaths].filter((place) => place.startsWith("step ")).sort()).toEqual(["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"].map((id) => `step ${id}`));
   expect([...deaths].filter((place) => place.includes("sending"))).toHaveLength(2 * purposes.length);

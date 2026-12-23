@@ -107,14 +107,26 @@ release, and the autopilot starts these steps again by itself:
 
 | Where | What a new release starts again |
 |---|---|
-| Staging, and the rehearsal | Every step, because the gate has to hold for this commit. Contracts that exist stay, so T1 to T5 take a minute. Once mainnet is open, only what is not done |
+| Staging, and the rehearsal | Every step, because the gate has to hold for this commit. Contracts that exist stay, so T1 to T5 take a minute. Once the launch of mainnet is over, only what is not done |
 | Production without its factory | Every step |
 | Production with its factory | Only what is not done, starting with the step that needed attention. It doesn't wait for the test network again |
 
 **The contracts change**: repeat S3, S9, S10 and S11 of docs/15. If the Treasury has sent its first
-transaction already, that address is used up. Make new wallets with
-`services/ops/scripts/create-wallets.mjs`, and set the variables again. Another `FACTORY_ADDRESS`
-is another launch, so every step starts again.
+transaction already, that address is used up, and the next factory needs another Treasury:
+
+1. `node services/ops/scripts/create-wallets.mjs --environment <environment> --rotate-treasury > .run/<environment>.wallets.txt`
+   makes a new Treasury and leaves the operators alone, because every distributor that exists names
+   them. It needs the backup in `.secrets/`. The Treasury before keeps its ETH, and its key is only in
+   the old backup from then on, which stays under the name `<time>.<environment>.wallets.enc`.
+2. Write the address of the factory before into `olderFactories` of the environment in
+   `set-environment.mjs`, so that everything goes on serving its distributors.
+3. Set the variables again and deploy, beginning with `ops` of production. Staging tests a new version
+   from the beginning only while the launch of mainnet is not over, and it finds that out when its `ops`
+   starts. If that one was first, start it once more.
+
+Another `FACTORY_ADDRESS` is another launch, so every step starts again. Until the new factory
+exists, the distributors of the one before are paid and claimed as always. Only their operators get no
+gas in that time: the alarm `LOW_GAS` then names the wallets that need some.
 
 Never change `launch_steps` or `outbox_txs` by hand. A row in `outbox_txs` that is gone can lead to
 a second transaction.

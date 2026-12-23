@@ -149,6 +149,10 @@ describe("the test network", () => {
     await hear({ gate: { checkedAt: now() - 3_601 }, steps: [{ ...created, state: "running" }] });
     await again();
     expect(await passed()).toBe(false);
+    // The website stays open while another factory is launched, and that one needs the gate as well.
+    await hear({ siteOpen: true, steps: [{ ...created, state: "pending" }] });
+    await again();
+    expect(await passed()).toBe(true);
   });
 
   it("does not answer for production", async () => {

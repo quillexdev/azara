@@ -10,10 +10,13 @@ import { createApi } from "../acceptance/api.ts";
 import { lowercase } from "../context.ts";
 import { readGasPrices } from "../gas.ts";
 import { hideDistributors } from "../hidden.ts";
-import { createdIn, purposesOf } from "../treasury.ts";
+import { createdIn, gasPurpose, purposesOf } from "../treasury.ts";
 import type { Treasury } from "../treasury.ts";
 import type { Ops } from "./context.ts";
 import type { Timing } from "./pace.ts";
+
+/** A new Treasury has a new factory, and what the one before has created there must not count for it. */
+const namesOf = ({ address }: Treasury, name: string) => purposesOf(`${name}:${address}`);
 
 /** Hands in the rules, as an issuer does before the distributor exists. */
 async function publishPolicy({ env }: Ops, policy: Policy, signal: AbortSignal): Promise<void> {
@@ -23,7 +26,7 @@ async function publishPolicy({ env }: Ops, policy: Policy, signal: AbortSignal):
 }
 
 export type NewDistributor = {
-  /** Names the transactions of this distributor. The same name never creates a second one. */
+  /** Names the transactions of this distributor. The same Treasury never creates a second one with the same name. */
   name: string;
   policy: Policy;
   timing: Timing;
@@ -40,7 +43,7 @@ export type OwnDistributor = { address: Address; hash: Hex };
 export async function createOwn(ops: Ops, treasury: Treasury, options: NewDistributor): Promise<OwnDistributor> {
   const { client, config, db } = ops;
   const { name, policy, timing, signal } = options;
-  const { create: purpose } = purposesOf(name);
+  const { create: purpose } = namesOf(treasury, name);
   const known = await treasury.find(purpose);
   // What was signed can still arrive, so it counts. Anything else would start in the past by now.
   let data = known?.status === "sent" || known?.status === "confirmed" ? known.data : null;
@@ -67,15 +70,15 @@ export async function createOwn(ops: Ops, treasury: Treasury, options: NewDistri
 
 /** Pays ETH into a distributor of the Treasury, once for each name. */
 export async function payIn(treasury: Treasury, name: string, distributor: Address, value: bigint): Promise<Hex> {
-  return (await treasury.send({ purpose: purposesOf(name).fund, to: distributor, data: "0x", value })).hash;
+  return (await treasury.send({ purpose: namesOf(treasury, name).fund, to: distributor, data: "0x", value })).hash;
 }
 
 /** Fills up a test or canary wallet that can't pay for half of this much gas any more. */
 export async function giveGas({ client }: Ops, treasury: Treasury, address: Address, gas: bigint): Promise<void> {
-  // Named after the transaction it will be, so that a run after a crash finds it again. For the
-  // same reason the nonce is read before the balance.
+  // Read before the balance. A transfer that is mined in between then keeps its name.
   const nonce = await client.getTransactionCount({ address: treasury.address });
   const [balance, { price }] = await Promise.all([client.getBalance({ address }), readGasPrices(client)]);
   const wanted = gas * price;
-  if (2n * balance < wanted) await treasury.send({ purpose: `gas:${address}:${nonce}`, to: address, data: "0x", value: wanted - balance });
+  const purpose = gasPurpose(treasury.address, nonce, address);
+  if (2n * balance < wanted) await treasury.send({ purpose, to: address, data: "0x", value: wanted - balance });
 }

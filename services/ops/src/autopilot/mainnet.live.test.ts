@@ -14,6 +14,7 @@ import { SECRET } from "../testing/environment.ts";
 import { startLaunch } from "../testing/launch.ts";
 import type { Launch, Stage } from "../testing/launch.ts";
 import { COMMIT, ETHER } from "../testing/setup.ts";
+import { gasPurpose } from "../treasury.ts";
 import { GATE_ITEMS } from "./gate.ts";
 
 const QUESTION = { method: "GET", path: "/v1/internal/launch" };
@@ -125,9 +126,10 @@ it("sends nothing before the test network has passed and the owner has paid, and
 
   const purposes = await launch.spent();
   expect(purposes.slice(0, 5)).toEqual([
-    expect.stringContaining("deploy:AzaraFactory:"), `gas:${addresses.Publisher}:1`, `gas:${addresses.Attester}:2`, "canary:create", "canary:fund",
+    expect.stringContaining("deploy:AzaraFactory:"), gasPurpose(address, 1, addresses.Publisher), gasPurpose(address, 2, addresses.Attester),
+    `canary:${address}:create`, `canary:${address}:fund`,
   ]);
-  expect(purposes.slice(5).map((purpose) => purpose.replace(/0x[0-9a-f]{40}/, "a canary wallet"))).toEqual([5, 6, 7].map((nonce) => `gas:a canary wallet:${nonce}`));
+  expect(purposes.slice(5).map((purpose) => purpose.replace(/0x[0-9a-f]{40}/, "a canary wallet"))).toEqual([5, 6, 7].map((nonce) => `gas:a canary wallet:${address}:${nonce}`));
   expect([...deaths].filter((place) => place.startsWith("step ")).sort()).toEqual(["M1", "M2", "M3", "M4", "M5", "M6"].map((id) => `step ${id}`));
   expect([...deaths].filter((place) => place.includes("sending"))).toHaveLength(2 * purposes.length);
   expect([...deaths].filter((place) => place.includes("/tools/claim"))).toHaveLength(4);
