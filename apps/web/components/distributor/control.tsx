@@ -40,7 +40,8 @@ export function Control({ distributor, served }: { distributor: DistributorRespo
           </Time>
         </dl>
         <p className="max-w-measure text-15 text-muted">
-          The delay, the review period and the claim window can never change. Azara&apos;s factory created this contract on {dayText(createdAt)}.{" "}
+          The delay, the review period and the claim window can never change. Azara&apos;s factory created this contract on{" "}
+          <span className="whitespace-nowrap">{dayText(createdAt)}</span>.{" "}
           {url !== null && sourceVerified && <ExternalLink href={`${url}?tab=contract`}>Verified source</ExternalLink>}
           {!sourceVerified && (
             <>

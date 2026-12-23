@@ -84,8 +84,9 @@ export function Verifier({ asked }: { asked: string }) {
             />
           )}
         </Field>
-        <div className="flex flex-wrap gap-3">
-          <Button isLoading={isRunning} type="submit">
+        {/* The text of a quiet button stands at the edge of the page when it needs a line of its own. */}
+        <div className="-ml-4 flex flex-wrap gap-3">
+          <Button className="ml-4" isLoading={isRunning} type="submit">
             Recompute
           </Button>
           {isRunning && <StopButton onStop={stop} />}
