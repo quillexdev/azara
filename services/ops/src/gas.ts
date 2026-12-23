@@ -97,7 +97,9 @@ export const priceOf = ({ gas, bytes }: Usage, { price, l1GasPerByte }: GasPrice
 const costOf = (action: Action, prices: GasPrices): bigint => priceOf(MEASURED[action], prices);
 
 /** What each operator spends in one day, in wei. */
-export function operatorNeeds(prices: GasPrices): { publisher: bigint; attester: bigint } {
+export type OperatorNeeds = { publisher: bigint; attester: bigint };
+
+export function operatorNeeds(prices: GasPrices): OperatorNeeds {
   const publisher = costOf("propose", prices) + costOf("close", prices) + costOf("release", prices);
   return { publisher: EPOCHS_PER_DAY * publisher, attester: EPOCHS_PER_DAY * costOf("attest", prices) };
 }

@@ -7,13 +7,13 @@ import { constructionOf } from "./contracts/deploy.ts";
 import type { DeployContext } from "./contracts/deploy.ts";
 import { planContracts } from "./contracts/plan.ts";
 import { fundingFor, operatorNeeds, readGasPrices } from "./gas.ts";
-import type { Funding } from "./gas.ts";
-import { gasPurpose } from "./treasury.ts";
+import type { Funding, OperatorNeeds } from "./gas.ts";
+import { gasPurpose, MOST_GAS_DAYS } from "./treasury.ts";
 import type { Treasury } from "./treasury.ts";
 
 /** An operator with gas for fewer days than this gets more. */
 export const LOW_GAS_DAYS = 7n;
-/** Fills up to a little less than the 30 days that `withTreasury` allows, because the price may fall in between. */
+/** Fills up to a little less than what `withTreasury` allows, because the price may fall in between. */
 const FILL_DAYS = 25n;
 /** A plain transfer uses 21,000 gas, and the L1 share comes on top. The outbox reserves 2.6 times the cost. */
 const TRANSFER_RESERVE_GAS = 100_000n;
@@ -43,29 +43,46 @@ export type GasShare = {
   needPerDay: bigint;
   sent: bigint;
   hash: Hex | null;
-  /** What the Treasury could not pay. */
+  /** What the Treasury didn't pay, because it has too little or because of the limit. */
   missing: bigint;
+  /** It has got so much within the last week that it gets nothing more for now. */
+  isRefused: boolean;
+};
+
+export type GasOptions = {
+  client: PublicClient;
+  operators: Operators;
+  treasury: Treasury;
+  /** What the operators need in one day. By default this follows from the price of this moment. */
+  needs?: OperatorNeeds;
+  /** What the Treasury has to keep for something else, in wei. */
+  keep?: bigint;
 };
 
 /** Gives gas to the operators that are running low, and to nobody else. */
-export async function distributeGas({ client, operators, treasury }: { client: PublicClient; operators: Operators; treasury: Treasury }): Promise<GasShare[]> {
+export async function distributeGas({ client, operators, treasury, needs, keep = 0n }: GasOptions): Promise<GasShare[]> {
   const shares: GasShare[] = [];
   for (const operator of ["publisher", "attester"] as const) {
     const address = operators[operator];
     const prices = await readGasPrices(client);
-    const needPerDay = operatorNeeds(prices)[operator];
+    const needPerDay = (needs ?? operatorNeeds(prices))[operator];
     // Read before the balance. A transfer that is mined in between then keeps its name.
     const nonce = await client.getTransactionCount({ address: treasury.address });
     const balance = await client.getBalance({ address });
-    const share: GasShare = { operator, address, balance, needPerDay, sent: 0n, hash: null, missing: 0n };
+    const share: GasShare = { operator, address, balance, needPerDay, sent: 0n, hash: null, missing: 0n, isRefused: false };
     shares.push(share);
     if (balance >= LOW_GAS_DAYS * needPerDay) continue;
 
     const wanted = FILL_DAYS * needPerDay - balance;
-    const own = (await client.getBalance({ address: treasury.address })) - TRANSFER_RESERVE_GAS * prices.price;
+    const purpose = gasPurpose(treasury.address, nonce, address);
+    if ((await treasury.givenLately(address, purpose)) + wanted > MOST_GAS_DAYS * needPerDay) {
+      Object.assign(share, { isRefused: true, missing: wanted });
+      continue;
+    }
+    const own = (await client.getBalance({ address: treasury.address })) - keep - TRANSFER_RESERVE_GAS * prices.price;
     const value = own < wanted ? own : wanted;
     if (value > 0n) {
-      const { hash, value: sent } = await treasury.send({ purpose: gasPurpose(treasury.address, nonce, address), to: address, data: "0x", value });
+      const { hash, value: sent } = await treasury.send({ purpose, to: address, data: "0x", value });
       Object.assign(share, { hash, sent });
     }
     if (share.sent < wanted) share.missing = wanted - share.sent;

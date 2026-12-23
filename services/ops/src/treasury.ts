@@ -7,10 +7,12 @@ import type { OutboxTx, TxIntent } from "@azara/chain/tx";
 import type { ChainConfig } from "@azara/chain/config";
 import { createOutboxStore } from "@azara/db";
 import type { Database } from "@azara/db";
+import { outboxTxs } from "@azara/db/schema";
 import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
 import type { Address, Hex } from "@azara/protocol";
 import { pause } from "@azara/shared";
 import type { Logger } from "@azara/shared";
+import { and, eq, gte, inArray, ne, sql, sum } from "drizzle-orm";
 import { parseEventLogs } from "viem";
 import type { LocalAccount, PublicClient } from "viem";
 import { lowercase } from "./context.ts";
@@ -25,6 +27,9 @@ const RECEIPT_WAIT_MS = 5_000;
 /** An RPC that is behind may not know a receipt yet that exists. */
 const RECEIPT_TIMEOUT_MS = 60_000;
 const TRY_AGAIN_MS = 2_000;
+
+/** An operator holds gas for this many days at most, and gets no more than that within a week. Whoever steals its key gets no more either. */
+export const MOST_GAS_DAYS = 30n;
 
 const FUND = ":fund";
 /** The names of the two transactions that create a distributor and pay into it. The second one may pay no other. */
@@ -42,6 +47,8 @@ export type Treasury = {
   address: Address;
   plan: ContractPlan;
   find(purpose: string): Promise<OutboxTx | null>;
+  /** What an account has got from this Treasury within the last week, in wei, not counting the transaction with this purpose. */
+  givenLately(to: Address, besides: string): Promise<bigint>;
   /**
    * Sends a transaction and waits until it is on chain. When it was sent before, also by a
    * process that died, that one counts. Throws when it failed or takes too long. Then it can
@@ -74,10 +81,17 @@ export async function withTreasury<T>(options: TreasuryOptions, use: (treasury: 
     async (signal) => {
       const held = new Map<string, string>();
       const store = createOutboxStore(database.db);
+      const givenLately = async (to: Address, besides: string): Promise<bigint> => {
+        const [row] = await database.db.select({ value: sum(outboxTxs.value) }).from(outboxTxs).where(and(
+          eq(outboxTxs.sender, address), eq(outboxTxs.toAddress, to), inArray(outboxTxs.status, ["sent", "confirmed"]),
+          gte(outboxTxs.sentAt, sql`now() - interval '7 days'`), ne(outboxTxs.purpose, besides),
+        ));
+        return BigInt(row?.value ?? 0);
+      };
       const outbox: Outbox = new Outbox({
         store, client, account, maxFee,
         receiptWaitMs: RECEIPT_WAIT_MS,
-        refuse: (tx, nonce) => whyNot(options, plan, tx, nonce, (purpose) => outbox.find(purpose)),
+        refuse: (tx, nonce) => whyNot(options, plan, tx, nonce, { find: (purpose) => outbox.find(purpose), givenLately }),
         onEvent: (event) => {
           // One that is too expensive right now is tried again and again. Saying so once is enough.
           if (event.type !== "held" || !held.has(event.purpose)) log.info(event, `transaction ${event.type}`);
@@ -111,7 +125,7 @@ export async function withTreasury<T>(options: TreasuryOptions, use: (treasury: 
         last = turn.catch(() => undefined);
         return turn;
       };
-      return await use({ address, plan, find: (purpose) => outbox.find(purpose), send });
+      return await use({ address, plan, find: (purpose) => outbox.find(purpose), givenLately, send });
     },
     {
       signal: options.signal,
@@ -124,7 +138,7 @@ export async function withTreasury<T>(options: TreasuryOptions, use: (treasury: 
 
 /** Why the Treasury may not sign this transaction with this nonce. Null when it may. */
 async function whyNot(
-  options: TreasuryOptions, plan: ContractPlan, tx: OutboxTx, nonce: number, find: Treasury["find"],
+  options: TreasuryOptions, plan: ContractPlan, tx: OutboxTx, nonce: number, { find, givenLately }: Pick<Treasury, "find" | "givenLately">,
 ): Promise<string | null> {
   const { client, operators, wallets = [] } = options;
   const [factory] = plan;
@@ -145,9 +159,9 @@ async function whyNot(
   if (wallets.includes(to)) return null;
   if (to === operators.publisher || to === operators.attester) {
     const { publisher, attester } = operatorNeeds(await readGasPrices(client));
-    const limit = 30n * (to === operators.publisher ? publisher : attester);
-    const balance = await client.getBalance({ address: to });
-    return balance + tx.value <= limit ? null : `${to} would hold more than it needs in 30 days`;
+    const limit = MOST_GAS_DAYS * (to === operators.publisher ? publisher : attester);
+    if ((await client.getBalance({ address: to })) + tx.value > limit) return `${to} would hold more than it needs in ${MOST_GAS_DAYS} days`;
+    return (await givenLately(to, tx.purpose)) + tx.value <= limit ? null : `${to} would get gas for more than ${MOST_GAS_DAYS} days within a week`;
   }
   // The first payout of production comes from a distributor of the Treasury. Anybody can create one
   // in its name that pays somebody else, so its own transaction has to have created this one.

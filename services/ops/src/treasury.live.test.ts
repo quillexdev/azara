@@ -1,11 +1,13 @@
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
 import { createOutboxStore } from "@azara/db";
+import { outboxTxs } from "@azara/db/schema";
 import { createTestDatabase } from "@azara/db/testing";
 import type { TestDatabase } from "@azara/db/testing";
 import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
 import { factoryAbi } from "@azara/protocol/abi";
+import { eq, sql } from "drizzle-orm";
 import { encodeFunctionData, toHex } from "viem";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { buildContracts } from "./contracts/build.ts";
@@ -35,6 +37,10 @@ const setUp = (options?: SetupOptions) => setUpTreasury({ chain, database: datab
 const balanceOf = (address: Address) => chain.client.getBalance({ address });
 const pay = (ops: TestTreasury, to: Address, value: bigint, purpose = `pay:${to}`) =>
   ops.open(({ treasury }) => treasury.send({ purpose, to, data: "0x", value }));
+
+/** Makes a Treasury forget that it has sent something within the last week. */
+const waitForAWeek = (ops: TestTreasury) =>
+  database.app.db.update(outboxTxs).set({ sentAt: sql`now() - interval '8 days'` }).where(eq(outboxTxs.sender, ops.address));
 
 /** A Treasury whose contracts all exist, as after step T4 of the launch. */
 async function deployed(options?: SetupOptions): Promise<TestTreasury> {
@@ -105,6 +111,19 @@ describe("the Treasury", () => {
     expect(await balanceOf(ops.operators.publisher)).toBe(20n * publisher);
   });
 
+  it("gives an operator no more than that within a week, however often its wallet is emptied", async () => {
+    const ops = await deployed();
+    const { publisher } = ops.operators;
+    const { publisher: need } = operatorNeeds(await readGasPrices(chain.reader));
+    await pay(ops, publisher, 20n * need);
+    await chain.client.setBalance({ address: publisher, value: 0n });
+    await expect(pay(ops, publisher, 20n * need, "again")).rejects.toThrow("would get gas for more than 30 days within a week");
+    expect(await balanceOf(publisher)).toBe(0n);
+    await waitForAWeek(ops);
+    await pay(ops, publisher, 20n * need, "a week later");
+    expect(await balanceOf(publisher)).toBe(20n * need);
+  });
+
   it("funds a distributor of its own, but not one of somebody else", async () => {
     const ops = await deployed();
     const factory = ops.plan[0].address;
@@ -163,6 +182,10 @@ describe("distributeGas", () => {
     const [first] = shares;
     if (first === undefined) throw new Error("nobody got anything");
     await chain.client.setBalance({ address: first.address, value: 6n * first.needPerDay });
+    const [refused] = await share(ops);
+    expect(refused).toMatchObject({ sent: 0n, isRefused: true });
+    expect(refused?.missing).toBeGreaterThan(18n * first.needPerDay);
+    await waitForAWeek(ops);
     const [topUp, other] = await share(ops);
     expect(topUp?.sent).toBeGreaterThan(18n * first.needPerDay);
     expect(other?.sent).toBe(0n);
@@ -182,6 +205,15 @@ describe("distributeGas", () => {
     expect(shares[0]).toMatchObject({ hash: waiting?.hash, sent: waiting?.value });
     expect(await balanceOf(ops.operators.publisher)).toBe(waiting?.value);
     expect(await ops.transactions()).toBe(6);
+  });
+
+  it("leaves what the Treasury has to keep for something else", async () => {
+    const ops = await deployed();
+    const { publisher } = operatorNeeds(await readGasPrices(chain.reader));
+    await chain.client.setBalance({ address: ops.address, value: 20n * publisher });
+    const [first] = await ops.open((context) => distributeGas({ ...context, keep: 15n * publisher }));
+    expect(first?.sent).toBeLessThan(5n * publisher);
+    expect(await balanceOf(ops.address)).toBeGreaterThan(15n * publisher);
   });
 
   it("says what is missing when the Treasury is nearly empty", async () => {

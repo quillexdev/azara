@@ -9,7 +9,7 @@ import { loadBuilds } from "../contracts/build.ts";
 import { databaseAdmin } from "../database.ts";
 import { backupFolderOf, backupVariables, createBackupJob } from "../jobs/database-backup.ts";
 import { createDriftCheck } from "../jobs/drift-check.ts";
-import { watchGas } from "../jobs/gas-watch.ts";
+import { createGasWatch } from "../jobs/gas-watch.ts";
 import { createRecomputeAudit } from "../jobs/recompute-audit.ts";
 import { keepRunning } from "../jobs/runs.ts";
 import { createOps, opsVariables } from "./context.ts";
@@ -66,7 +66,7 @@ export function startAutopilot(tools: Tools = TOOLS, hurry: Partial<Pace> = {}):
         isProduction ? launchMainnet(ops, pace, tools, work) : launchTestnet(ops, pace, tools, work),
         every("peer", pace.peerMs, 30 * SECOND, (roundSignal) => askPeer(ops, roundSignal)),
         every("gate", pace.gateMs, 5 * MINUTE, isProduction ? checkOwnHalf : (roundSignal) => keepGateFresh(ops, tools, roundSignal)),
-        every("gas-watch", 5 * MINUTE, 10 * MINUTE, (roundSignal) => watchGas(ops, roundSignal)),
+        every("gas-watch", 5 * MINUTE, 10 * MINUTE, createGasWatch(ops)),
         every("services", 5 * MINUTE, MINUTE, createPulseWatch(ops)),
         keepRunning(ops, createDriftCheck(ops), { everyMs: pace.driftMs, retryMs: Math.min(pace.driftMs, 5 * MINUTE) }, signal),
         keepRunning(ops, createRecomputeAudit(ops), { everyMs: DAY, retryMs: HOUR }, signal),
