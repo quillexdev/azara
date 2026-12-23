@@ -37,6 +37,9 @@ const VEINS_FROM = 36;
 const FINE_VEINS_FROM = 110;
 const EASY_TO_HIT = 24;
 
+/** Whatever stands below the drawing lies in the same cell of a grid. */
+const CAPTION = "col-start-1 row-start-1 flex flex-wrap content-start items-center gap-x-4";
+
 /**
  * The epoch as a branch: one leaf for each of the largest payouts, with an area as large as its
  * amount. A page that shows it also has the table of payouts, which holds the same data as text.
@@ -47,14 +50,18 @@ export function BranchView({ branch, visitor = null, recompute = null }: Props) 
   const { progress, isMatch } = useDrawnProgress(recompute);
   if (leaves.length === 0) return null;
 
-  const lookOf = ({ account, isClaimed, fromTip }: BranchLeaf): Look => {
-    if (isMatch === false) return "wrong";
-    if (recompute !== null) return progress * leaves.length > fromTip ? "computed" : "pending";
+  const lookAtRest = ({ account, isClaimed }: BranchLeaf): Look => {
     if (isClaimed) return "claimed";
     return account === visitor && branch.status === "open" ? "yours" : "unclaimed";
   };
+  const lookOf = (leaf: BranchLeaf): Look => {
+    if (isMatch === false) return "wrong";
+    if (recompute !== null) return progress * leaves.length > leaf.fromTip ? "computed" : "pending";
+    return lookAtRest(leaf);
+  };
   const only = leaves.length === 1 ? leaves[0] : undefined;
   const detail = leaves.find(({ account }) => account === pointed) ?? only;
+  const isAtRest = detail === undefined && recompute === null;
   const hasTiniest = leaves.some(({ length }) => length <= SHORTEST_LEAF);
 
   return (
@@ -116,16 +123,17 @@ export function BranchView({ branch, visitor = null, recompute = null }: Props) 
           value={Math.max(0, leaves.findIndex(({ account }) => account === detail?.account)) + 1}
         />
       </div>
-      <figcaption className={cx("flex flex-wrap content-start items-center gap-x-4 text-15 text-muted", hasTiniest ? "min-h-18" : "min-h-12")}>
-        {detail === undefined ? (
-          <Legend hasTiniest={hasTiniest} looks={new Set(leaves.map(lookOf))} />
-        ) : (
-          <>
+      <figcaption className="grid text-15 text-muted">
+        {/* It keeps its room while other words take its place, so nothing below the drawing moves. */}
+        {only === undefined && <Legend hasTiniest={hasTiniest} isHidden={!isAtRest} looks={new Set(leaves.map(lookAtRest))} />}
+        {detail !== undefined && (
+          <p className={CAPTION}>
             <span className="font-mono text-ink">{shortAddress(detail.account)}</span>
             <Amount asset={asset} className="font-medium text-ink" isCompact value={detail.amount} />
             <span>{statusOf(detail, branch)}</span>
-          </>
+          </p>
         )}
+        {detail === undefined && recompute !== null && <Legend hasTiniest={hasTiniest} looks={new Set(leaves.map(lookOf))} />}
       </figcaption>
     </figure>
   );
@@ -217,7 +225,7 @@ function Label({ at: { x, y, anchor, shift }, isMono = false, children }: { at: 
 }
 
 /** What the looks of the leaves mean. An epoch without any claim still shows what a claim would change. */
-function Legend({ looks, hasTiniest }: { looks: ReadonlySet<Look>; hasTiniest: boolean }) {
+function Legend({ looks, hasTiniest, isHidden = false }: { looks: ReadonlySet<Look>; hasTiniest: boolean; isHidden?: boolean }) {
   const entries: { text: string; kind: GlyphKind; colour: string }[] = looks.has("wrong")
     ? [{ text: "No match", kind: "outline", colour: "text-danger" }]
     : looks.has("computed") || looks.has("pending")
@@ -228,7 +236,7 @@ function Legend({ looks, hasTiniest }: { looks: ReadonlySet<Look>; hasTiniest: b
           ...(looks.has("yours") ? [{ text: "Yours to claim", kind: "full", colour: "[&_path]:fill-blossom [&_path]:stroke-ink" } as const] : []),
         ];
   return (
-    <>
+    <p className={cx(CAPTION, isHidden && "invisible")}>
       <span className="w-full">Each leaf is a payout. Its area is the amount{hasTiniest && ", except for the tiniest"}.</span>
       {entries.map(({ text, kind, colour }) => (
         <span className="flex items-center gap-1.5" key={text}>
@@ -236,7 +244,7 @@ function Legend({ looks, hasTiniest }: { looks: ReadonlySet<Look>; hasTiniest: b
           {text}
         </span>
       ))}
-    </>
+    </p>
   );
 }
 

@@ -195,6 +195,31 @@ const flows = {
     await says(page, "No match");
     return page;
   },
+  async "keeps the page in its place while somebody touches a leaf"() {
+    const page = await open(ROSE_6, { hasTouch: true });
+    const drawing = page.locator("figure", { has: page.getByRole("slider") });
+    const words = drawing.locator("figcaption > p").last();
+    const topOfWhatFollows = () => recompute(page).evaluate((button) => button.getBoundingClientRect().top + window.scrollY);
+    for (const width of [320, 360, 390, 1280]) {
+      await page.setViewportSize({ width, height: 740 });
+      await expect(words).toHaveText(/^Each leaf is a payout\./);
+      const before = await topOfWhatFollows();
+      await drawing.locator("g[transform]").first().tap();
+      await expect(words).toHaveText(/^0x\w{4}…\w{4}/);
+      expect(await topOfWhatFollows()).toBe(before);
+      await drawing.getByRole("img", { name: /^Epoch 6 as a branch / }).tap({ position: { x: 1, y: 1 } });
+    }
+    return page;
+  },
+  async "says that a name comes from the issuer"() {
+    const page = await open(`/d/${ROSE}`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Rose Garden");
+    await says(page, "Name set by the issuer");
+    await page.goto(`/d/${address("distributor nameless")}`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Distributor 0x/);
+    await expect(page.getByText("Name set by the issuer")).toHaveCount(0);
+    return page;
+  },
   async "says that the chain is silent"() {
     const page = await open(ROSE_6, { prepare: (own) => own.route(`${API}/rpc`, (route) => route.abort()) });
     await recompute(page).click();
