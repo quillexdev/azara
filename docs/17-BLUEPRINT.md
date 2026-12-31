@@ -66,7 +66,7 @@ services/api/src/        main.ts server.ts app.ts context.ts openapi.ts descript
                          middleware/{headers,log,rate-limit}.ts
                          flow.ts caching.ts page.ts stored-file.ts proofs.ts signatures.ts
                          preflight.ts directory.ts totals.ts epoch-state.ts engine.ts assets.ts policies.ts
-services/indexer/src/    main.ts factory.ts contracts.ts events.ts token.ts jobs/{prune,verify-source}.ts
+services/indexer/src/    main.ts factory.ts contracts.ts events.ts times.ts token.ts jobs/{prune,verify-source}.ts
 services/publisher/src/  main.ts plan.ts build.ts jobs.ts round.ts space.ts submit.ts upkeep.ts
 services/attester/       fetch-engine.mjs src/{main,follow,review,engine,submit}.ts
 services/ops/src/        main.ts command.ts context.ts commands/*.ts jobs/*.ts contracts/*.ts

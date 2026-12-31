@@ -1,6 +1,6 @@
 // Tells apart why an RPC did not deliver: it was away, it had too much to do, it doesn't
 // accept the question, or a contract made the call fail.
-import { BaseError, RpcRequestError } from "viem";
+import { BaseError, ResponseBodyTooLargeError, RpcRequestError } from "viem";
 
 type Cause = { status?: unknown; code?: unknown };
 
@@ -24,6 +24,11 @@ export function isTooBusy(error: unknown): boolean {
 /** The RPC answered, and it will not do what it was asked to. */
 export function isRefusal(error: unknown): boolean {
   return has(error, (cause) => cause instanceof RpcRequestError) && !isTooBusy(error);
+}
+
+/** The RPC answered with more than the client reads. */
+export function isTooLong(error: unknown): boolean {
+  return has(error, (cause) => cause instanceof ResponseBodyTooLargeError);
 }
 
 /** The query names more addresses than the RPC takes. Those that Azara uses take ten, a thousand, or more. */

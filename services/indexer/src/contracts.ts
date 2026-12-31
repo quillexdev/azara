@@ -13,20 +13,24 @@ import { ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
 import type { Logger, Watch } from "@azara/shared";
-import { and, asc, eq, gte, lt, lte, max, sql } from "drizzle-orm";
-import { BlockNotFoundError, decodeEventLog, encodeEventTopics } from "viem";
+import { and, asc, eq, gte, inArray, lt, lte, max, or, sql } from "drizzle-orm";
+import { decodeEventLog, encodeEventTopics, erc20Abi, numberToHex } from "viem";
 import type { Hex, PublicClient } from "viem";
 import { applyEvents, rebuild } from "./events.ts";
 import type { ChainEvent } from "./events.ts";
+import { timesOf } from "./times.ts";
 
 export const CONTRACTS = "contracts";
 
 /** So much is read before the progress is stored. */
 const BLOCKS_PER_STEP = 500_000n;
-/** Every block with new events costs one request, so a step ends after this many of them. */
+/** Each block with new events can cost one request, so a step ends after this many of them. */
 const EVENT_BLOCKS_PER_STEP = 500;
 /** Anybody can cause a million events within minutes, and all of a step are in memory at once. */
 const EVENTS_PER_STEP = 20_000;
+/** One event can hold megabytes of `data`, so its characters count as well. */
+const DATA_PER_STEP = 20_000_000;
+const [EVENTS_PER_INSERT, DATA_PER_INSERT] = [2_000, 2_000_000];
 const ADDRESSES_PER_QUERY = 500;
 
 export type SyncContext = {
@@ -38,6 +42,7 @@ export type SyncContext = {
   signal: AbortSignal;
   eventBlocksPerStep?: number;
   eventsPerStep?: number;
+  dataPerStep?: number;
 };
 
 /** Reads everything up to the newest block. */
@@ -69,8 +74,12 @@ export async function storeHead(db: Db | Tx, latest: BlockTime, safe: BlockTime)
   await db.insert(chainHead).values(values).onConflictDoUpdate({ target: chainHead.id, set: values });
 }
 
-const idOf = ({ blockNumber, logIndex, blockHash }: Pick<ChainEvent, "blockNumber" | "logIndex" | "blockHash">) =>
-  `${blockNumber}:${logIndex}:${blockHash}`;
+/** All that a comparison takes. The data of an event can be long. */
+const EVENT_ID = {
+  blockNumber: chainEvents.blockNumber, logIndex: chainEvents.logIndex, blockHash: chainEvents.blockHash, distributor: chainEvents.distributor,
+};
+type EventId = Pick<ChainEvent, keyof typeof EVENT_ID>;
+const idOf = ({ blockNumber, logIndex, blockHash }: EventId) => `${blockNumber}:${logIndex}:${blockHash}`;
 
 /**
  * Compares a range of blocks with what is stored, and stores what is different. Returns the
@@ -84,14 +93,13 @@ async function syncRange(
   safe: bigint | null,
   head: { latest: BlockTime; safe: BlockTime },
 ): Promise<{ upTo: bigint; isComplete: boolean }> {
-  const { db, client, log, watch, eventBlocksPerStep = EVENT_BLOCKS_PER_STEP } = context;
+  const { db, client, config, log, watch, eventBlocksPerStep = EVENT_BLOCKS_PER_STEP } = context;
   const { events: found, readUpTo } = await readRange(context, fromBlock, toBlock);
-  const rows = await db
-    .select()
+  const stored = await db
+    .select(EVENT_ID)
     .from(chainEvents)
-    .where(and(gte(chainEvents.blockNumber, fromBlock), lte(chainEvents.blockNumber, readUpTo)))
+    .where(and(gte(chainEvents.blockNumber, fromBlock), lte(chainEvents.blockNumber, readUpTo), isAskedFor(config)))
     .orderBy(asc(chainEvents.blockNumber), asc(chainEvents.logIndex));
-  const stored = rows.filter((event) => !isEmptyPayment(event)); // an earlier version kept those
   const [foundIds, storedIds] = [new Set(found.map(idOf)), new Set(stored.map(idOf))];
   const added = found.filter((event) => !storedIds.has(idOf(event)));
   const blocks = [...new Set(added.map(({ blockNumber }) => blockNumber))];
@@ -104,7 +112,7 @@ async function syncRange(
   let isComplete = true;
   await db.transaction(async (tx) => {
     for (const distributor of new Set([...gone, ...fresh].map((event) => event.distributor))) {
-      const isOwn = (event: ChainEvent) => event.distributor === distributor;
+      const isOwn = (event: EventId) => event.distributor === distributor;
       try {
         // On its own, so that one with impossible values doesn't stop all the others.
         await tx.transaction((own) => bringUpToDate(own, distributor, gone.filter(isOwn), fresh.filter(isOwn)));
@@ -124,7 +132,7 @@ async function syncRange(
   return { upTo, isComplete };
 }
 
-async function bringUpToDate(tx: Tx, distributor: Address, gone: readonly ChainEvent[], fresh: readonly ChainEvent[]): Promise<void> {
+async function bringUpToDate(tx: Tx, distributor: Address, gone: readonly EventId[], fresh: readonly ChainEvent[]): Promise<void> {
   for (const { blockNumber, logIndex, blockHash } of gone) {
     await tx
       .delete(chainEvents)
@@ -134,33 +142,47 @@ async function bringUpToDate(tx: Tx, distributor: Address, gone: readonly ChainE
     .select({ block: max(chainEvents.blockNumber) })
     .from(chainEvents)
     .where(eq(chainEvents.distributor, distributor));
-  for (const part of chunk(fresh, 2_000)) await tx.insert(chainEvents).values(part);
+  for (const part of inParts(fresh)) await tx.insert(chainEvents).values(part);
   // An event that turns up late belongs before some that were already applied.
   const isLate = fresh[0] !== undefined && fresh[0].blockNumber <= (newest?.block ?? -1n);
   if (gone.length > 0 || isLate) await rebuild(tx, distributor);
   else await applyEvents(tx, fresh);
 }
 
+/** Each part ends with the event that fills it. */
+function* inParts(events: readonly ChainEvent[]): Generator<ChainEvent[], void> {
+  let part: ChainEvent[] = [];
+  let length = 0;
+  for (const event of events) {
+    part.push(event);
+    length += event.data.length;
+    if (part.length < EVENTS_PER_INSERT && length < DATA_PER_INSERT) continue;
+    yield part;
+    part = [];
+    length = 0;
+  }
+  if (part.length > 0) yield part;
+}
+
 type FoundEvent = Omit<ChainEvent, "blockTime">;
 
-/** Every event in the range that belongs to a distributor, in chain order. It ends earlier when there are too many for one step. */
-async function readRange(
-  { db, client, config, signal, eventsPerStep = EVENTS_PER_STEP }: SyncContext, fromBlock: bigint, toBlock: bigint,
-): Promise<{ events: FoundEvent[]; readUpTo: bigint }> {
+/** Every event in the range that belongs to a distributor, in chain order. It ends earlier when there is too much for one step. */
+async function readRange(context: SyncContext, fromBlock: bigint, toBlock: bigint): Promise<{ events: FoundEvent[]; readUpTo: bigint }> {
+  const { db, client, config, signal } = context;
   let events: FoundEvent[] = [];
   let readUpTo = toBlock;
-  /** Adds what `distributorOf` finds a distributor for. All queries have to cover the same blocks, so when one stops early, the others do as well. */
+  /** Adds what `distributorOf` finds a distributor for. All queries have to cover the same blocks, so a step ends for all where it ends for one. */
   const read = async (query: Pick<LogQuery, "address" | "topics">, distributorOf: (log: Log) => Address | null) => {
     await readLogs(client, { ...query, fromBlock, toBlock: readUpTo, signal }, (logs, upTo) => {
       for (const log of logs) {
-        const distributor = distributorOf(log);
+        // The step can end earlier by now than when this query began.
+        const distributor = log.blockNumber <= readUpTo ? distributorOf(log) : null;
         if (distributor !== null) events.push(toEvent(log, distributor));
       }
-      if (events.length <= eventsPerStep) return Promise.resolve(true);
-      // What earlier queries found behind this block comes again in the next step.
-      readUpTo = upTo;
-      events = events.filter(({ blockNumber }) => blockNumber <= upTo);
-      return Promise.resolve(false);
+      readUpTo = endOfStep(context, events, readUpTo);
+      // What was found behind that block comes again in the next step.
+      events = events.filter(({ blockNumber }) => blockNumber <= readUpTo);
+      return Promise.resolve(upTo < readUpTo);
     });
   };
   // What was created in this range shows up below, unless a reorganisation has undone it.
@@ -207,13 +229,40 @@ async function readRange(
       return assetOf.get(distributor) === log.address && BigInt(log.data) > 0n ? distributor : null;
     });
   }
-  events.sort((a, b) => (a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1));
-  return { events, readUpTo };
+  return { events: events.sort(inChainOrder), readUpTo };
+}
+
+const inChainOrder = (a: FoundEvent, b: FoundEvent) =>
+  (a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1);
+
+/** The last block before the events get too many or too long. The first block with events always fits, or the progress would stop there. */
+function endOfStep(
+  { eventsPerStep = EVENTS_PER_STEP, dataPerStep = DATA_PER_STEP }: SyncContext, events: readonly FoundEvent[], toBlock: bigint,
+): bigint {
+  if (events.length <= eventsPerStep && events.reduce((sum, { data }) => sum + data.length, 0) <= dataPerStep) return toBlock;
+  const sorted = [...events].sort(inChainOrder);
+  let [count, length] = [0, 0];
+  const tooMuch = sorted.find(({ blockNumber, data }) => {
+    count += 1;
+    length += data.length;
+    return (count > eventsPerStep || length > dataPerStep) && blockNumber !== sorted[0]?.blockNumber;
+  });
+  return tooMuch === undefined ? toBlock : tooMuch.blockNumber - 1n;
 }
 
 /** A call without any ether announces itself as well. It costs next to nothing, and says nothing. */
 const [FUNDED] = encodeEventTopics({ abi: distributorAbi, eventName: "Funded" });
-const isEmptyPayment = ({ topics, data }: { topics: readonly string[]; data: Hex }) => topics[0] === FUNDED && BigInt(data) === 0n;
+const isEmptyPayment = ({ topics, data }: Log) => topics[0] === FUNDED && BigInt(data) === 0n;
+const [TRANSFER] = encodeEventTopics({ abi: erc20Abi, eventName: "Transfer" });
+
+/**
+ * Which stored events a round looks for on the chain. It asks neither for empty payments, which an earlier
+ * version has stored, nor for payments in an asset that the configuration doesn't name any more.
+ */
+const isAskedFor = ({ assets }: SyncContext["config"]) => and(
+  sql`not (${chainEvents.topics}[1] = ${FUNDED} and ${chainEvents.data} = ${numberToHex(0, { size: 32 })})`,
+  or(sql`${chainEvents.topics}[1] <> ${TRANSFER}`, inArray(chainEvents.address, assets.map(({ address }) => address))),
+);
 
 function toEvent(log: Log, distributor: Address): FoundEvent {
   const { address, blockNumber, blockHash, logIndex, transactionHash: txHash, topics, data } = log;
@@ -221,25 +270,22 @@ function toEvent(log: Log, distributor: Address): FoundEvent {
 }
 
 /**
- * Stored events that an RPC no longer returns are only gone when their block was
- * replaced. Otherwise the answer had a gap, and this throws so that the round is repeated.
+ * Stored events that an RPC no longer returns are only gone when another block has taken the place of theirs.
+ * Otherwise the answer had a gap, and this throws so that the round is repeated. It throws as well when a server
+ * doesn't know such a block. None is newer than the newest one of this round, so that server is behind.
  */
-async function confirmReorg(client: PublicClient, gone: readonly ChainEvent[]): Promise<void> {
+async function confirmReorg(client: PublicClient, gone: readonly EventId[]): Promise<void> {
   const hashes = new Map(gone.map(({ blockNumber, blockHash }) => [blockNumber, blockHash]));
   for (const [blockNumber, blockHash] of hashes) {
-    const block = await client.getBlock({ blockNumber }).catch((error: unknown) => {
-      if (error instanceof BlockNotFoundError) return null;
-      throw error;
-    });
-    if (block?.hash === blockHash) throw new Error(`the RPC left out events of block ${blockNumber}`);
+    const { hash } = await client.getBlock({ blockNumber });
+    if (hash === blockHash) throw new Error(`the RPC left out events of block ${blockNumber}`);
   }
 }
 
 async function addTimes({ client, signal }: SyncContext, events: readonly FoundEvent[]): Promise<ChainEvent[]> {
-  const times = new Map<bigint, bigint>();
-  for (const { blockNumber } of events) {
+  const times = await timesOf([...new Set(events.map(({ blockNumber }) => blockNumber))], async (block) => {
     signal.throwIfAborted(); // a full step takes minutes
-    if (!times.has(blockNumber)) times.set(blockNumber, (await blockTime(client, blockNumber)).timestamp);
-  }
+    return (await blockTime(client, block)).timestamp;
+  });
   return events.map((event) => ({ ...event, blockTime: times.get(event.blockNumber) ?? 0n }));
 }

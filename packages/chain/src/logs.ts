@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Address, Hex, Transfer } from "@azara/protocol";
 import { encodeEventTopics, erc20Abi, numberToHex } from "viem";
 import type { PublicClient, RpcLog } from "viem";
-import { hasTooManyAddresses, isRefusal, isTooBusy } from "./rpc-errors.ts";
+import { hasTooManyAddresses, isRefusal, isTooBusy, isTooLong } from "./rpc-errors.ts";
 
 export type Log = {
   address: Address;
@@ -167,11 +167,11 @@ function matches({ address, topics = [] }: LogQuery, log: Log): boolean {
 /**
  * Reads one block. An RPC refuses a query that finds too many logs, also in a single block, and
  * anybody can fill one for a few cents. The receipts of its transactions hold the same logs, and
- * no limit applies to them.
+ * no RPC limits them. They can be long, so `pacedHttp` takes a longer answer for them than for others.
  */
 async function getLogsOfBlock(client: PublicClient, query: LogQuery, block: bigint): Promise<Log[]> {
   const logs = await getLogs(client, query, block, block).catch((error: unknown) => {
-    if (isRefusal(error)) return null;
+    if (isRefusal(error) || isTooLong(error)) return null;
     throw error;
   });
   if (logs !== null && logs.length < SUSPICIOUS_LENGTH) return logs;

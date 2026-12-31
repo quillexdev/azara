@@ -19,7 +19,7 @@ export function createTestIndexer({ db, client, config, log }: Options): () => P
   const finder = new BlockFinder(client);
   const tokens: TokenContext = {
     db, client, config, explorer: null, store: createTransferStore(db), finder, keepFrom: createKeeper(finder), readAgain: new Map(),
-    rounds: { round: 0, apart: new Set() }, watch, log,
+    unanswered: new Map(), rounds: { round: 0, apart: new Set() }, watch, log,
   };
   const { signal } = new AbortController();
   return async () => {

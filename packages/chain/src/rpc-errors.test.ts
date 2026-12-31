@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { createPublicClient, http } from "viem";
 import type { PublicClient } from "viem";
 import { afterEach, expect, it } from "vitest";
-import { hasTooManyAddresses, isFaultOfContract, isFeeTooLow, isRefusal, isTooBusy } from "./rpc-errors.ts";
+import { hasTooManyAddresses, isFaultOfContract, isFeeTooLow, isRefusal, isTooBusy, isTooLong } from "./rpc-errors.ts";
 
 const servers: Server[] = [];
 afterEach(() => {
@@ -22,7 +22,7 @@ async function answering(status: number, body: string): Promise<PublicClient> {
   return createPublicClient({ transport: http(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, { retryCount: 0 }) });
 }
 
-const KINDS = { busy: isTooBusy, refusal: isRefusal, addresses: hasTooManyAddresses, contract: isFaultOfContract, fee: isFeeTooLow };
+const KINDS = { busy: isTooBusy, refusal: isRefusal, long: isTooLong, addresses: hasTooManyAddresses, contract: isFaultOfContract, fee: isFeeTooLow };
 const kindsOf = (error: unknown) => Object.entries(KINDS).filter(([, test]) => test(error)).map(([kind]) => kind);
 const failure = (code: number, message: string) => JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code, message } });
 const [ALICE, BOB] = [`0x${"a1".repeat(20)}`, `0x${"b0".repeat(20)}`] as const;
@@ -39,11 +39,12 @@ it.each<[number, string, string[]]>([
   [429, failure(429, "your address has exceeded its share"), ["busy"]],
   [429, "Too Many Requests", ["busy"]],
   [502, "<html>Bad Gateway</html>", []],
+  [200, "x".repeat(11_000_000), ["long"]],
   [200, failure(3, "execution reverted"), ["refusal", "contract"]],
   [200, failure(-32_000, "out of gas"), ["refusal", "contract"]],
   [200, failure(-32_000, `nonce too low: address ${ALICE}, tx: 5 state: 6`), ["refusal"]],
   [200, failure(-32_000, `max fee per gas less than block base fee: address ${ALICE}, maxFeePerGas: 1, baseFee: 2`), ["refusal", "fee"]],
-])("knows what is meant by status %i with %s", async (status, body, kinds) => {
+])("knows what is meant by status %i with %.200s", async (status, body, kinds) => {
   const client = await answering(status, body);
   const errorOf = (answer: Promise<unknown>) => answer.then(() => "no error", (error: unknown) => error);
   const logs = client.request({ method: "eth_getLogs", params: [{ address: [ALICE, BOB], fromBlock: "0x1", toBlock: "0x2" }] });

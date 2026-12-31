@@ -1,5 +1,5 @@
 import type { Hex } from "@azara/protocol";
-import { numberToHex, RpcRequestError } from "viem";
+import { numberToHex, ResponseBodyTooLargeError, RpcRequestError } from "viem";
 import type { PublicClient } from "viem";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { addressToTopic, parseTransfer, readLogs, transferTopics } from "./logs.ts";
@@ -154,8 +154,8 @@ describe("readLogs", () => {
     expect(queries.filter(({ from, to }) => to - from + 1n >= 10_000n).length).toBeGreaterThan(0);
   });
 
-  /** Block 50 has so many logs of two contracts that the RPC refuses every query about it. Its receipts hold them all. */
-  function withFullBlock(perContract: number, answer: "refused" | "cut off") {
+  /** Block 50 has so many logs of two contracts that no query about it gets them all. Its receipts hold them. */
+  function withFullBlock(perContract: number, answer: "refused" | "too long" | "cut off") {
     const receipts: string[] = [];
     const logsOf = (block: bigint, address: Hex, count: number, first = 0) => Array.from({ length: count }, (_, i) => ({
       address, blockNumber: `0x${block.toString(16)}`, blockHash: "0x00", logIndex: `0x${(first + i).toString(16)}`,
@@ -168,17 +168,21 @@ describe("readLogs", () => {
         // Receipts spell addresses however the RPC likes, and a reverted transaction has no logs.
         return Promise.resolve([{ logs: full.slice(0, 7) }, { logs: [] }, { logs: full.slice(7).map((log) => ({ ...log, address: log.address.toUpperCase().replace("X", "x") })) }]);
       }
+      if (method === "eth_blockNumber") return Promise.resolve("0x3e8");
       const [{ address, fromBlock, toBlock }] = params as [Filter & { address: Hex }];
       const [from, to] = [BigInt(fromBlock), BigInt(toBlock)];
       if (from <= 50n && to >= 50n) {
-        return answer === "refused" ? Promise.reject(refusal("logs matched by query exceeds limit of 10000")) : Promise.resolve(logsOf(50n, address, 10_000));
+        if (answer === "cut off") return Promise.resolve(logsOf(50n, address, 10_000));
+        return Promise.reject(
+          answer === "refused" ? refusal("logs matched by query exceeds limit of 10000") : new ResponseBodyTooLargeError({ maxSize: 10_485_760, size: 12_000_000 }),
+        );
       }
       return Promise.resolve(from <= 60n && to >= 60n ? logsOf(60n, address, 1) : []);
     };
     return { client: { request } as unknown as PublicClient, receipts };
   }
 
-  it.each(["refused", "cut off"] as const)("reads a block with more logs than the RPC returns, when the query is %s", async (answer) => {
+  it.each(["refused", "too long", "cut off"] as const)("reads a block with more logs than the RPC returns, when the answer is %s", async (answer) => {
     const { client, receipts } = withFullBlock(12_000, answer);
     const found: Log[] = [];
     await readLogs(client, { address: ALICE, fromBlock: 0n, toBlock: 1_000n }, (logs) => {

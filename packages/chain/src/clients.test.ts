@@ -90,6 +90,13 @@ describe("createReader", () => {
     expect(hanging.count()).toBe(3);
   });
 
+  it("takes the receipts of a full block, which are longer than any other answer may be", async () => {
+    const full = await serve("x".repeat(30_000_000));
+    const transport = pacedHttp(full.url, 1_000)({ chain: chainById(46630) });
+    expect(await transport.request({ method: "eth_getBlockReceipts", params: ["0x1"] })).toHaveLength(30_000_000);
+    await expect(transport.request({ method: "eth_getLogs", params: [{}] })).rejects.toThrow("exceeded the size limit");
+  });
+
   it("asks an RPC for its chain first when nobody has checked it", async () => {
     const [other, right] = [await serve("0x1"), await serve("0xb626")];
     const [url, reserve] = [other.url, right.url];

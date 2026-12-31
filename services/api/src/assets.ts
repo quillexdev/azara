@@ -18,7 +18,7 @@ export async function readAssets({ config, db }: Pick<ApiContext, "config" | "db
     const rows = await db.select().from(tokens).where(inArray(tokens.address, others));
     for (const { address, symbol, name, decimals } of rows) known.set(address, { address, symbol, name, decimals });
   }
-  // The indexer looks up a new token within seconds.
+  // The indexer usually looks up a new token within seconds.
   return (address) => known.get(address) ?? { address, symbol: "?", name: address, decimals: 0 };
 }
 

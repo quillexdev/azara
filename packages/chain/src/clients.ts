@@ -9,6 +9,11 @@ const CHAINS: readonly Chain[] = [robinhood, robinhoodTestnet];
 const TIMEOUT_MS = 20_000;
 /** A server that let a request run out of time gets no others for this long, as long as another one can answer. */
 const SILENT_MS = 60_000;
+/**
+ * For the receipts of a block, in bytes. Its 32,000,000 gas are enough for 84,000 of the smallest events, which
+ * take about 31 MB. viem refuses every answer above 10 MiB, and nobody could read past such a block.
+ */
+const LONGEST_RECEIPTS = 40_000_000;
 
 /** Both public RPCs kept this pace for a minute, but answer bursts with 429. See reports/run-1/S1.md. */
 export const PUBLIC_RPC_PACE = 5;
@@ -41,7 +46,8 @@ export type HttpOptions = {
 /** An HTTP transport that never sends more than `perSecond` requests per second. */
 export function pacedHttp(url: string, perSecond: number, { retryCount = 0, timeoutMs = TIMEOUT_MS, hasReserve = false }: HttpOptions = {}): Transport {
   const pace = createPacer(perSecond);
-  const connect = http(url, { retryCount, timeout: timeoutMs });
+  const limits = { retryCount, timeout: timeoutMs };
+  const [connect, connectForReceipts] = [http(url, limits), http(url, { ...limits, maxResponseBodySize: LONGEST_RECEIPTS })];
   // Without this, every request would wait for a server that hangs before it gets to the reserve. By then,
   // a public server has forgotten the state of the block that was asked for.
   let silence: { until: number; error: TimeoutError } | null = null;
@@ -49,13 +55,14 @@ export function pacedHttp(url: string, perSecond: number, { retryCount = 0, time
     if (hasReserve && silence !== null && performance.now() < silence.until) throw silence.error;
   };
   return (options) => {
-    const transport = connect(options);
+    const [transport, forReceipts] = [connect(options), connectForReceipts(options)];
     const request: typeof transport.request = async (...args) => {
       failWhileSilent();
       await pace();
       failWhileSilent(); // another request may have run out of time while this one waited for its turn
+      const [{ method }] = args;
       try {
-        return await transport.request(...args);
+        return await (method === "eth_getBlockReceipts" ? forReceipts : transport).request(...args);
       } catch (error) {
         if (error instanceof TimeoutError) silence = { until: performance.now() + SILENT_MS, error };
         throw error;

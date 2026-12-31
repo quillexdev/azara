@@ -55,9 +55,9 @@ Skema `attester` punya `chain_cursors`, `token_transfers`, `balance_checkpoints`
 1. Memantau factory, semua distributor dan splitter, serta token yang dipakai policy aktif.
 2. Baca log per rentang blok yang **menyesuaikan diri**: mulai 10.000 blok, kalikan sampai empat bila sukses dan ringan. Bila RPC menolak, kembali ke rentang terakhir yang berhasil, atau bagi dua bila belum ada. Batas antar-penyedia sangat berbeda (100 sampai 100.000 blok, sebagian membatasi ukuran jawaban). Jangan menanam angka tetap.
 3. Menulis log dan memajukan kursor dalam **satu** transaksi database.
-4. Proses dua lapis: sampai blok `latest` untuk tampilan, dan `safe` untuk perhitungan epoch. Baris di atas `safe` dihapus dan dibaca ulang bila hash blok berubah.
-5. Waktu blok diambil dari `eth_getBlockByNumber`, bukan dari field log.
-6. Token baru: cari blok pembuatannya lewat Blockscout, lalu baca semua `Transfer` sejak itu. Tampilkan progres di `/v1/distributors/:address`.
+4. Proses dua lapis: sampai blok `latest` untuk tampilan, dan `safe` untuk perhitungan epoch. Baris di atas `safe` dihapus dan dibaca ulang bila hash blok berubah. Blok yang tidak dikenal sebuah server RPC bukan reorganisasi: server itu tertinggal, dan putarannya diulang.
+5. Waktu blok diambil dari `eth_getBlockByNumber`, bukan dari field log, karena server RPC resmi mengisi `blockTimestamp` dengan `0x0` kecuali untuk beberapa blok terbaru. Waktu tidak pernah mundur dari satu blok ke blok berikutnya, jadi blok di antara dua blok dengan waktu yang sama tidak ditanyakan. Biasanya itu dua atau tiga permintaan per detik waktu chain, dan tidak pernah lebih dari satu per blok yang berisi event.
+6. Token baru: cari blok pembuatannya lewat Blockscout, lalu baca semua `Transfer` sejak itu. Tampilkan progres di `/v1/distributors/:address`. Nama token dan aset ditanyakan setelah transfernya, paling banyak 30 alamat per putaran: aset yang didukung dan token yang diikuti lebih dulu, lalu yang paling lama menunggu. Alamat yang namanya tetap tidak diketahui ditanya lagi setelah 1, 2, 4, 8, dan 16 hari, lalu setiap 30 hari. Distributor atau policy baru yang menyebutnya memulai jeda itu dari awal.
 7. `balance_checkpoints` ditulis di setiap `endBlock` supaya epoch berikutnya tidak membaca ulang dari awal. Simpan dua checkpoint terakhir dan `token_transfers` yang belum dirangkum.
 
 Chain ini membuat blok kira-kira setiap 100 ms, sekitar 6 juta blok per minggu. Indeks dan rentang harus dirancang untuk itu.

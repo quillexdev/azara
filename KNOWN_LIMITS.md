@@ -211,7 +211,8 @@ are on another volume, but in the same Railway project.
 - When `rehearsal-reset` is killed in the middle, the services of the rehearsal stay locked
   out until it runs again. No other environment has this command.
 - Funds that arrived at a distributor's address before the contract was created are paid out
-  and counted in the totals, but they don't appear in the funding history.
+  and counted in the totals, but they don't appear in the funding history. The same goes for
+  payments that arrived while Azara didn't support their asset.
 - Rounding leaves a few of the smallest units of an asset in the pool. They become part of
   the next epoch.
 

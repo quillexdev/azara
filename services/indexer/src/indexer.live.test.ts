@@ -11,21 +11,24 @@ import { createTransferStore } from "@azara/db";
 import type { Db } from "@azara/db";
 import { balancesAt } from "@azara/chain/balances";
 import { BlockFinder, blockTime } from "@azara/chain/blocks";
-import { createKeeper, moneyBehind } from "@azara/chain/transfers";
+import { createKeeper, moneyBehind, TokenTooLarge } from "@azara/chain/transfers";
 import { canonicalizePolicy, hashPolicy, proofFor, ZERO_ADDRESS } from "@azara/protocol";
-import type { Address, Policy } from "@azara/protocol";
+import type { Address, Hex, Policy } from "@azara/protocol";
 import { distributorAbi, splitterAbi } from "@azara/protocol/abi";
 import { createLogger, createWatch } from "@azara/shared";
-import { asc, eq } from "drizzle-orm";
-import { custom, createPublicClient, erc20Abi, getContractAddress, numberToHex, RpcRequestError } from "viem";
+import { asc, eq, sql } from "drizzle-orm";
+import {
+  BlockNotFoundError, createPublicClient, createWalletClient, custom, erc20Abi, getContractAddress, http, numberToHex, pad, RpcRequestError,
+} from "viem";
 import type { PublicClient } from "viem";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { syncContracts } from "./contracts.ts";
+import type { SyncContext } from "./contracts.ts";
 import { rebuild } from "./events.ts";
 import { noteWaiting, registerFactories, registerFactory } from "./factory.ts";
 import { prune } from "./jobs/prune.ts";
 import { verifySources } from "./jobs/verify-source.ts";
-import { followedTokens, neededFrom, readPayers, syncTokens } from "./token.ts";
+import { followedTokens, giveUpOn, neededFrom, readPayers, syncTokens } from "./token.ts";
 import type { TokenContext } from "./token.ts";
 
 const HOUR = 3_600n;
@@ -71,7 +74,7 @@ async function start(db: Db): Promise<void> {
 const alarms: string[] = [];
 const watch = createWatch((code, message) => void alarms.push(`${code} ${message}`), "INDEXER_LAG", 0);
 
-const sync = (db: Db, client: PublicClient = chain.reader, safeSeconds = 0n, options: { eventBlocksPerStep?: number; eventsPerStep?: number } = {}) =>
+const sync = (db: Db, client: PublicClient = chain.reader, safeSeconds = 0n, options: Partial<SyncContext> = {}) =>
   syncContracts({ db, client, config: config(safeSeconds), log, watch, signal, ...options });
 
 /** Everything the events lead to, in a stable order. */
@@ -243,25 +246,27 @@ describe("contract events", () => {
   });
 });
 
+type RawRequest = { method: string; params: unknown };
 type RawLog = { blockNumber: string; address: string; topics: string[] };
 
-/** The same chain through an RPC whose log answers can be changed, and that may refuse long ranges. */
-function through(filter: (logs: RawLog[]) => unknown, mostBlocks = Infinity): PublicClient {
+/** The same chain through an RPC that treats requests in its own way. */
+function via(answer: (request: RawRequest, ask: () => Promise<unknown>) => Promise<unknown>, reader = chain.reader): PublicClient {
+  const ask = (request: RawRequest) => reader.request(request as Parameters<typeof reader.request>[0]);
   return createPublicClient({
-    chain: chain.reader.chain,
+    chain: reader.chain,
     cacheTime: 0,
-    transport: custom({
-      request: async (request: { method: string; params: unknown }) => {
-        if (request.method === "eth_getLogs") {
-          const [{ fromBlock, toBlock }] = request.params as [{ fromBlock: string; toBlock: string }];
-          if (Number(toBlock) - Number(fromBlock) >= mostBlocks) throw new RpcRequestError({ body: {}, error: { code: -32_000, message: "range too large" }, url: "" });
-        }
-        const answer: unknown = await chain.reader.request(request as Parameters<typeof chain.reader.request>[0]);
-        return request.method === "eth_getLogs" ? filter(answer as RawLog[]) : answer;
-      },
-    }),
+    transport: custom({ request: (request: RawRequest) => answer(request, () => ask(request)) }, { retryCount: 0 }),
   });
 }
+
+/** One whose log answers can be changed, and that may refuse long ranges. */
+const through = (filter: (logs: RawLog[]) => unknown, mostBlocks = Infinity): PublicClient =>
+  via(async ({ method, params }, ask) => {
+    if (method !== "eth_getLogs") return await ask();
+    const [{ fromBlock, toBlock }] = params as [{ fromBlock: string; toBlock: string }];
+    if (Number(toBlock) - Number(fromBlock) >= mostBlocks) throw new RpcRequestError({ body: {}, error: { code: -32_000, message: "range too large" }, url: "" });
+    return filter((await ask()) as RawLog[]);
+  });
 
 describe("values that a stranger chooses", () => {
   it("are stored, however strange they are", async () => {
@@ -315,6 +320,7 @@ describe("values that a stranger chooses", () => {
 it.each([
   ["blocks with events", { eventBlocksPerStep: 3 }],
   ["events", { eventsPerStep: 2 }],
+  ["characters of data", { dataPerStep: 500 }],
 ])("a step ends after a number of %s, and the next one goes on from there", async (_, options) => {
   const [db, whole] = [await newDatabase(), await newDatabase()];
   await start(db);
@@ -325,7 +331,56 @@ it.each([
   expect(await contents(db)).toEqual(await contents(whole));
 });
 
+it("a step that gets shorter while it is read leaves nothing out", async () => {
+  const startAt = await chain.now();
+  const begin = (await chain.client.getBlockNumber()) + 1n;
+  const inEther = await azara.createDistributor({ policyHash: hashPolicy(fixedPolicy(people(2))), startAt });
+  const inDollars = await azara.createDistributor({ policyHash: hashPolicy(fixedPolicy(people(2), usd)), startAt, asset: usd });
+  // Two queries find these payments, and between them are blocks without any.
+  for (let i = 1n; i <= 4n; i++) {
+    await chain.send(7, inEther.address, "0x", i);
+    await chain.client.mine({ blocks: 3 });
+    await azara.mint(usd, inDollars.address, i);
+    await chain.client.mine({ blocks: 5 });
+  }
+  const read = async (eventsPerStep: number, mostBlocks?: number) => {
+    const db = await newDatabase();
+    await start(db);
+    await db.update(chainCursors).set({ nextBlock: begin });
+    await sync(db, through((logs) => logs, mostBlocks), 0n, { eventsPerStep });
+    return await contents(db);
+  };
+  const whole = await read(100);
+  expect(whole.fundings).toHaveLength(8);
+  for (const [eventsPerStep, mostBlocks] of [[2, 8], [4, 7], [5, 14], [6, 16]] as const) {
+    expect(await read(eventsPerStep, mostBlocks)).toEqual(whole);
+  }
+});
+
 describe("very many payments", () => {
+  it("cost only a few requests for their times, because blocks share seconds", async () => {
+    const db = await newDatabase();
+    await start(db);
+    const { address, receipt } = await azara.createDistributor({ policyHash: hashPolicy(fixedPolicy(people(2))), startAt: await chain.now() });
+    await sync(db);
+    for (let i = 0; i < 40; i++) await chain.send(7, address, "0x", 1n);
+    // Every block of anvil has a second of its own. On Robinhood Chain, about ten blocks share one.
+    const first = receipt.blockNumber;
+    const { timestamp } = await blockTime(chain.reader, first);
+    const timeOf = (block: bigint) => timestamp + (block - first) / 10n;
+    let asked = 0;
+    const client = via(async ({ method }, ask) => {
+      if (method !== "eth_getBlockByNumber") return await ask();
+      asked += 1;
+      const block = (await ask()) as { number: Hex };
+      return BigInt(block.number) < first ? block : { ...block, timestamp: numberToHex(timeOf(BigInt(block.number))) };
+    });
+    await sync(db, client);
+    const own = (await contents(db)).events.filter((event) => event.distributor === address && event.blockNumber > first);
+    expect(own.map((event) => event.blockTime)).toEqual(Array.from({ length: 40 }, (_, i) => timeOf(first + BigInt(i + 1))));
+    expect(asked).toBeLessThan(25);
+  });
+
   it("of nothing are left out, also those that an earlier version has stored", async () => {
     const db = await newDatabase();
     await start(db);
@@ -344,6 +399,47 @@ describe("very many payments", () => {
     });
     await sync(db, chain.reader, HOUR);
     expect((await contents(db)).fundings).toEqual(before.fundings);
+  });
+
+  it("of nothing hold nobody up when a stranger fills a whole block with them", async () => {
+    const own = await startChain();
+    try {
+      const theirs = await deployAzara(own);
+      const choice = { policyHash: hashPolicy(fixedPolicy(people(2))), startAt: await own.now() };
+      const { address } = await theirs.createDistributor(choice);
+      // This contract spends half of its gas on payments, and the rest on the cheapest events that there are.
+      const flood: Address = `0x${"f1".repeat(20)}`;
+      const [payment, event] = ["5f5f5f5f5f855af150", "5f5fa0"]; // call(gas, target, 0, 0, 0, 0, 0) and log0(0, 0)
+      const bytecode: Hex = `0x5f355b${payment.repeat(500)}62e4e1c05a116002575b${event.repeat(500)}620f42405a116111a05700`;
+      await own.client.setCode({ address: flood, bytecode });
+      const gas = 32_000_000n; // the limit of both networks, for a block and for a transaction
+      await own.client.setBlockGasLimit({ gasLimit: gas });
+      await own.client.mine({ blocks: 1 });
+      const full = (await own.client.getBlockNumber()) + 1n;
+      const stranger = createWalletClient({ account: own.account(7), transport: http(own.url) });
+      await stranger.sendTransaction({ chain: null, to: flood, data: pad(address), gas });
+      await expect.poll(() => own.client.getBlockNumber(), { timeout: 20_000 }).toBe(full);
+      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBlockReceipts", params: [numberToHex(full)] });
+      const receipts = await fetch(own.url, { method: "POST", headers: { "content-type": "application/json" }, body });
+      expect((await receipts.text()).length).toBeGreaterThan(10_485_760); // viem takes no more unless it is told to
+      const later = await theirs.createDistributor(choice);
+
+      // The official servers refuse a query that finds more than 10,000 events.
+      const refusing = via(async ({ method, params }, ask) => {
+        if (method !== "eth_getLogs") return await ask();
+        const [{ fromBlock, toBlock }] = params as [{ fromBlock: Hex; toBlock: Hex }];
+        if (BigInt(fromBlock) > full || BigInt(toBlock) < full) return await ask();
+        throw new RpcRequestError({ body: {}, error: { code: -32_005, message: "logs matched by query exceeds limit of 10000" }, url: own.url });
+      }, own.reader);
+      const db = await newDatabase();
+      await registerFactory({ db, client: own.reader, explorer: null }, 46_630, theirs.factory);
+      await sync(db, refusing);
+      const { distributors: known, fundings: paid } = await contents(db);
+      expect(new Set(known.map((row) => row.address))).toEqual(new Set([address, later.address]));
+      expect(paid).toEqual([]);
+    } finally {
+      own.stop();
+    }
   });
 
   it("are played again in parts, also when one ends in the middle of a transaction", async () => {
@@ -374,6 +470,83 @@ describe("very many payments", () => {
     expect(after.fundings.filter((row) => row.distributor === address)).toHaveLength(extra + 1);
     expect(own[0]?.blockNumber).toBe(receipt.blockNumber);
   }, 60_000);
+});
+
+it("an asset that is taken out of the configuration stops nothing, although payments in it are stored", async () => {
+  const [db, fresh] = [await newDatabase(), await newDatabase()];
+  await start(db);
+  await start(fresh);
+  await chain.wait(HOUR);
+  const { address } = await azara.createDistributor({ policyHash: hashPolicy(fixedPolicy(people(2), usd)), startAt: await chain.now(), asset: usd });
+  const { blockNumber } = await azara.mint(usd, address, 5n);
+  await sync(db, chain.reader, HOUR); // the payment is stored, but its block isn't safe yet
+  const { assets, ...others } = config(HOUR);
+  const withoutIt = { config: { ...others, assets: assets.filter((asset) => asset.address !== usd) } };
+  await sync(db, chain.reader, HOUR, withoutIt);
+  const later = await azara.createDistributor({ policyHash: hashPolicy(fixedPolicy(people(2))), startAt: await chain.now() });
+  await chain.wait(2n * HOUR);
+  await sync(db, chain.reader, HOUR, withoutIt);
+  expect((await contents(db)).distributors.map((row) => row.address)).toContain(later.address);
+  const [cursor] = await db.select().from(chainCursors);
+  expect(cursor?.nextBlock).toBeGreaterThan(blockNumber);
+  // With the asset it is as if nothing had happened.
+  await sync(db, chain.reader, HOUR);
+  await sync(fresh, chain.reader, HOUR);
+  expect(await contents(db)).toEqual(await contents(fresh));
+});
+
+describe("very long events", () => {
+  type Answer = { rows: object[] };
+  type Query = (text: unknown, values?: unknown[], done?: (error: unknown, answer?: Answer) => void) => unknown;
+
+  /** The most characters that one statement took to the database, or brought back from it, while `work` ran. */
+  async function mostAtOnce(db: Db, work: () => Promise<unknown>): Promise<number> {
+    const client = await (db as unknown as { $client: { connect: () => Promise<{ release: () => void }> } }).$client.connect();
+    client.release();
+    const everyClient = Object.getPrototypeOf(client) as { query: Query };
+    const { query } = everyClient;
+    let most = 0;
+    const measure = (values: readonly unknown[]) => { most = Math.max(most, values.map(String).join("").length); };
+    const measureAnswer = (answer?: Answer) => {
+      measure(answer?.rows.flatMap((row) => Object.values(row) as unknown[]) ?? []);
+      return answer;
+    };
+    everyClient.query = function (text, values = [], done) {
+      measure(values);
+      if (done === undefined) return (query.call(this, text, values) as Promise<Answer>).then(measureAnswer);
+      return query.call(this, text, values, (error, answer) => { done(error, measureAnswer(answer)); });
+    };
+    try {
+      await work();
+    } finally {
+      everyClient.query = query;
+    }
+    return most;
+  }
+
+  it("are stored, compared and played again without having many of them in memory", async () => {
+    const db = await newDatabase();
+    await start(db);
+    const shares = people(2);
+    const policyHash = hashPolicy(fixedPolicy(shares));
+    const t0 = await chain.now();
+    const { address } = await azara.createDistributor({ policyHash, startAt: t0 });
+    await chain.send(7, address, "0x", 9n);
+    await chain.wait(HOUR);
+    for (let epochId = 1n; epochId <= 6n; epochId++) {
+      await azara.propose(address, { epochId, policyHash, periodStart: t0, periodEnd: t0 + HOUR, pool: 9n, shares }, { dataURI: "a".repeat(20_000) });
+      await azara.call(ISSUER, address, distributorAbi, "cancel", [epochId]);
+    }
+    // Every one of the six takes more than 40,000 characters, so a part holds two of them.
+    const round = () => sync(db, chain.reader, HOUR, { dataPerStep: 100_000 });
+    expect(await mostAtOnce(db, round)).toBeLessThan(150_000);
+    const before = await contents(db);
+    expect(before.epochs.filter((epoch) => epoch.distributor === address)).toHaveLength(6);
+    // Nobody knows yet that these blocks stay, so they are compared again.
+    expect(await mostAtOnce(db, round)).toBeLessThan(40_000);
+    expect(await mostAtOnce(db, () => db.transaction((tx) => rebuild(tx, address, { dataAtOnce: 100_000 })))).toBeLessThan(150_000);
+    expect(await contents(db)).toEqual(before);
+  });
 });
 
 describe("money that arrives before the contract exists", () => {
@@ -437,7 +610,6 @@ describe("money that arrives before the contract exists", () => {
 });
 
 describe("an unreliable view of the chain", () => {
-
   it("a reorganisation removes what it undid", async () => {
     const db = await newDatabase();
     await start(db);
@@ -505,6 +677,25 @@ describe("an unreliable view of the chain", () => {
     expect(await contents(db)).toEqual(before);
   });
 
+  it("does not take a server that is a few blocks behind for a reorganisation", async () => {
+    const db = await newDatabase();
+    await start(db);
+    await chain.wait(HOUR);
+    const { address, receipt } = await azara.createDistributor({ policyHash: hashPolicy(fixedPolicy(people(2))), startAt: await chain.now() });
+    await chain.send(7, address, "0x", 100n);
+    await sync(db, chain.reader, HOUR);
+    const before = await contents(db);
+    // One server names the newest block. Another one answers everything else, and doesn't know the last two blocks yet.
+    const isUnknown = (block: string) => block.startsWith("0x") && BigInt(block) >= receipt.blockNumber;
+    const lagging = via(async ({ method, params }, ask) => {
+      if (method === "eth_getBlockByNumber" && isUnknown((params as [string])[0])) return null;
+      const answer = await ask();
+      return method === "eth_getLogs" ? (answer as RawLog[]).filter(({ blockNumber }) => !isUnknown(blockNumber)) : answer;
+    });
+    await expect(sync(db, lagging, HOUR)).rejects.toThrow(BlockNotFoundError);
+    expect(await contents(db)).toEqual(before);
+  });
+
   it("puts an event in its place that turns up late", async () => {
     const db = await newDatabase();
     await start(db);
@@ -523,20 +714,20 @@ describe("an unreliable view of the chain", () => {
   });
 });
 
-describe("tokens", () => {
-  const holders = (token: Address): Policy => ({
-    version: "azara-policy-1", chainId: "46630", asset: ZERO_ADDRESS, mode: "holders-twab", token, exclude: [],
-    periodSeconds: "3600", minPool: "1", minAmount: "0",
-  });
-  const contextFor = (db: Db): TokenContext => {
-    const finder = new BlockFinder(chain.reader);
-    return {
-      db, client: chain.reader, config: config(), store: createTransferStore(db), explorer: null, finder, keepFrom: createKeeper(finder),
-      readAgain: new Map(), rounds: { round: 0, apart: new Set() }, watch, log,
-    };
+const holders = (token: Address): Policy => ({
+  version: "azara-policy-1", chainId: "46630", asset: ZERO_ADDRESS, mode: "holders-twab", token, exclude: [],
+  periodSeconds: "3600", minPool: "1", minAmount: "0",
+});
+const contextFor = (db: Db, client: PublicClient = chain.reader): TokenContext => {
+  const finder = new BlockFinder(client);
+  return {
+    db, client, config: config(), store: createTransferStore(db), explorer: null, finder, keepFrom: createKeeper(finder),
+    readAgain: new Map(), unanswered: new Map(), rounds: { round: 0, apart: new Set() }, watch, log,
   };
-  const save = (db: Db, policy: Policy) => db.insert(policies).values({ hash: hashPolicy(policy), body: policy, canonical: canonicalizePolicy(policy) });
+};
+const save = (db: Db, policy: Policy) => db.insert(policies).values({ hash: hashPolicy(policy), body: policy, canonical: canonicalizePolicy(policy) });
 
+describe("tokens", () => {
   it("are followed only for distributors that Azara can pay out for, and weighed by the money in them", async () => {
     const db = await newDatabase();
     await start(db);
@@ -555,6 +746,24 @@ describe("tokens", () => {
     const payers = await readPayers(context, await blockTime(chain.reader, "latest"));
     expect(new Set(payers.keys())).toEqual(new Set([paid, idle]));
     expect([moneyBehind(payers, paid), moneyBehind(payers, idle)]).toEqual([3_000n, 0n]);
+  });
+
+  it("don't look as if nobody waited for them while the RPC fails", async () => {
+    const db = await newDatabase();
+    await start(db);
+    const token = await azara.deployToken("StagingToken");
+    await save(db, holders(token));
+    const { address } = await azara.createDistributor({ policyHash: hashPolicy(holders(token)), startAt: await chain.now() });
+    await chain.send(7, address, "0x", 10n ** 18n);
+    await sync(db);
+    const safe = await blockTime(chain.reader, "latest");
+    const away = via(({ method }, ask) => (method === "eth_call" ? Promise.reject(new Error("socket hang up")) : ask()));
+    await expect(readPayers(contextFor(db, away), safe)).rejects.toThrow("socket hang up");
+    // One that doesn't answer is another matter. It doesn't stop the others.
+    const [known] = await db.select().from(distributors).where(eq(distributors.address, address));
+    if (known === undefined) throw new Error("no distributor");
+    await db.insert(distributors).values({ ...known, address: chain.address(5) });
+    expect(moneyBehind(await readPayers(contextFor(db), safe), token)).toBe(1_000n);
   });
 
   it("get another chance a day after they took too much space", async () => {
@@ -578,6 +787,17 @@ describe("tokens", () => {
     await db.update(tokens).set({ checkedAt: new Date(Date.now() - 25 * 3_600_000) });
     expect(await look()).toBe(number + 1n);
     expect(await db.select().from(tokens).where(eq(tokens.address, token))).toMatchObject([{ status: "ok" }]);
+  });
+
+  it("are given up when they take too much space, whether their names are known or not", async () => {
+    const db = await newDatabase();
+    const [named, unnamed] = [chain.address(1), chain.address(2)];
+    await db.insert(tokens).values({ address: named, symbol: "T", name: "Token", decimals: 18 });
+    for (const token of [named, unnamed]) await giveUpOn({ db, store: createTransferStore(db) }, new TokenTooLarge(token, "is too large"));
+    const rows = await db.select().from(tokens);
+    expect(new Map(rows.map(({ address, symbol, status }) => [address, [symbol, status]]))).toEqual(new Map([
+      [named, ["T", "over_capacity"]], [unnamed, ["?", "over_capacity"]],
+    ]));
   });
 
   it("are read when a policy names them, and match the token itself", async () => {
@@ -623,6 +843,132 @@ describe("tokens", () => {
     const kept = await neededFrom(context, token, later);
     expect(kept).toBeLessThanOrEqual(now.number + 1n);
     expect(kept).toBeGreaterThan(0n);
+  });
+});
+
+describe("the names of tokens", () => {
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000);
+  const list = (count: number) => Array.from({ length: count }, (_, i) => `0xbb${i.toString(16).padStart(38, "0")}` as Address);
+  let created = 0;
+
+  /** Distributors that were created so many days ago. Without a publisher they have one that isn't Azara's. */
+  const add = (db: Db, rows: { asset: Address; days: number; publisher?: Address; policyHash?: Hex }[]) => {
+    const [stranger, nothing]: [Address, Hex] = [`0x${"77".repeat(20)}`, `0x${"00".repeat(32)}`];
+    return db.insert(distributors).values(rows.map(({ asset, days, publisher = stranger, policyHash = nothing }) => ({
+      address: `0xaa${(++created).toString(16).padStart(38, "0")}` as Address,
+      factory: azara.factory, owner: stranger, asset, publisher, attester: stranger, policyHash,
+      reviewPeriod: 15n, claimWindow: 600n, roleDelay: 600n, staleAfter: 600n, startAt: 0n, nextPeriodStart: 0n, createdBlock: 0n, createdTx: nothing,
+      createdTime: BigInt(Math.floor(ago(days).getTime() / 1_000)),
+    })));
+  };
+
+  /** Each round returns the addresses that were asked for a name. The RPC fails for those in `broken`. */
+  async function follow(db: Db) {
+    const broken = new Set<Address>();
+    let asked: Address[] = [];
+    const client = via(async ({ method, params }, ask) => {
+      const [address, block] = params as [Address, string?];
+      if (method === "eth_getCode" && block === "latest") {
+        asked.push(address);
+        if (broken.has(address)) throw new Error("socket hang up");
+      }
+      return await ask();
+    });
+    const context = contextFor(db, client);
+    const safe = await blockTime(chain.reader, "latest");
+    const round = async (time = signal) => {
+      asked = [];
+      await syncTokens(context, safe, time);
+      return asked;
+    };
+    return { round, broken, unanswered: context.unanswered };
+  }
+
+  it("are asked for a few at a time, and only while the round has time left", async () => {
+    const db = await newDatabase();
+    const assets = list(70); // there is no contract at any of them
+    await add(db, assets.map((asset) => ({ asset, days: 0 })));
+    const { round } = await follow(db);
+    await expect(round(AbortSignal.abort())).rejects.toThrow();
+    expect(await db.select().from(tokens)).toEqual([]);
+    const rounds = [await round(), await round(), await round(), await round()];
+    expect(rounds.map(({ length }) => length)).toEqual([30, 30, 10, 0]);
+    expect(new Set(rounds.flat())).toEqual(new Set(assets));
+    // `unreliable` would say that balances don't add up, and nobody knows that about these.
+    expect(new Set((await db.select().from(tokens)).map(({ symbol, status }) => `${symbol} ${status}`))).toEqual(new Set(["? ok"]));
+  });
+
+  it("are asked for first where Azara needs them, then where somebody waits longest, and again after ever longer pauses", async () => {
+    const db = await newDatabase();
+    await start(db);
+    const token = await azara.deployToken("StagingToken");
+    await save(db, holders(token));
+    const [newer, older, resting, due, renamed] = list(5) as [Address, Address, Address, Address, Address];
+    await add(db, [
+      { asset: newer, days: 0.5 }, { asset: older, days: 2 }, { asset: resting, days: 9 }, { asset: due, days: 9 },
+      { asset: renamed, days: 9 }, { asset: renamed, days: 5 },
+      { asset: usd, days: 0.5 }, { asset: ZERO_ADDRESS, days: 0, publisher: chain.address(PUBLISHER), policyHash: hashPolicy(holders(token)) },
+    ]);
+    const nobody = { symbol: "?", name: "", decimals: 0 };
+    await db.insert(tokens).values([
+      { address: resting, ...nobody, checkedAt: ago(4.5) }, // asked 4.5 days after it came, so the pause is a day longer than that
+      { address: due, ...nobody, checkedAt: ago(5.5) }, // asked after 3.5 days, so it has waited for one day since the pause ended
+      { address: renamed, ...nobody, checkedAt: ago(5.5) }, // the same, but another distributor has named it since then
+    ]);
+    const { round } = await follow(db);
+    expect(await round()).toEqual([usd, token, renamed, older, due, newer]);
+  });
+
+  it("are asked for again after 1, 2, 4, 8 and 16 days, then every 30 days, and anew once somebody else names the address", async () => {
+    const db = await newDatabase();
+    const [asset] = list(1) as [Address];
+    await add(db, [{ asset, days: 0 }]);
+    const { round } = await follow(db);
+    const askedOn: number[] = [];
+    for (let day = 0; day <= 95; day++) {
+      if ((await round()).length > 0) askedOn.push(day);
+      if (day === 91) await add(db, [{ asset, days: 0 }]);
+      // Ten minutes more than a day, so that it doesn't matter how long this test takes.
+      await db.update(tokens).set({ checkedAt: sql`${tokens.checkedAt} - interval '87000 seconds'` });
+      await db.update(distributors).set({ createdTime: sql`${distributors.createdTime} - 87000` });
+    }
+    expect(askedOn).toEqual([0, 1, 3, 7, 15, 31, 61, 91, 92, 94]);
+  });
+
+  it("don't clear a token whose balances don't add up, only an address that was marked because it gave no answer", async () => {
+    const db = await newDatabase();
+    const [lying, silent] = list(2) as [Address, Address];
+    // It answers every question with the number 1, so it has neither a symbol nor a name.
+    await chain.client.setCode({ address: lying, bytecode: "0x600160005260206000f3" });
+    await add(db, [{ asset: lying, days: 9 }, { asset: silent, days: 9 }]);
+    await db.insert(tokens).values([
+      { address: lying, symbol: "?", name: lying, decimals: 1, checkedAt: ago(20), status: "unreliable" }, // by the publisher
+      { address: silent, symbol: "?", name: silent, decimals: 0, checkedAt: ago(0.5), status: "unreliable" }, // by an earlier version
+    ]);
+    const { round } = await follow(db);
+    expect(await round()).toContain(lying);
+    const rows = await db.select().from(tokens);
+    expect(new Map(rows.map(({ address, status }) => [address, status]))).toEqual(new Map([[lying, "unreliable"], [silent, "ok"]]));
+  });
+
+  it("don't wait for an address that the RPC fails to ask", async () => {
+    const db = await newDatabase();
+    const [bad, good, late] = list(3) as [Address, Address, Address];
+    await add(db, [{ asset: bad, days: 9 }, { asset: good, days: 1 }]);
+    const { round, broken, unanswered } = await follow(db);
+    broken.add(bad);
+    expect(await round()).toEqual([bad]); // the RPC may be away, so nobody else is asked in this round
+    expect([await round(), await round()]).toEqual([[good], []]);
+    await add(db, [{ asset: late, days: 0 }]);
+    const letTimePass = () => unanswered.set(bad, Date.now() - 2 * 3_600_000);
+    letTimePass();
+    expect(await round()).toEqual([late, bad]);
+    broken.clear();
+    expect(await round()).toEqual([]);
+    letTimePass();
+    expect(await round()).toEqual([bad]);
+    expect(unanswered.size).toBe(0);
+    expect(await db.select().from(tokens)).toHaveLength(3);
   });
 });
 

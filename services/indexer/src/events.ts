@@ -23,8 +23,9 @@ const [TRANSFER] = eventTopics(erc20Abi.filter((item) => item.type === "event" &
 
 /** Anybody can be a publisher and write a whole book there. */
 const LONGEST_URI = 2_000;
-/** Anybody can also send a distributor a million payments, so not all of them are read at once. */
+/** Anybody can also send a distributor a million payments, or fill events with megabytes, so not all of them are read at once. */
 const EVENTS_AT_ONCE = 10_000;
+const DATA_AT_ONCE = 20_000_000;
 
 const lower = (address: string) => address.toLowerCase() as Address;
 const topicsOf = (event: ChainEvent) => event.topics as [Hex, ...Hex[]];
@@ -52,26 +53,30 @@ export async function applyEvents(tx: Tx, events: readonly ChainEvent[], proposa
 }
 
 /** Computes every row of a distributor again from its stored events. */
-export async function rebuild(tx: Tx, distributor: Address): Promise<void> {
+export async function rebuild(tx: Tx, distributor: Address, { dataAtOnce = DATA_AT_ONCE } = {}): Promise<void> {
   for (const table of [claims, fundings, epochs, splitters]) {
     await tx.delete(table).where(eq(table.distributor, distributor));
   }
   await tx.delete(distributors).where(eq(distributors.address, distributor));
+  const { blockNumber, logIndex, data } = chainEvents;
+  const inChainOrder = [asc(blockNumber), asc(logIndex)];
   const proposals: Proposals = new Map();
   let after = { blockNumber: -1n, logIndex: -1 };
   for (;;) {
-    const events = await tx
-      .select()
-      .from(chainEvents)
-      .where(and(
-        eq(chainEvents.distributor, distributor),
-        sql`(${chainEvents.blockNumber}, ${chainEvents.logIndex}) > (${after.blockNumber}::bigint, ${after.logIndex}::integer)`,
-      ))
-      .orderBy(asc(chainEvents.blockNumber), asc(chainEvents.logIndex))
-      .limit(EVENTS_AT_ONCE);
-    await applyEvents(tx, events, proposals);
-    const last = events.at(-1);
-    if (last === undefined || events.length < EVENTS_AT_ONCE) return;
+    const isNext = and(
+      eq(chainEvents.distributor, distributor), sql`(${blockNumber}, ${logIndex}) > (${after.blockNumber}::bigint, ${after.logIndex}::integer)`,
+    );
+    const next = await tx
+      .select({ blockNumber, logIndex, length: sql<number>`octet_length(${data})` })
+      .from(chainEvents).where(isNext).orderBy(...inChainOrder).limit(EVENTS_AT_ONCE);
+    let length = 0;
+    const last = next.find((event) => {
+      length += event.length;
+      return length > dataAtOnce;
+    }) ?? next.at(-1);
+    if (last === undefined) return;
+    const isInPart = and(isNext, sql`(${blockNumber}, ${logIndex}) <= (${last.blockNumber}::bigint, ${last.logIndex}::integer)`);
+    await applyEvents(tx, await tx.select().from(chainEvents).where(isInPart).orderBy(...inChainOrder), proposals);
     after = last;
   }
 }
