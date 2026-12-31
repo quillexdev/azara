@@ -165,6 +165,28 @@ const openFlows = {
     await waitUntil(page, "This page refreshes by itself.");
     return page;
   },
+  async "names the latest epoch on /status, for as long as one is open"() {
+    const page = await open("/status", { ...PHONE, hasClock: true });
+    const fact = page.getByRole("definition").filter({ hasText: /^(Epoch|None)/ }).first();
+    await expect(fact).toHaveText(/^Epoch \d+ of 0x[\da-fA-F]{4}…[\da-fA-F]{4}, open since \d{1,2}\s\w{3}\s\d{4}, \d\d:\d\d\sUTC$/);
+    const answered = page.waitForResponse("**/v1/stats");
+    await page.clock.runFor(ROUND_MS);
+    const { latestOpenEpoch, ...others } = await (await answered).json();
+    let stats = { ...others, latestOpenEpoch: null };
+    await page.route("**/v1/stats", (route) => (stats === null ? route.abort() : route.fulfill({ json: stats, headers: { "access-control-allow-origin": "*" } })));
+    await waitUntil(page, "None right now");
+    stats = { ...others, latestOpenEpoch: null, epochsOpened: 0 };
+    await waitUntil(page, "None yet");
+    stats = { ...others, latestOpenEpoch };
+    await waitUntil(page, `Epoch ${latestOpenEpoch.epochId} of`);
+    // A round without an answer takes nothing away.
+    stats = null;
+    await page.clock.runFor(2 * ROUND_MS);
+    await fact.getByRole("link").tap();
+    await expect(page).toHaveURL(`${SITE_URL}/d/${latestOpenEpoch.distributor}/epochs/${latestOpenEpoch.epochId}`);
+    await expect(title(page)).toHaveText(`Epoch ${latestOpenEpoch.epochId}`);
+    return page;
+  },
   async "tells the owner what to send, and nothing once the API is silent"() {
     const page = await open("/launch", { hasClock: true, permissions: ["clipboard-read", "clipboard-write"] });
     await says(page, "Watching the test network.");

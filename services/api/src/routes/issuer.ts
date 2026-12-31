@@ -9,6 +9,7 @@ import { hashTypedData } from "viem";
 import { CACHE } from "../caching.ts";
 import type { ApiContext, App } from "../context.ts";
 import { readDistributor } from "../directory.ts";
+import { waitsForIssuer } from "../epoch-state.ts";
 import { createQueue } from "../flow.ts";
 import { bodyAnswers, distributorParams } from "../openapi.ts";
 import { checkDeadline, checkOwner } from "../signatures.ts";
@@ -82,10 +83,7 @@ export function addIssuer(app: App, context: ApiContext): void {
     const { periodStart, nonce, deadline, signature } = c.req.valid("json");
     const { nextPeriodStart } = await readDistributor(db, address);
     checkDeadline(deadline);
-    const stopped = and(
-      eq(epochJobs.distributor, address), eq(epochJobs.periodStart, nextPeriodStart),
-      eq(epochJobs.state, "held"), eq(epochJobs.lastErrorCode, "CANCELLED_BY_ISSUER"),
-    );
+    const stopped = and(eq(epochJobs.distributor, address), eq(epochJobs.periodStart, nextPeriodStart), waitsForIssuer(db));
     const [job] = await db.select({ epochId: epochJobs.epochId }).from(epochJobs).where(stopped);
     const epochId = job?.epochId ?? null;
     if (epochId === null || BigInt(periodStart) !== nextPeriodStart || BigInt(nonce) !== BigInt(epochId)) {
@@ -101,10 +99,11 @@ export function addIssuer(app: App, context: ApiContext): void {
       eq(epochs.distributor, address), eq(epochs.periodStart, nextPeriodStart), eq(epochs.cancelledAs, "issuer"),
     ));
     const nextRunAt = sql`now() + make_interval(secs => ${pauseAfter(stops)})`;
-    // The ID stays, because it tells the publisher which cancelled epoch it may replace.
+    // The ID stays, because it tells the publisher which cancelled epoch it may replace. The rest is about that epoch.
+    const fresh = { periodEnd: null, dataHash: null, attempt: 0, lastErrorCode: null, lastError: null };
     const released = await db
       .update(epochJobs)
-      .set({ state: "building", lastErrorCode: null, lastError: null, nextRunAt, updatedAt: sql`now()` })
+      .set({ state: "building", ...fresh, nextRunAt, updatedAt: sql`now()` })
       .where(and(stopped, eq(epochJobs.epochId, epochId)))
       .returning({ epochId: epochJobs.epochId });
     if (released.length === 0) throw new AzaraError("RETRY_NOT_ALLOWED");

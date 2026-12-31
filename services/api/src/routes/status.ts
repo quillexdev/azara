@@ -4,11 +4,12 @@ import type { HeartbeatDetail } from "@azara/db";
 import { statusResponse } from "@azara/protocol/api";
 import type { StatusResponse } from "@azara/protocol/api";
 import { createRoute } from "@hono/zod-openapi";
-import { and, count, eq, exists, inArray, lte, sql } from "drizzle-orm";
+import { and, count, eq, exists, inArray, lte, or, sql } from "drizzle-orm";
 import { CACHE } from "../caching.ts";
 import type { ApiContext, App } from "../context.ts";
 import { isListed } from "../directory.ts";
 import { readEngine } from "../engine.ts";
+import { waitsForIssuer } from "../epoch-state.ts";
 import { answers } from "../openapi.ts";
 import { readHead } from "../page.ts";
 
@@ -47,7 +48,7 @@ export function addStatus(app: App, context: ApiContext): void {
         // One that names another publisher than Azara's of today doesn't wait for Azara. While the newest
         // factory isn't on chain, Azara goes on with the operators of the older ones.
         .innerJoin(factories, and(eq(factories.address, factory?.address ?? distributors.factory), eq(factories.publisher, distributors.publisher)))
-        .where(and(listed, eq(epochJobs.state, "held"))),
+        .where(and(listed, or(eq(epochJobs.state, "held"), waitsForIssuer(db)))),
       db
         .select({
           total: count(),

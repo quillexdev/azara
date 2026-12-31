@@ -111,7 +111,7 @@ function statsOf(entries) {
   return {
     distributors: entries.length, epochsOpened: opened.length,
     claimed: [...claimed.values()].map(({ asset, amount }) => ({ asset, amount: String(amount) })),
-    latestOpenEpoch: latest === undefined ? null : { distributor: latest.distributor, epochId: latest.id },
+    latestOpenEpoch: latest === undefined ? null : { distributor: latest.distributor, epochId: latest.id, claimableAt: latest.claimableAt },
   };
 }
 

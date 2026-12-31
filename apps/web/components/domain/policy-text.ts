@@ -1,7 +1,7 @@
 // The rules of a distributor in words. See docs/08 section 5.
-import type { Policy } from "@azara/protocol";
+import type { Address, FixedPolicy, Policy } from "@azara/protocol";
 import type { Asset, Recipients } from "@azara/protocol/api";
-import { amountText, countOf, everyText } from "@/lib/format.ts";
+import { amountText, countOf, everyText, partText } from "@/lib/format.ts";
 
 /** `Holders of ROSE` or `Fixed list`, for tables and headings. */
 export function recipientsText(recipients: Recipients): string {
@@ -33,4 +33,13 @@ export function policySentences(policy: Policy, recipients: Recipients, asset: A
     ...(excluded === 0 ? [] : [`${countOf(excluded, "address is", "addresses are")} excluded.`]),
     ...skipped,
   ];
+}
+
+/** Everybody on a fixed list with the part of the pool, the largest first. */
+export function partsOf({ shares }: Pick<FixedPolicy, "shares">): { account: Address; part: string }[] {
+  const sum = shares.reduce((all, { share }) => all + BigInt(share), 0n);
+  return shares
+    .map(({ account, share }) => ({ account, share: BigInt(share) }))
+    .sort((a, b) => Number(b.share > a.share) - Number(b.share < a.share))
+    .map(({ account, share }) => ({ account, part: partText(share, sum) }));
 }

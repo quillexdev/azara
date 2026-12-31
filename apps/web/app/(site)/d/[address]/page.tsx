@@ -9,7 +9,7 @@ import { Figures } from "@/components/distributor/figures.tsx";
 import { FundingTable } from "@/components/distributor/funding-table.tsx";
 import { DistributorHead } from "@/components/distributor/head.tsx";
 import { NextEpochSection } from "@/components/distributor/next-epoch-section.tsx";
-import { runByAzara, servedBy } from "@/components/distributor/next-epoch.ts";
+import { forecastOf, runByAzara, servedBy } from "@/components/distributor/next-epoch.ts";
 import { PendingChanges } from "@/components/distributor/pending-changes.tsx";
 import { currentRules } from "@/components/distributor/rules.ts";
 import { SplitterGroups } from "@/components/distributor/splitter-groups.tsx";
@@ -90,14 +90,13 @@ export default async function DistributorPage({ params, searchParams }: Props) {
   }
   const [epochs, funding] = await lists;
   const { config } = await getSite();
-  const { asset, splitters, operators } = distributor;
+  const { asset, splitters } = distributor;
   const served = servedBy(distributor, config);
   const servedLater = distributor.pendingOperators === null ? null : runByAzara(distributor.pendingOperators, config);
   const now = chainTime(distributor.asOfTime);
   const { policy, recipients, since } = currentRules(distributor, now);
   // Otherwise the section about the next epoch says what stands in the way.
-  const isOnItsWay =
-    served.publisher && !operators.retired && distributor.maxPool !== "0" && distributor.hold === null && distributor.nextEpoch !== null;
+  const isOnItsWay = forecastOf(distributor, served) !== null;
 
   /** The link to another page of one list, while the other list stays where it is. */
   const pageOf = (list: keyof typeof cursors, cursor?: string): Route => {

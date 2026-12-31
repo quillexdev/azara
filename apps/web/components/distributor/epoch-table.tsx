@@ -46,11 +46,12 @@ export function EpochTable({ distributor, asset, epochs }: Props) {
   );
 }
 
-function Period({ periodStart, periodEnd, periodsCovered }: Item) {
+function Period({ periodStart, periodEnd, periodsCovered, rulesChangedAfter }: Item) {
   return (
     <>
       {periodText(periodStart, periodEnd)}
       {periodsCovered > 1 && <span className="block text-13 text-muted">covers {countOf(periodsCovered, "period")}</span>}
+      {rulesChangedAfter !== null && <span className="block text-13 text-warn">First by new rules</span>}
     </>
   );
 }

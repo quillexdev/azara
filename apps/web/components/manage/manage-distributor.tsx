@@ -52,7 +52,7 @@ export function ManageDistributor({ initial }: { initial: DistributorResponse })
           // Another owner starts with empty forms.
           <div key={wallet}>
             {isRetired && operatorsSection}
-            <EpochSection distributor={distributor} onChain={onChain} onChanged={refresh} />
+            <EpochSection config={config} distributor={distributor} onChain={onChain} onChanged={refresh} />
             <RulesSection config={config} distributor={distributor} onChain={onChain} onChanged={refresh} />
             <ProfileSection distributor={distributor} onChanged={refresh} />
             <TokensSection address={address} asset={asset} onChanged={refresh} owner={wallet} />

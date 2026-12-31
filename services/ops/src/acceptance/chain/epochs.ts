@@ -54,6 +54,7 @@ async function createAndCompare(world: ChainWorld, notes: Notes): Promise<void> 
     totals: { received: "0", claimed: "0", waiting: "0", available: "0" },
     nextEpoch: {
       periodStart: Number(terms.startAt), periodEnd: Number(terms.startAt + period), periodsCovered: 1, pool: "0", minPool: policy.minPool, belowMinimum: true,
+      rolledOver: null,
     },
     hold: null, indexing: null, splitters: [], epochCount: 0, maxPool: String(maxPool),
     createdAt: Number(timestamp), createdTx: receipt.transactionHash,

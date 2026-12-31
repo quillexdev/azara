@@ -1,6 +1,7 @@
 import type { Address } from "@azara/protocol";
 import type { EpochResponse } from "@azara/protocol/api";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { branchOf, DRAWN_PAYOUTS } from "@/components/branch/branch.ts";
@@ -96,7 +97,7 @@ export default async function EpochPage({ params, searchParams }: Props) {
   }
   const [{ data: distributor }, largest, payouts, { config }] = await parts;
   const isServed = distributor === null ? null : servedBy(distributor, config).publisher;
-  const facts = factsOf(epoch, distributor?.recipients ?? null);
+  const facts = factsOf(epoch);
   const page = epochPage(address, id);
   const nextCursor = payouts.data?.nextCursor ?? null;
 
@@ -124,9 +125,18 @@ export default async function EpochPage({ params, searchParams }: Props) {
               <h2 className="scroll-mt-6 text-28" id="payouts">
                 Payouts
               </h2>
-              <p className="text-muted">
+              <p className="max-w-measure text-muted">
                 {countOf(epoch.recipients, "payout")}
                 {epoch.recipients > 1 && ", the largest first"}.
+                {epoch.policy?.mode === "holders-twab" && (
+                  <>
+                    {" "}
+                    The pool is split in proportion to the average balances.{" "}
+                    <Link className="text-link" href={to("/docs/how-shares-are-calculated")}>
+                      How shares are calculated
+                    </Link>
+                  </>
+                )}
               </p>
             </div>
             {/* A form and not a link, because whoever follows a link expects a page. */}
@@ -169,7 +179,7 @@ export default async function EpochPage({ params, searchParams }: Props) {
           />
         </section>
       )}
-      <EpochDetails epoch={epoch} token={facts.token} />
+      <EpochDetails epoch={epoch} />
     </div>
   );
 }

@@ -78,8 +78,8 @@ export const statsResponse = z.object({
   distributors: count,
   epochsOpened: count,
   claimed: z.array(z.object({ asset: assetSchema, amount })),
-  /** The open epoch that the home page draws. */
-  latestOpenEpoch: z.object({ distributor: address, epochId: count }).nullable(),
+  /** The open epoch that opened last. The home page draws it, and /status names it. */
+  latestOpenEpoch: z.object({ distributor: address, epochId: count, claimableAt: seconds }).nullable(),
   ...asOf,
 });
 
@@ -156,6 +156,8 @@ export const distributorResponse = z.object({
       pool: amount,
       minPool: amount,
       belowMinimum: z.boolean(),
+      /** Why the periods named here join the one after them. Null while they can still get an epoch of their own. */
+      rolledOver: z.enum(["TOO_LITTLE", "NO_RECIPIENTS"]).nullable(),
     })
     .nullable(),
   hold: z.object({ code: z.enum(HOLD_CODES), periodStart: seconds, epochId: count.nullable() }).nullable(),
@@ -209,6 +211,8 @@ const epochCommon = {
   proposedAt: seconds,
   claimableAt: seconds.nullable(),
   expiresAt: seconds.nullable(),
+  /** Set on the first epoch by new rules: the last epoch before it, which went by other ones. Cancelled epochs don't count as that one. */
+  rulesChangedAfter: count.nullable(),
 };
 
 export const epochsResponse = pageOf(z.object(epochCommon));
@@ -225,6 +229,8 @@ export const epochResponse = z.object({
   dataHash: hash,
   policyHash: hash,
   policy: policySchema.nullable(),
+  /** Who gets paid by `policy`. The distributor can have other rules by now. */
+  payees: recipientsSchema,
   dust: amount,
   startBlock: amount,
   endBlock: amount,

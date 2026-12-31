@@ -1,7 +1,7 @@
 import "@/test/settings.ts";
 import type { StatusResponse } from "@azara/protocol/api";
 import { expect, test } from "vitest";
-import { blockText, headlineOf, lookOf, reportedText, SERVICES, shareText } from "./summary.ts";
+import { blockText, headlineOf, lookOf, noEpochText, reportedText, SERVICES, shareText } from "./summary.ts";
 
 type State = StatusResponse["services"][number]["state"];
 
@@ -45,6 +45,14 @@ test("one silence changes nothing, but after two minutes nobody knows how the se
 
 test("a service that the answer doesn't name is unknown, and never down", () => {
   expect(lookOf("attester", { services: [] }, "ok").text).toBe("Unknown");
+});
+
+test("names no epoch that nobody knows of, and says whether there ever was one", () => {
+  expect(noEpochText({ epochsOpened: 0 }, "ok")).toBe("None yet");
+  expect(noEpochText({ epochsOpened: 7 }, "ok")).toBe("None right now");
+  // The API can know the state of its services and still fail to count epochs.
+  expect(noEpochText(undefined, "none")).toBe("Unknown");
+  for (const contact of ["loading", "offline"] as const) expect(noEpochText(undefined, contact)).toBeNull();
 });
 
 test("counts from the clock of the server", () => {

@@ -1,28 +1,34 @@
 "use client";
 
-import type { StatusResponse } from "@azara/protocol/api";
+import type { StatsResponse, StatusResponse } from "@azara/protocol/api";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ENGINE_TEXT } from "@/components/content/values.ts";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
+import { Moment } from "@/components/ui/moment.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { StatusTag } from "@/components/ui/status-tag.tsx";
+import { shortAddress } from "@/lib/address.ts";
 import { settings } from "@/lib/config.ts";
 import { explainError } from "@/lib/errors.ts";
 import type { First } from "@/lib/first-answer.ts";
 import { countText, dayText, durationText } from "@/lib/format.ts";
-import { to } from "@/lib/pages.ts";
+import { epochPage, to } from "@/lib/pages.ts";
 import type { Contact } from "./contact.ts";
 import { Freshness, Headline, SILENT } from "./headline.tsx";
 import { Fact, Facts, Report, Section } from "./report.tsx";
-import { blockText, headlineOf, lookOf, reportedText, SERVICES, shareText } from "./summary.ts";
+import { blockText, headlineOf, lookOf, noEpochText, reportedText, SERVICES, shareText } from "./summary.ts";
 import { useLive } from "./use-live.ts";
+import type { Live } from "./use-live.ts";
+
+type Props = { first: First<StatusResponse>; firstStats: First<StatsResponse> };
 
 /** How Azara's services are doing, and how that changes while the page is open. */
-export function SystemStatus({ first }: { first: First<StatusResponse> }) {
+export function SystemStatus({ first, firstStats }: Props) {
   const { data: status, contact, answeredAt, error, retry } = useLive("status", askStatus, first);
+  const stats = useLive("stats", askStats, firstStats);
   const headline = status === undefined ? null : headlineOf(status, contact);
   if (contact === "none") {
     return (
@@ -43,7 +49,7 @@ export function SystemStatus({ first }: { first: First<StatusResponse> }) {
       <Services contact={contact} status={status} />
       <div className="grid gap-x-12 gap-y-18 lg:grid-cols-2">
         <Chain status={status} />
-        <Epochs status={status} />
+        <Epochs stats={stats} status={status} />
       </div>
       {status !== undefined && <SecondEngine status={status} />}
     </Report>
@@ -54,6 +60,11 @@ export function SystemStatus({ first }: { first: First<StatusResponse> }) {
 async function askStatus(signal: AbortSignal): Promise<StatusResponse> {
   const { api } = await import("@/lib/api.ts");
   return await api.status({ signal });
+}
+
+async function askStats(signal: AbortSignal): Promise<StatsResponse> {
+  const { api } = await import("@/lib/api.ts");
+  return await api.stats({ signal });
 }
 
 type Status = { status: StatusResponse | undefined };
@@ -125,10 +136,24 @@ function Chain({ status }: Status) {
   );
 }
 
-function Epochs({ status }: Status) {
+/** The place of the text is as large as the text: two lines on a phone, and one everywhere else. */
+function LatestEpoch({ data, contact }: Live<StatsResponse>) {
+  const latest = data?.latestOpenEpoch ?? null;
+  if (latest === null) return noEpochText(data, contact) ?? <Skeleton className="h-[3em] w-72 sm:h-[1.5em] sm:w-96" />;
+  const { distributor, epochId, claimableAt } = latest;
+  return (
+    <>
+      <Link className="text-link" href={epochPage(distributor, epochId)}>{`Epoch ${epochId} of ${shortAddress(distributor)}`}</Link>, open since{" "}
+      <Moment at={claimableAt} />
+    </>
+  );
+}
+
+function Epochs({ status, stats }: Status & { stats: Live<StatsResponse> }) {
   return (
     <Section title="Epochs">
       <Facts>
+        <Fact label="Latest epoch"><LatestEpoch {...stats} /></Fact>
         <Fact label="Opened on time">{valueOf(status, ({ metrics }) => shareText(metrics.onTimeEpochs, metrics.totalEpochs))}</Fact>
         <Fact label="Same result when computed again">
           {valueOf(status, ({ metrics }) => shareText(metrics.recomputeMatches, metrics.recomputeChecks))}

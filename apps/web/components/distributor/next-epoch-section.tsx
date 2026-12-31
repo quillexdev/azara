@@ -11,7 +11,7 @@ import { StatusTag } from "@/components/ui/status-tag.tsx";
 import { countOf } from "@/lib/format.ts";
 import { HOLD_TEXT } from "@/lib/hold-text.ts";
 import { epochPage, PAGES, to } from "@/lib/pages.ts";
-import { nextPeriod } from "./next-epoch.ts";
+import { nextPeriod, NOBODY_TO_PAY } from "./next-epoch.ts";
 import type { NextPeriod, Served } from "./next-epoch.ts";
 
 type Props = {
@@ -124,7 +124,7 @@ type PoolProps = {
   period: NextPeriod;
 };
 
-function Pool({ distributor: { asset, totals, maxPool }, next: { pool, minPool, belowMinimum }, period }: PoolProps) {
+function Pool({ distributor: { asset, totals, maxPool }, next: { periodEnd, pool, minPool, belowMinimum, rolledOver }, period }: PoolProps) {
   if (belowMinimum) {
     return (
       <Text>
@@ -134,10 +134,13 @@ function Pool({ distributor: { asset, totals, maxPool }, next: { pool, minPool, 
     );
   }
   if (pool === "0") return <Text>No funds have arrived for it yet. A period without funds joins the next one.</Text>;
+  const hadNobody = rolledOver === "NO_RECIPIENTS";
+  if (hadNobody && period.phase === "rolling") return <Text>The last period ended on <Moment at={periodEnd} />. {NOBODY_TO_PAY}</Text>;
   return (
     <Text>
       {period.phase === "preparing" ? "It pays out about " : "If the period ended now, the epoch would pay out "}
-      <Amount asset={asset} className="font-medium" value={pool} />.
+      <Amount asset={asset} className="font-medium" value={pool} />
+      {hadNobody && ", unless nobody would get a payout again"}.
       {BigInt(totals.available) > BigInt(maxPool) && " One epoch can't pay out more. The rest stays for the next one."}
     </Text>
   );
@@ -164,7 +167,7 @@ function Preparing({ last, period }: { last: Props["last"]; period: Extract<Next
 function SeveralPeriods({ count, hasTransfers }: { count: number; hasTransfers: boolean }) {
   return (
     <Text>
-      It covers {countOf(count, "period")}.
+      The next epoch covers {countOf(count, "period")}.
       {hasTransfers && " If their transfers don't fit into one epoch, it covers as many of these periods as fit, and pays out their part of the funds. The next epochs cover the rest."}
     </Text>
   );

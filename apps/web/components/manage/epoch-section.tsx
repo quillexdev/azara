@@ -1,7 +1,9 @@
 "use client";
 
-import type { DistributorResponse, EpochState } from "@azara/protocol/api";
+import type { ConfigResponse, DistributorResponse, EpochState } from "@azara/protocol/api";
+import Link from "next/link";
 import { useState } from "react";
+import { forecastOf, nextPeriod, NOBODY_TO_PAY, servedBy } from "@/components/distributor/next-epoch.ts";
 import { EpochStatus } from "@/components/domain/statuses.tsx";
 import { SendButton } from "@/components/domain/send-button.tsx";
 import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
@@ -11,6 +13,8 @@ import { Dialog } from "@/components/ui/dialog.tsx";
 import { api } from "@/lib/api.ts";
 import { amountText, dateText, periodText } from "@/lib/format.ts";
 import { HOLD_TEXT } from "@/lib/hold-text.ts";
+import { epochPage } from "@/lib/pages.ts";
+import { useNow } from "@/lib/use-now.ts";
 import { Action, loadCalls } from "./action.tsx";
 import { stoppable } from "./catch-up.ts";
 import type { LatestEpoch, OnChain } from "./on-chain.ts";
@@ -18,10 +22,10 @@ import { Section } from "./section.tsx";
 import { newDeadline, retryMessage } from "./signed.ts";
 import { useSigned } from "./use-signed.ts";
 
-type Props = { distributor: DistributorResponse; onChain: OnChain; onChanged: () => void };
+type Props = { distributor: DistributorResponse; onChain: OnChain; config: ConfigResponse; onChanged: () => void };
 
 /** The epoch that hasn't opened for claims yet, or the period that waits for the issuer. */
-export function EpochSection({ distributor, onChain, onChanged }: Props) {
+export function EpochSection({ distributor, onChain, config, onChanged }: Props) {
   const { hold, address } = distributor;
   const epoch = stoppable(onChain);
   return (
@@ -31,23 +35,50 @@ export function EpochSection({ distributor, onChain, onChanged }: Props) {
       ) : hold?.code === "CANCELLED_BY_ISSUER" && hold.epochId !== null ? (
         <Again address={address} hold={{ epochId: hold.epochId, periodStart: hold.periodStart }} onChanged={onChanged} />
       ) : (
-        <p className="max-w-measure">
-          {hold !== null && `${HOLD_TEXT[hold.code]} `}
-          There is nothing to stop right now. You can stop an epoch from its proposal until claims open.
-        </p>
+        <>
+          <p className="max-w-measure">
+            {hold !== null && `${HOLD_TEXT[hold.code]} `}
+            There is nothing to stop right now. You can stop an epoch from its proposal until claims open.
+          </p>
+          <LastPeriod config={config} distributor={distributor} onChain={onChain} />
+        </>
       )}
     </Section>
   );
 }
 
-function Stoppable({ distributor: { address, asset }, epoch, onChanged }: Omit<Props, "onChain"> & { epoch: LatestEpoch }) {
+/** What becomes of the last period while it has no epoch. */
+function LastPeriod({ distributor, config, onChain }: Omit<Props, "onChanged">) {
+  const now = useNow();
+  const next = forecastOf(distributor, servedBy(distributor, config));
+  // For some seconds after a stop, the API still speaks of the period that would have come next.
+  if (now === null || next === null || next.periodStart !== onChain.nextPeriodStart) return null;
+  const period = nextPeriod(next, now);
+  if (period.phase === "preparing") {
+    return (
+      <p className="max-w-measure">
+        The last period ended on {dateText(period.since)}. Its epoch is being prepared, and appears here once it is proposed.
+      </p>
+    );
+  }
+  if (period.phase !== "rolling" || next.rolledOver !== "NO_RECIPIENTS") return null;
+  return <p className="max-w-measure">The last period ended on {dateText(next.periodEnd)}. {NOBODY_TO_PAY}</p>;
+}
+
+type StoppableProps = Pick<Props, "distributor" | "onChanged"> & { epoch: LatestEpoch };
+
+function Stoppable({ distributor: { address, asset, epochCount }, epoch, onChanged }: StoppableProps) {
   const [isOpen, setIsOpen] = useState(false);
   const { id, status, total, periodStart, periodEnd } = epoch;
+  const name = `Epoch ${id}`;
   return (
     <>
       <EpochStatus status={status.toLowerCase() as EpochState} />
       <p className="max-w-measure wrap-anywhere">
-        Epoch {id} pays out <Amount asset={asset} value={total} /> for {periodText(periodStart, periodEnd)}. {outlook(epoch)}
+        {/* The chain knows an epoch some seconds before it has a page. */}
+        {id > epochCount ? name : <Link className="text-link" href={epochPage(address, id)}>{name}</Link>}{" "}
+        {status === "Stale" ? "was meant to pay out" : "pays out"} <Amount asset={asset} value={total} /> for {periodText(periodStart, periodEnd)}.{" "}
+        {outlook(epoch)}
       </p>
       <Button onClick={() => { setIsOpen(true); }} variant="danger">Stop this epoch</Button>
       <Dialog isOpen={isOpen} onClose={() => { setIsOpen(false); }} title={`Stop epoch ${id}?`}>

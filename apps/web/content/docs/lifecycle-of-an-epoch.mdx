@@ -9,7 +9,7 @@ An epoch is one payout round. It covers one stretch of time, splits one pool, an
 | Open | Recipients can claim. Nobody can stop the epoch anymore | Ended |
 | Ended | The claim window is over, so claims no longer work | Closed |
 | Closed | What nobody claimed has been released for a later epoch | Nothing |
-| Cancelled | The epoch was stopped before claims opened, and its funds were released | Nothing |
+| Cancelled | The epoch was stopped before claims opened, and its funds went back to the pool | Nothing |
 | Expired proposal | The attester didn't confirm it within <StaleAfter/> | Cancelled |
 
 An epoch keeps its number, also when it is cancelled. If the same period is proposed again, it gets the next number, and Azara may delete the ledger of the cancelled epoch.

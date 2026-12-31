@@ -8,6 +8,7 @@
 import { readFile } from "node:fs/promises";
 import { computeEpoch, keccak256Hex, readLedgerHeader, writeLedger } from "@azara/protocol";
 import { chromium, expect as base } from "@playwright/test";
+import { getAddress } from "viem";
 import { address, VISITOR } from "../../apps/web/test/fixture-world.mjs";
 
 const { SITE_URL, WALLET_SCRIPT } = process.env;
@@ -21,7 +22,9 @@ const ROSE = address("distributor Rose Garden");
 const FERN = address("distributor The Fern and Bracken Exchange Fee Return");
 const SAGE = address("distributor Sage Collective");
 const FOXGLOVE = address("distributor Foxglove");
-const [MEADOW_5, MEADOW_6, MEADOW_7] = [5, 6, 7].map((number) => address(`distributor Meadow ${number}`));
+const LARKSPUR = address("distributor Larkspur");
+const PRIMROSE = address("distributor Primrose");
+const [MEADOW_5, MEADOW_6, MEADOW_7, MEADOW_9, MEADOW_10, MEADOW_11] = [5, 6, 7, 9, 10, 11].map((number) => address(`distributor Meadow ${number}`));
 const ROSE_6 = `/d/${ROSE}/epochs/6`;
 
 const get = async (path) => await (await fetch(`${API}/v1${path}`)).json();
@@ -54,6 +57,9 @@ async function open(path, { hasWallet = false, waitUntil = "load", prepare, ...o
 const recompute = (page) => page.getByRole("button", { name: "Recompute" }).first();
 const says = (page, text) => expect(page.getByText(text, { exact: true }).first()).toBeVisible();
 const rows = (page, caption) => page.getByRole("table", { name: caption, exact: true }).getByRole("row");
+/** Every address that can be copied there, from top to bottom. */
+const addressesIn = (place) =>
+  place.getByRole("button", { name: /^Copy/ }).evaluateAll((buttons) => buttons.map(({ title }) => title.toLowerCase()));
 
 async function saved(page, press) {
   const [download] = await Promise.all([page.waitForEvent("download"), press()]);
@@ -296,6 +302,135 @@ const flows = {
     await page.goto(`/d/${MEADOW_7}`);
     await expect(page.getByRole("heading", { name: /^New rules apply to the first period that starts after .+ UTC\.$/ })).toBeVisible();
     await expect(current).toContainText("holders of ROSE share the pool");
+    return page;
+  },
+  async "names whoever gets paid, also without JavaScript"() {
+    const page = await open(`/d/${SAGE}`, { javaScriptEnabled: false });
+    const rules = page.getByRole("region", { name: "Rules", exact: true });
+    await rules.getByText("Show recipients").click();
+    await expect(rules.getByRole("listitem")).toHaveText([/50%$/, /35%$/, /15%$/]);
+    expect(await addressesIn(rules)).toEqual([VISITOR, address("sage a"), address("sage b")]);
+    // A list of 500 is text. A thousand buttons would make the page slow.
+    await page.goto(`/d/${PRIMROSE}`);
+    const { policy: { shares } } = await get(`/distributors/${PRIMROSE}`);
+    const largestFirst = shares.toSorted((a, b) => Number(BigInt(b.share) - BigInt(a.share)));
+    await rules.getByText("Show recipients").click();
+    await expect(rules.getByRole("listitem")).toHaveText(largestFirst.map(({ account }) => new RegExp(`^${getAddress(account)}<?[\\d.]+%$`)));
+    await expect(rules.getByRole("listitem").getByRole("button")).toHaveCount(0);
+    await page.goto(`/d/${LARKSPUR}`);
+    const { policy } = await get(`/distributors/${LARKSPUR}`);
+    await expect(rules).toContainText("holders of ROSE share the pool");
+    expect(await addressesIn(rules)).toEqual([policy.token]);
+    await rules.getByText("Show excluded addresses").click();
+    expect(await addressesIn(rules)).toEqual([policy.token, ...policy.exclude]);
+    return page;
+  },
+  async "shows that new rules pay the holders of another token with the same symbol"() {
+    const page = await open(`/d/${LARKSPUR}`);
+    const { policy, pendingPolicy } = await get(`/distributors/${LARKSPUR}`);
+    await page.getByText("See what changes").click();
+    const payees = rows(page, "Rules now and after the change").nth(1);
+    await expect(payees).toContainText("Changed");
+    // Somebody can find an address that looks the same in short.
+    await expect(payees.getByRole("cell")).toHaveText([policy.token, pendingPolicy.policy.token].map((token) => new RegExp(`Holders of ROSE.*${getAddress(token)}`)));
+    expect(await addressesIn(payees)).toEqual([policy.token, pendingPolicy.policy.token]);
+    const [added] = pendingPolicy.policy.exclude.filter((account) => !policy.exclude.includes(account));
+    const [removed] = policy.exclude.filter((account) => !pendingPolicy.policy.exclude.includes(account));
+    const excluded = rows(page, "Excluded addresses that change");
+    await expect(excluded).toHaveCount(3);
+    await expect(excluded.nth(1).getByRole("cell")).toHaveText([/Not excluded$/, /Excluded$/]);
+    await expect(excluded.nth(2).getByRole("cell")).toHaveText([/Excluded$/, /Not excluded$/]);
+    expect([await addressesIn(excluded.nth(1)), await addressesIn(excluded.nth(2))]).toEqual([[added], [removed]]);
+    return page;
+  },
+  async "names the shares that change the most, and all of them"() {
+    const page = await open(`/d/${PRIMROSE}`);
+    await page.getByText("See what changes").click();
+    const most = rows(page, "Shares that change the most");
+    await expect(most).toHaveCount(11);
+    await expect(most.nth(1).getByRole("rowheader")).toContainText(getAddress(address("primrose 509")));
+    await expect(most.nth(1).getByRole("cell").first()).toContainText("Not on the list");
+    // The sum of all shares is another one, so nobody keeps the same part.
+    await says(page, "500 more addresses differ.");
+    await page.getByText("Show all 510 addresses").click();
+    const all = rows(page, "All shares that change");
+    await expect(all).toHaveCount(511);
+    await expect(all.nth(1).getByRole("rowheader")).toHaveText(getAddress(address("primrose 509")));
+    return page;
+  },
+  async "marks the first epoch by new rules for good"() {
+    const page = await open(`/d/${LARKSPUR}`);
+    // The issuer has stopped the first one, so the next one carries the mark as well.
+    const marked = rows(page, "Epochs").filter({ hasText: "First by new rules" });
+    await expect(marked.getByRole("link")).toHaveText([/^Epoch\s4$/, /^Epoch\s3$/]);
+    await page.goto(`/d/${LARKSPUR}/epochs/4`);
+    await says(page, "The rules changed before this epoch. Epoch 2 went by other ones.");
+    await page.getByRole("link", { name: "Epoch 2", exact: true }).click();
+    await expect(page).toHaveURL(`/d/${LARKSPUR}/epochs/2`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Epoch 2");
+    await expect(page.getByText(/^The rules changed before this epoch\./)).toHaveCount(0);
+    return page;
+  },
+  async "names the token of an older epoch, whatever the rules of today say"() {
+    const { payees: { token } } = await get(`/distributors/${LARKSPUR}/epochs/2`);
+    expect(token.address).not.toBe((await get(`/distributors/${LARKSPUR}`)).recipients.token.address);
+    const page = await open(`/d/${LARKSPUR}/epochs/2`);
+    const table = rows(page, /^Payouts/);
+    await expect(table.first().getByRole("columnheader")).toHaveText(["Recipient", "Average balance", "Amount", "Claim"]);
+    await expect(table.nth(1).getByRole("cell").nth(1)).toHaveText(/ROSE$/);
+    await page.getByText("Rules of this epoch").click();
+    await expect(page.getByText(/holders of ROSE share the pool/)).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Copy token/ })).toHaveAttribute("title", getAddress(token.address));
+    const [recipient] = await addressesIn(table.nth(1));
+    const share = page.getByText(/^Your share: [\d.,]+ ETH\. Your average balance was [\d.,]+ ROSE\.$/);
+    for (const path of [null, `/verify?epoch=${LARKSPUR}/2`]) {
+      if (path !== null) await page.goto(path);
+      await recompute(page).click();
+      await says(page, "Match");
+      await page.getByRole("textbox", { name: "Look up an address in the result" }).fill(recipient);
+      await expect(share).toBeVisible();
+    }
+    return page;
+  },
+  async "says what becomes of a period that has joined the next one"() {
+    const page = await open(`/d/${MEADOW_9}`);
+    const next = page.getByRole("region", { name: "Next epoch", exact: true });
+    await expect(next).toContainText("This period ends in");
+    await expect(next.getByText(/^The last period ended on .+\. By these rules, nobody would have got a payout, so this period joins the next one\.$/)).toBeVisible();
+    await expect(next).toContainText("The next epoch covers 2 periods.");
+    await expect(next).not.toContainText("Being prepared");
+    await page.goto(`/d/${MEADOW_10}`); // too little when it ended, and enough by now
+    await expect(next).toContainText("This period ends in");
+    await expect(next).toContainText("If the period ended now, the epoch would pay out 0.003 ETH.");
+    await expect(next).not.toContainText("Being prepared");
+    await page.goto(`/d/${MEADOW_11}`); // the next one is over as well
+    await expect(next).toContainText("Being prepared");
+    await expect(next).toContainText("It pays out about 0.003 ETH, unless nobody would get a payout again.");
+    await expect(next).toContainText("This usually takes less than half an hour.");
+    await expect(next).toContainText("The next epoch covers 2 periods.");
+    return page;
+  },
+  async "warns that new rules share what the last epoch before them can't pay out"() {
+    const page = await open(`/d/${LARKSPUR}`); // takes effect in some days
+    const text = (words) => page.getByText(words).filter({ visible: true });
+    await expect(text(/ If more funds are waiting than the last epoch before them can pay out, the new rules share the rest\. /)).toHaveCount(1);
+    await page.goto(`/d/${MEADOW_7}`); // is due, but the period is still an old one
+    await expect(text(/ If more funds are waiting than the last epoch before them can pay out, the new rules share the rest\. /)).toHaveCount(1);
+    await page.goto(`/d/${MEADOW_6}`); // count already
+    await expect(text(/ If more funds were waiting than the last epoch before them could pay out, the new rules share the rest\. /)).toHaveCount(1);
+    return page;
+  },
+  async "explains the payouts of holders, and what became of a stopped epoch"() {
+    const page = await open(ROSE_6);
+    const guide = page.getByRole("main").getByRole("link", { name: "How shares are calculated", exact: true });
+    await expect(page.getByText(/^[\d,]+ payouts, the largest first\. The pool is split in proportion to the average balances\. How shares are calculated$/)).toBeVisible();
+    await guide.click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("How shares are calculated");
+    await page.goto(`/d/${SAGE}/epochs/1`); // its table shows the fixed shares
+    await says(page, "3 payouts, the largest first.");
+    await expect(guide).toHaveCount(0);
+    await page.goto(`/d/${LARKSPUR}/epochs/3`);
+    await says(page, "The epoch was stopped before claims opened, and its funds went back to the pool.");
     return page;
   },
   async "saves every payout as a table"() {

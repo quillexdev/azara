@@ -121,9 +121,11 @@ function NewRules({ change: { policy, recipients, policyHash, effectiveAt }, dis
   );
 }
 
-/** When new rules begin to count, in the words of the guide. */
+/** When new rules begin to count, and what they share, in the words of the guide. */
 function startText(isDue: boolean, isDone: boolean): string {
-  if (isDone) return "They count for the period that began then. Earlier epochs keep the old ones.";
+  if (isDone) {
+    return "They count for the period that began then. Earlier epochs keep the old ones. If more funds were waiting than the last epoch before them could pay out, the new rules share the rest.";
+  }
   const start = isDue ? "They start right after an epoch that covers everything before them." : "They apply to the first period that starts after that.";
-  return `${start} They never change an epoch that exists or a period that has already started.`;
+  return `${start} They never change an epoch that exists or a period that has already started. If more funds are waiting than the last epoch before them can pay out, the new rules share the rest.`;
 }

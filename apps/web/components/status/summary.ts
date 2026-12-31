@@ -1,6 +1,6 @@
 // What the status page says about an answer of GET /v1/status. docs/07 section 3 has the limits behind
 // each state.
-import type { StatusResponse } from "@azara/protocol/api";
+import type { StatsResponse, StatusResponse } from "@azara/protocol/api";
 import { listText } from "@/components/content/values.ts";
 import { CANNOT_LOAD, CONTRACTS_NOT_LIVE } from "@/lib/errors.ts";
 import { agoText, amountText, countText } from "@/lib/format.ts";
@@ -70,6 +70,12 @@ export function reportedText(name: Service["name"], { services }: Pick<StatusRes
 
 export function blockText(block: string): string {
   return block === "0" ? "None yet" : amountText(block, 0).exact;
+}
+
+/** What stands in the place of the latest epoch while no epoch is open. Null as long as the answer is on its way. */
+export function noEpochText(stats: Pick<StatsResponse, "epochsOpened"> | undefined, contact: Contact): string | null {
+  if (stats === undefined) return contact === "none" ? UNKNOWN.text : null;
+  return stats.epochsOpened === 0 ? "None yet" : "None right now";
 }
 
 /** `52 of 53` */

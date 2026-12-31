@@ -26,12 +26,21 @@ export function laterText(before: Served, { publisher, attester }: Served): stri
 }
 
 type Forecast = NonNullable<DistributorResponse["nextEpoch"]>;
+type Distributor = Pick<DistributorResponse, "operators" | "maxPool" | "hold" | "nextEpoch">;
+
+/** What Azara makes the next epoch from. Null when it makes none for now, and then something else has to be said. */
+export function forecastOf({ operators, maxPool, hold, nextEpoch }: Distributor, served: Served): Forecast | null {
+  return served.publisher && !operators.retired && maxPool !== "0" && hold === null ? nextEpoch : null;
+}
+
+/** Follows the end of the period that it is about. The minimum payout and excluded addresses can both be the reason. */
+export const NOBODY_TO_PAY = "By these rules, nobody would have got a payout, so this period joins the next one.";
 
 export type NextPeriod =
   /** The distributor is new, and its first period hasn't begun. */
   | { phase: "ahead"; clock: number; periods: 1 }
   | { phase: "running"; clock: number; periods: 1 }
-  /** Periods are over, but there isn't enough to pay. They join the one that is running, which ends at `clock`. */
+  /** Periods are over that had too little to pay out, or nobody to pay. They join the one that is running, which ends at `clock`. */
   | { phase: "rolling"; clock: number; periods: number }
   /** Periods are over, and the epoch that covers them is on its way. */
   | { phase: "preparing"; since: number; periods: number; isLate: boolean };
@@ -43,13 +52,16 @@ const USUAL_WAIT = 3_600;
  * The API describes the periods that are over up to its last safe block, and otherwise the running
  * one. Which of them it is only shows in the time. `now` is the time on the chain.
  */
-export function nextPeriod({ periodStart, periodEnd, periodsCovered, pool, belowMinimum }: Forecast, now: number): NextPeriod {
+export function nextPeriod({ periodStart, periodEnd, periodsCovered, pool, belowMinimum, rolledOver }: Forecast, now: number): NextPeriod {
   if (now < periodStart) return { phase: "ahead", clock: periodStart, periods: 1 };
   if (now < periodEnd) return { phase: "running", clock: periodEnd, periods: 1 };
-  if (!belowMinimum && pool !== "0") {
-    return { phase: "preparing", since: periodEnd, periods: periodsCovered, isLate: now - periodEnd > USUAL_WAIT };
-  }
   const length = (periodEnd - periodStart) / periodsCovered;
-  const joined = Math.floor((now - periodEnd) / length) + 1;
-  return { phase: "rolling", clock: periodEnd + joined * length, periods: periodsCovered + joined };
+  const newestEnd = periodEnd + Math.floor((now - periodEnd) / length) * length;
+  const isEnough = !belowMinimum && pool !== "0";
+  // Funds that came in after a period had joined the next one wait for the end of that one.
+  if (isEnough && (rolledOver === null || newestEnd > periodEnd)) {
+    const since = rolledOver === null ? periodEnd : newestEnd;
+    return { phase: "preparing", since, periods: (since - periodStart) / length, isLate: now - since > USUAL_WAIT };
+  }
+  return { phase: "rolling", clock: newestEnd + length, periods: (newestEnd - periodStart) / length + 1 };
 }

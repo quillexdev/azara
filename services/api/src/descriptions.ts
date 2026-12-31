@@ -48,8 +48,9 @@ export const SCHEMA_TEXTS: Record<string, string> = {
   "Stats.distributors": "How many distributors the directory has.",
   "Stats.epochsOpened": "Epochs whose payouts could be claimed at some time.",
   "Stats.claimed": "What recipients have claimed, by asset.",
-  "Stats.latestOpenEpoch": "The newest epoch that is open for claims now.",
+  "Stats.latestOpenEpoch": "The one that opened last, of all epochs that are open for claims now and whose ledger Azara has.",
   "Stats.latestOpenEpoch.epochId": "The number of the epoch.",
+  "Stats.latestOpenEpoch.claimableAt": "When it opened for claims.",
 
   EpochStatus:
     "`proposed`: waits for the attester. `stale`: waited too long, anybody can cancel it. `review`: the owner can still stop it. `open`: can be claimed. `ended`: the time to claim is over. `closed`: what nobody claimed went back to the pool. `cancelled`: nothing was paid.",
@@ -105,6 +106,8 @@ export const SCHEMA_TEXTS: Record<string, string> = {
   "Distributor.nextEpoch.pool": "What the epoch would pay out if the period ended now.",
   "Distributor.nextEpoch.belowMinimum":
     "Whether `pool` is below the minimum of the rules, so that the period is joined with the next one. The last epoch before new rules doesn't wait for the minimum.",
+  "Distributor.nextEpoch.rolledOver":
+    "Set when the periods named here are over and get no epoch of their own. They join the period that is running now, and are looked at again when that one is over. `TOO_LITTLE`: when they ended, there was too little to pay out. `NO_RECIPIENTS`: by these rules, nobody would have got a payout. Null while an epoch can still come for them.",
   "Distributor.hold": "Why Azara doesn't propose the next epoch.",
   "Distributor.hold.code":
     "`POLICY_UNKNOWN`: nobody has uploaded the rules. `POLICY_MISMATCH`: the rules name another asset or chain. `CAPACITY_EXCEEDED`: more transfers or recipients than one epoch can hold. `RECONCILIATION_FAILED`: the balances of the token don't match its transfers. `CANCELLED_BY_ISSUER`: the owner cancelled the epoch and can ask for another one. `ATTESTER_REJECTED`: the two engines got different results.",
@@ -128,6 +131,7 @@ export const SCHEMA_TEXTS: Record<string, string> = {
   Epoch: "Everything about one epoch.",
   "Epoch.root": "The Merkle root that the contract checks every claim against.",
   "Epoch.dataHash": "The keccak256 hash of the ledger, which is also its address under `/v1/ledgers`.",
+  "Epoch.payees": "Who gets paid by `policy`, the rules of this epoch. The distributor can have other rules by now.",
   "Epoch.dust": "What rounding and the smallest payout of the rules left in the pool.",
   "Epoch.startBlock": "The first block of the period.",
   "Epoch.endBlock": "The first block after the period.",
@@ -262,6 +266,8 @@ export const FIELD_TEXTS: Record<string, string> = {
   claimedCount: "How many of them have claimed.",
   claimableAt: "When claims open, or null until the attester has confirmed the epoch.",
   expiresAt: "When claims end, or null until the attester has confirmed the epoch.",
+  rulesChangedAfter:
+    "Set on the first epoch by new rules: the number of the last epoch before it, which went by other ones. Null while the rules stay the same. Cancelled epochs are passed over, so when the first epoch by new rules is cancelled, the next one has this as well.",
   asOfBlock: "The block that this answer describes.",
   asOfTime: "The time of that block.",
   nextCursor: "Pass it as `cursor` to get the next page. Null on the last page.",

@@ -1,4 +1,4 @@
-import { ISSUER } from "@azara/chain/testing/azara";
+import { ATTESTER, ISSUER } from "@azara/chain/testing/azara";
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
 import { tokenStream } from "@azara/db";
@@ -56,6 +56,7 @@ describe("a distributor", () => {
       totals: { received: "0", claimed: "0", waiting: "0", available: "0" },
       nextEpoch: {
         periodStart: Number(startAt), periodEnd: Number(startAt + PERIOD), periodsCovered: 1, pool: "0", minPool: "1000", belowMinimum: true,
+        rolledOver: null,
       },
       hold: null, indexing: null,
       splitters: [{
@@ -179,12 +180,41 @@ describe("the next epoch", () => {
   it("is the running period, and then all periods that have ended", async () => {
     const { address, startAt } = await world.open(policy, { fund: 3n * ETHER });
     const next = async () => (await read(address)).nextEpoch;
-    const running = { periodStart: Number(startAt), periodEnd: Number(startAt + PERIOD), periodsCovered: 1, minPool: "1000", belowMinimum: false };
+    const running = {
+      periodStart: Number(startAt), periodEnd: Number(startAt + PERIOD), periodsCovered: 1, minPool: "1000", belowMinimum: false, rolledOver: null,
+    };
     expect(await next()).toEqual({ ...running, pool: String(2n * ETHER) }); // the most for one epoch
     await chain.wait(PERIOD);
     expect(await next()).toMatchObject(running);
     await chain.wait(2n * PERIOD);
     expect(await next()).toMatchObject({ periodStart: Number(startAt), periodEnd: Number(startAt + 3n * PERIOD), periodsCovered: 3 });
+  });
+
+  it("says that a period has joined the next one, until that is over too", async () => {
+    const { address, startAt } = await world.open(policy);
+    await chain.wait(PERIOD);
+    await world.index();
+    const next = async () => (await read(address)).nextEpoch;
+    const change = (values: Partial<typeof epochJobs.$inferInsert>) => world.db.update(epochJobs).set(values).where(eq(epochJobs.distributor, address));
+    // The publisher has found too little when the period ended. What came in later doesn't change that.
+    await world.db.insert(epochJobs).values({ distributor: address, periodStart: startAt, periodEnd: startAt + PERIOD, state: "rolled_over" });
+    expect(await next()).toMatchObject({ periodsCovered: 1, pool: String(ETHER), belowMinimum: false, rolledOver: "TOO_LITTLE" });
+    await change({ lastErrorCode: "NO_RECIPIENTS" });
+    expect(await next()).toMatchObject({ periodsCovered: 1, rolledOver: "NO_RECIPIENTS" });
+    expect((await read(address)).hold).toBeNull();
+    // With the next period, the publisher tries again.
+    await chain.wait(PERIOD);
+    expect(await next()).toMatchObject({ periodsCovered: 2, rolledOver: null });
+    await change({ periodEnd: startAt + 2n * PERIOD });
+    expect(await next()).toMatchObject({ periodsCovered: 2, rolledOver: "NO_RECIPIENTS" });
+    await change({ state: "building" });
+    expect(await next()).toMatchObject({ rolledOver: null });
+    // Other operators make up their own minds.
+    await change({ state: "rolled_over" });
+    await asIssuer(address, "scheduleRoles", [chain.address(5), chain.address(6)]);
+    await chain.wait(120);
+    await asIssuer(address, "applyRoles");
+    expect(await next()).toMatchObject({ rolledOver: null });
   });
 
   it("starts where the last one ended", async () => {
@@ -248,6 +278,33 @@ describe("what holds up the next epoch", () => {
     expect(await hold()).toBeNull();
     await world.db.update(epochJobs).set({ state: "held", periodStart: startAt - PERIOD }).where(eq(epochJobs.distributor, address));
     expect(await hold()).toBeNull();
+  });
+
+  it("is the stop of the issuer at once, although the publisher only notes it in its next round", async () => {
+    // The first epoch of a distributor, as the publisher has left its job behind.
+    const propose = async () => {
+      const { address, startAt } = await world.open(policy);
+      await chain.wait(PERIOD);
+      await world.propose(address, policy, { id: 1, start: startAt, pool: ETHER });
+      await world.index();
+      await world.db.insert(epochJobs).values({ distributor: address, periodStart: startAt, periodEnd: startAt + PERIOD, state: "proposed", epochId: 1 });
+      const setState = (state: "built" | "proposed" | "building") =>
+        world.db.update(epochJobs).set({ state }).where(eq(epochJobs.distributor, address));
+      return { address, startAt, setState, hold: async () => (await read(address)).hold };
+    };
+    const { address, startAt, setState, hold } = await propose();
+    expect(await hold()).toBeNull();
+    await asIssuer(address, "cancel", [1n]);
+    for (const state of ["proposed", "built"] as const) {
+      await setState(state);
+      expect(await hold()).toEqual({ code: "CANCELLED_BY_ISSUER", periodStart: Number(startAt), epochId: 1 });
+    }
+    await setState("building"); // the issuer has asked for another one
+    expect(await hold()).toBeNull();
+    // What becomes of an epoch that the attester has refused is for the publisher to decide.
+    const refused = await propose();
+    await world.azara.call(ATTESTER, refused.address, distributorAbi, "cancel", [1n]);
+    expect(await refused.hold()).toBeNull();
   });
 
   it("is not Azara's to say once the issuer has other operators", async () => {
