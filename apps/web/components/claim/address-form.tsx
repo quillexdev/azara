@@ -21,6 +21,7 @@ export function AddressForm({ asked, wallet }: Props) {
   const router = useRouter();
   /** The next page comes together with its payouts, and that can take a second. */
   const [isMoving, move] = useTransition();
+  const [isReturning, goBack] = useTransition();
   const [typed, setTyped] = useState<string | null>(null);
   const [checked, setChecked] = useState<Asked | null>(null);
   const [shown, setShown] = useState(asked?.text);
@@ -65,7 +66,9 @@ export function AddressForm({ asked, wallet }: Props) {
         {/* The payouts of an address in the link bring a button of their own, which claims them. */}
         {wallet === null && (asked === null || asked.address === null) && <Button onClick={openWalletDialog}>Connect wallet</Button>}
         {wallet !== null && asked !== null && asked.address !== wallet && (
-          <Button onClick={() => { router.push(PAGES.claim, { scroll: false }); }} variant="secondary">Show my payouts</Button>
+          <Button isLoading={isReturning} onClick={() => { goBack(() => { router.push(PAGES.claim, { scroll: false }); }); }} variant="secondary">
+            Show my payouts
+          </Button>
         )}
       </div>
     </form>

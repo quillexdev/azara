@@ -1,10 +1,10 @@
 // A page to read: a title and a text of content/. On a wide screen its contents stay beside the text,
 // on a phone they open with a tap.
 import type { MDXContent } from "mdx/types";
-import Link from "next/link";
 import { elements } from "@/components/mdx/elements.tsx";
 import { Disclosure } from "@/components/ui/disclosure.tsx";
 import { AlertIcon, ArrowIcon } from "@/components/ui/icons.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { DOC_PAGES } from "@/content/docs/index.ts";
 import type { DocPage } from "@/content/docs/index.ts";
 import { cx } from "@/lib/classes.ts";

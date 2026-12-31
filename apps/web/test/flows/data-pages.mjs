@@ -8,6 +8,7 @@
 import { readFile } from "node:fs/promises";
 import { computeEpoch, keccak256Hex, readLedgerHeader, writeLedger } from "@azara/protocol";
 import { chromium, expect as base } from "@playwright/test";
+import { getAddress } from "viem";
 import { address, VISITOR } from "../../apps/web/test/fixture-world.mjs";
 
 const { SITE_URL, WALLET_SCRIPT } = process.env;
@@ -49,6 +50,20 @@ async function open(path, { hasWallet = false, waitUntil = "load", prepare, ...o
   await prepare?.(page);
   await page.goto(path, { waitUntil });
   return page;
+}
+
+/** Whatever the router asks the server for waits from `hold()` until `release()`, like on a slow network. */
+async function slowNetwork(page) {
+  let answer = Promise.withResolvers();
+  answer.resolve();
+  await page.route((url) => url.searchParams.has("_rsc"), async (route) => {
+    await answer.promise;
+    await route.continue();
+  });
+  return {
+    hold: () => { answer = Promise.withResolvers(); },
+    release: () => { answer.resolve(); },
+  };
 }
 
 const recompute = (page) => page.getByRole("button", { name: "Recompute" }).first();
@@ -123,6 +138,109 @@ const flows = {
     await expect(search).toHaveValue("rose garden");
     return page;
   },
+  async "reads out what a search has found, and nothing else"() {
+    const page = await open("/explore");
+    const form = page.getByRole("search", { name: "Distributors" });
+    const field = form.getByRole("searchbox", { name: "Name, token symbol or address" });
+    const press = form.getByRole("button", { name: "Search" });
+    const said = form.locator("[aria-live=polite]");
+    await expect(said).toHaveCount(1);
+    await said.evaluate((element) => {
+      window.heard = [];
+      new window.MutationObserver(() => { if (element.textContent !== "") window.heard.push(element.textContent); }).observe(element, { childList: true, characterData: true, subtree: true });
+    });
+    const heard = [];
+    const hears = async (sentence) => {
+      heard.push(sentence);
+      await expect.poll(() => page.evaluate(() => window.heard)).toEqual(heard);
+    };
+    const { items } = await get("/distributors?q=meadow&limit=100");
+    await field.fill("rose garden");
+    await press.click();
+    await hears("1 distributor matches “rose garden”.");
+    await expect(press).toBeFocused();
+    await press.click(); // the same once more
+    await hears("1 distributor matches “rose garden”.");
+    await field.fill("meadow");
+    await form.getByLabel("Order").selectOption({ label: "Most claimed" });
+    await press.click();
+    await hears(`${items.length} distributors match “meadow”, the most claimed first.`);
+    await field.fill("nobody has this name");
+    await press.click();
+    await hears("Nothing matches “nobody has this name”.");
+    await field.fill("");
+    await press.click();
+    await hears("More than 25 distributors, the most claimed first.");
+    await page.goBack();
+    await expect(field).toHaveValue("nobody has this name");
+    await page.getByRole("link", { name: "Show all distributors" }).click();
+    await expect(field).toHaveValue("");
+    await expect(said).toHaveText("");
+    expect(await page.evaluate(() => window.heard)).toEqual(heard);
+    // One that the list leaves out, and one that is only missing because of the chosen asset.
+    const { asset } = await get(`/distributors/${ROSE}`);
+    await field.fill(ROSE);
+    await form.getByLabel("Asset").selectOption({ label: asset.symbol === "ETH" ? "USDG" : "ETH" });
+    await press.click();
+    await expect(said).toHaveText(/^No distributor that pays out \w+ matches 0x\w{4}…\w{4}\.$/);
+    await expect(page.getByText("This distributor isn't listed.")).toHaveCount(0);
+    return page;
+  },
+  async "shows that the next page is on its way"() {
+    const page = await open("/explore");
+    const network = await slowNetwork(page);
+    const line = page.locator("body > .on-its-way");
+    /** How much of the window the line has crossed after so many milliseconds. */
+    const reachAt = (time) => line.evaluate((element, now) => {
+      const [animation] = element.getAnimations();
+      animation.pause();
+      animation.currentTime = now;
+      const { top, left, width } = element.getBoundingClientRect();
+      return { top, left, reach: width / document.documentElement.clientWidth };
+    }, time);
+    for (const [link, title] of [
+      [page.getByRole("link", { name: /^Rose Garden/ }), "Rose Garden"],
+      [page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Claim" }), "Claim"],
+      [page.getByRole("contentinfo").getByRole("link", { name: "Verify" }), "Verify"],
+    ]) {
+      network.hold();
+      await link.scrollIntoViewIfNeeded();
+      const place = await link.boundingBox();
+      await link.click({ noWaitAfter: true });
+      await expect(line).toBeVisible();
+      await expect(line).toHaveAttribute("aria-hidden", "true");
+      expect(await link.boundingBox()).toEqual(place);
+      // Nothing flashes when a page is there at once, and the line never claims that it has arrived.
+      expect(await reachAt(149)).toEqual({ top: 0, left: 0, reach: 0 });
+      const [early, late] = [await reachAt(1_000), await reachAt(60_000)];
+      expect(early.reach).toBeGreaterThan(0.1);
+      expect(early.reach).toBeLessThan(late.reach);
+      expect(late.reach).toBeCloseTo(0.9);
+      network.release();
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+      await expect(line).toHaveCount(0);
+    }
+    // With less motion it is simply there.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    network.hold();
+    await page.getByRole("link", { name: "Explore" }).first().click({ noWaitAfter: true });
+    await expect(line).toBeVisible();
+    expect(await reachAt(149)).toMatchObject({ reach: 0 });
+    expect((await reachAt(151)).reach).toBeCloseTo(0.9);
+    network.release();
+    await expect(line).toHaveCount(0);
+    // A new tab and a place on the same page leave nobody waiting here.
+    network.hold();
+    const explore = page.getByRole("banner").getByRole("link", { name: "Explore" });
+    const [tab] = await Promise.all([page.context().waitForEvent("page"), explore.click({ modifiers: ["ControlOrMeta"] })]);
+    await tab.close();
+    await expect(line).toHaveCount(0);
+    await page.goto("/docs/roles-and-limits");
+    await page.getByRole("main").locator("p a[href='/docs/roles-and-limits#limits-of-one-epoch']").first().click();
+    await expect(page).toHaveURL(/#limits-of-one-epoch$/);
+    await expect(line).toHaveCount(0);
+    return page;
+  },
   async "recomputes an epoch, and looks up a share"() {
     const page = await open(ROSE_6);
     const asked = [];
@@ -138,6 +256,58 @@ const flows = {
     expect(file.name).toBe("epoch-6.ledger");
     expect(file.bytes.equals(bytes)).toBe(true);
     expect(computeEpoch(file.bytes).dataHash).toBe(dataHash);
+    return page;
+  },
+  async "brings the steps and the result of a recompute into sight on a phone"() {
+    const phone = { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true };
+    for (const [path, again] of [[ROSE_6, "Try again"], [`/verify?epoch=${ROSE}/6`, "Recompute"]]) {
+      let hasLedger = Promise.withResolvers();
+      const page = await open(path, {
+        ...phone,
+        prepare: async (own) => {
+          await own.route(`${API}/v1/ledgers/*`, async (route) => {
+            if (await hasLedger.promise) await route.continue();
+            else await route.abort();
+          });
+          await own.addInitScript(() => {
+            const { scrollIntoView } = window.Element.prototype;
+            window.moves = -1; // the first one is made below
+            window.Element.prototype.scrollIntoView = function (options) {
+              window.moves += 1;
+              scrollIntoView.call(this, options);
+            };
+          });
+        },
+      });
+      const steps = page.getByRole("listitem").filter({ hasText: "Reading the epoch from the chain" }).locator("..").getByRole("listitem");
+      // The button stands at the lower edge of the window, the steps come below it, and the result below them.
+      await recompute(page).evaluate((element) => { element.scrollIntoView({ block: "end" }); });
+      await expect(steps.first()).not.toBeInViewport();
+      await recompute(page).click();
+      await expect(steps.first()).toBeInViewport({ ratio: 1 });
+      await expect(steps.last()).toBeInViewport({ ratio: 1 });
+      hasLedger.resolve(false);
+      await expect(page.getByText("We can't load this right now. Your funds aren't affected.")).toBeInViewport({ ratio: 1 });
+      page.problems = []; // it logs why
+      hasLedger = Promise.withResolvers();
+      await page.getByRole("button", { name: again }).click();
+      await expect(steps.first()).toBeInViewport({ ratio: 1 });
+      // Whoever looks at something else in the meantime is called back only once, when it is over.
+      await page.evaluate(() => { window.scrollTo(0, 0); });
+      hasLedger.resolve(true);
+      await expect(page.getByText("Match", { exact: true }).last()).toBeInViewport({ ratio: 1 });
+      await expect(page.getByText("Your browser reached the same root that is stored on chain.")).toBeInViewport({ ratio: 1 });
+      const said = await page.locator("[aria-live], [role=alert]").allTextContents();
+      expect(said.filter((text) => text.includes("Match"))).toEqual(["Finished: Match"]);
+      expect(await page.evaluate(() => window.moves)).toBe(4); // twice for each time
+      expect(page.problems).toEqual([]);
+      await page.context().close();
+    }
+    // Nobody has pressed anything on a page that begins by itself, so it stays where it is.
+    const page = await open(`${ROSE_6}?recompute=1`, phone);
+    await says(page, "Match");
+    await expect(page.getByText("Match", { exact: true }).last()).not.toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
     return page;
   },
   async "starts even when somebody presses before the page is ready"() {
@@ -254,19 +424,82 @@ const flows = {
     await expect(page.getByRole("link", { name: "First page" })).toBeVisible();
     expect(await table.nth(1).innerText()).not.toBe(first);
     const search = page.getByRole("textbox", { name: "Find an address" });
+    const said = page.getByRole("search", { name: "Payouts" }).locator("[aria-live=polite]");
+    await expect(said).toHaveText("");
     await search.fill(VISITOR);
     await page.getByRole("button", { name: "Search" }).click();
     await expect(table).toHaveCount(2);
+    const amount = (await table.nth(1).getByRole("cell").nth(2).innerText()).trim();
+    await expect(said).toHaveText(`0x52Fa…91C4 has a payout of ${amount} in this epoch.`);
+    await expect(page.getByRole("button", { name: "Search" })).toBeFocused();
     await search.fill("0x12");
     await page.getByRole("button", { name: "Search" }).click();
     await expect(search).toHaveAttribute("aria-invalid", "true");
+    await expect(search).toBeFocused(); // and the field itself says what is wrong
+    await expect(said).toHaveText("");
     await expect(table).toHaveCount(26);
     await search.fill(`0x${"9".repeat(40)}`);
     await page.getByRole("button", { name: "Search" }).click();
     await expect(page.getByText(/^This address has no payout in this epoch\./)).toBeVisible();
+    await expect(said).toHaveText("0x9999…9999 has no payout in this epoch.");
+    await page.goBack();
+    await expect(search).toHaveValue("0x12");
+    await expect(search).not.toBeFocused();
+    await page.goForward();
+    await expect(said).toHaveText("");
     await page.getByRole("link", { name: "Show all payouts" }).click();
     await expect(table).toHaveCount(26);
     await expect(search).toHaveValue("");
+    return page;
+  },
+  async "brings what is wrong with an address into sight on a phone"() {
+    const page = await open(ROSE_6, { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+    const form = page.getByRole("search", { name: "Payouts" });
+    await form.getByRole("textbox", { name: "Find an address" }).fill("0x12");
+    const press = form.getByRole("button", { name: "Search" });
+    // The button stands at the lower edge of the window, and the words would come below it.
+    await press.evaluate((element) => { element.scrollIntoView({ block: "end" }); });
+    await press.click();
+    await expect(form.getByText("An address is 0x and 40 characters, digits or letters from a to f.")).toBeInViewport({ ratio: 1 });
+    await expect(form.getByRole("textbox", { name: "Find an address" })).toBeFocused();
+    return page;
+  },
+  async "says when the browser refuses to copy, and shows the text to select"() {
+    const page = await open(`/d/${ROSE}`, {
+      prepare: (own) => own.addInitScript(() => {
+        window.clipboardNow = "refuses";
+        const writeText = () => (window.clipboardNow === "works" ? Promise.resolve() : Promise.reject(new Error("not allowed")));
+        // On some phones, and without https, there is no such thing.
+        Object.defineProperty(window.navigator, "clipboard", { get: () => (window.clipboardNow === "is missing" ? undefined : { writeText }) });
+      }),
+    });
+    const messages = page.getByRole("status").getByText("Your browser didn't allow copying. Select the text and copy it yourself.");
+    /** What a press on the text in the message selects. */
+    const selected = async (text) => {
+      await page.getByRole("status").getByText(text, { exact: true }).click();
+      return await page.evaluate(() => window.getSelection().toString());
+    };
+    const { operators: { publisher } } = await get(`/distributors/${ROSE}`);
+    const [funding, chip] = [page.getByRole("button", { name: "Copy funding address" }), page.getByRole("button", { name: /^Copy publisher 0x/ }).first()];
+    for (const now of ["refuses", "is missing"]) {
+      await page.evaluate((next) => { window.clipboardNow = next; }, now);
+      await funding.click();
+      expect(await selected(getAddress(ROSE))).toBe(getAddress(ROSE));
+      await funding.click(); // the message is about the last press only
+      await expect(messages).toHaveCount(1);
+      await chip.click();
+      expect(await selected(getAddress(publisher))).toBe(getAddress(publisher));
+      await expect(messages).toHaveCount(1);
+      await expect(page.getByText("Copied", { exact: true })).toHaveCount(0);
+    }
+    // Code stands in full below its button.
+    await page.getByText("View raw policy", { exact: true }).click();
+    await page.getByRole("figure").filter({ has: page.getByRole("group", { name: "Policy" }) }).getByRole("button", { name: "Copy" }).click();
+    await expect(page.getByRole("status")).toHaveText("Your browser didn't allow copying. Select the text and copy it yourself.");
+    await page.evaluate(() => { window.clipboardNow = "works"; });
+    await funding.click();
+    await expect(page.getByText("Copied", { exact: true })).toHaveCount(1);
+    await expect(messages).toHaveCount(0);
     return page;
   },
   async "says what Azara does and doesn't do for the distributors of others"() {
@@ -333,6 +566,35 @@ const flows = {
     await says(page, "Not found");
     return page;
   },
+  async "keeps the epoch that somebody verifies in the link"() {
+    const page = await open("/verify");
+    const field = page.getByRole("textbox", { name: "Epoch" });
+    const link = `/verify?epoch=${ROSE}/6`;
+    const length = await page.evaluate(() => window.history.length);
+    const asked = [];
+    page.on("request", (request) => asked.push(request.url()));
+    await field.fill(`${SITE_URL}${ROSE_6}?account=${VISITOR}#payouts`);
+    await page.getByRole("button", { name: "Recompute" }).click();
+    await expect(page).toHaveURL(link);
+    await says(page, "Match");
+    expect(asked.filter((url) => url.includes("/verify"))).toEqual([]);
+    expect(await page.evaluate(() => window.history.length)).toBe(length);
+    await page.reload();
+    await expect(field).toHaveValue(`${ROSE}/6`);
+    // It waits for the button, like after every link.
+    await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Recompute" }).click();
+    await page.getByRole("link", { name: /^Epoch 6 of 0x/ }).click();
+    await expect(page).toHaveURL(ROSE_6);
+    await page.goBack();
+    await expect(field).toHaveValue(`${ROSE}/6`);
+    // What names no epoch changes nothing.
+    await field.fill("epoch 6");
+    await page.getByRole("button", { name: "Recompute" }).click();
+    await says(page, "There is no address in this. Paste the link of an epoch, or an address and the number of the epoch.");
+    await expect(page).toHaveURL(link);
+    return page;
+  },
   async "verifies a file that never leaves the browser"() {
     const page = await open("/verify");
     const sent = [];
@@ -342,6 +604,7 @@ const flows = {
     await choose(bytes);
     await page.getByRole("button", { name: "Recompute" }).click();
     await says(page, "Match");
+    await expect(page).toHaveURL("/verify");
     const opening = bytes.toString().split("\n").find((line) => line.startsWith("o,")) ?? "";
     expect(opening).not.toBe("");
     expect(sent.filter((line) => line.includes(opening) || line.includes("/ledgers/"))).toEqual([]);

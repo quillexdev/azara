@@ -1,8 +1,8 @@
 import type { Address } from "@azara/protocol";
 import type { Route } from "next";
-import Link from "next/link";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { settings } from "@/lib/config.ts";
 import { PAGES } from "@/lib/pages.ts";
 import type { Theme } from "@/lib/theme.ts";

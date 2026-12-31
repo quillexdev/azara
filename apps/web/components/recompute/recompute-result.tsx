@@ -1,8 +1,7 @@
 "use client";
 
 import type { Hex } from "@azara/protocol";
-import Link from "next/link";
-import type { ComponentProps } from "react";
+import type { ComponentProps, Ref } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { CodeBlock } from "@/components/ui/code-block.tsx";
 import { Disclosure } from "@/components/ui/disclosure.tsx";
@@ -11,6 +10,7 @@ import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { HashCompare } from "@/components/ui/hash-compare.tsx";
 import { HashChip } from "@/components/ui/hash-chip.tsx";
 import { CheckIcon, CrossIcon } from "@/components/ui/icons.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { cx } from "@/lib/classes.ts";
 import { countOf } from "@/lib/format.ts";
 import { to } from "@/lib/pages.ts";
@@ -22,39 +22,43 @@ import { YourShare } from "./your-share.tsx";
 
 const COMMAND_LINE = to("/docs/recompute-from-the-command-line");
 
+/** Goes to the first words of the result. The hashes and tables below them fill more than a phone. */
+type FirstWords = { ref?: Ref<HTMLDivElement> };
+
 /** What a recompute has found out, for whatever it was that somebody wanted to recompute. */
-export function RecomputeResult({ outcome, isFile }: { outcome: Outcome; isFile: boolean }) {
+export function RecomputeResult({ outcome, isFile, ref }: FirstWords & { outcome: Outcome; isFile: boolean }) {
   switch (outcome.kind) {
     case "computed":
-      return <Computed isFile={isFile} outcome={outcome} />;
+      return <Computed isFile={isFile} outcome={outcome} ref={ref} />;
     case "missing":
-      return <Title kind="wrong" text={missingText(outcome.missing, outcome.epoch)} title={titleOf(outcome, isFile)} />;
+      return <Title kind="wrong" ref={ref} text={missingText(outcome.missing, outcome.epoch)} title={titleOf(outcome, isFile)} />;
     case "not-a-ledger":
       return (
         <Title
           kind="wrong"
+          ref={ref}
           text="The first lines don't look like the ones of a ledger. The page of an epoch offers its ledger as a download after a recompute."
           title={titleOf(outcome, isFile)}
         />
       );
     case "too-large":
-      return <TooLarge bytes={outcome.bytes} epoch={outcome.epoch} isFile={isFile} />;
+      return <TooLarge bytes={outcome.bytes} epoch={outcome.epoch} isFile={isFile} ref={ref} />;
   }
 }
 
 /** Why there is no result. It comes right after the steps, and shares the line at their end. */
-export function RecomputeError(props: ComponentProps<typeof ErrorState>) {
+export function RecomputeError({ ref, ...props }: FirstWords & ComponentProps<typeof ErrorState>) {
   return (
-    <div className="-mt-6 *:border-t-0">
+    <div className="-mt-6 scroll-my-4 *:border-t-0" ref={ref}>
       <ErrorState {...props} />
     </div>
   );
 }
 
 /** Also stands in the place of the button, when the size is known from the start. */
-export function TooLarge({ bytes, epoch, isFile = false }: { bytes: number; epoch: EpochRef; isFile?: boolean }) {
+export function TooLarge({ bytes, epoch, isFile = false, ref }: FirstWords & { bytes: number; epoch: EpochRef; isFile?: boolean }) {
   return (
-    <div className="grid grid-cols-1 gap-4">
+    <div className="grid scroll-my-4 grid-cols-1 gap-4" ref={ref}>
       <p>{tooLargeText(bytes)}</p>
       <CodeBlock code={verifyCommand(epoch, isFile)} label="Command" />
       <p>
@@ -66,11 +70,11 @@ export function TooLarge({ bytes, epoch, isFile = false }: { bytes: number; epoc
   );
 }
 
-type TitleProps = { title: string; text: string; note?: string | undefined; kind: "right" | "wrong" | "neutral" };
+type TitleProps = FirstWords & { title: string; text: string; note?: string | undefined; kind: "right" | "wrong" | "neutral" };
 
-function Title({ title, text, note, kind }: TitleProps) {
+function Title({ title, text, note, kind, ref }: TitleProps) {
   return (
-    <div className="grid grid-cols-1 gap-2">
+    <div className="grid scroll-my-4 grid-cols-1 gap-2" ref={ref}>
       <div className={cx("flex items-center gap-2", kind === "right" && "text-leaf", kind === "wrong" && "text-danger")}>
         {kind === "right" && <CheckIcon className="size-7" />}
         {kind === "wrong" && <CrossIcon className="size-7" />}
@@ -82,7 +86,7 @@ function Title({ title, text, note, kind }: TitleProps) {
   );
 }
 
-function Computed({ outcome, isFile }: { outcome: Computation; isFile: boolean }) {
+function Computed({ outcome, isFile, ref }: FirstWords & { outcome: Computation; isFile: boolean }) {
   const { computed, comparisons, facts, milliseconds, isMatch, status } = outcome;
   const { title, text, isReportable } = verdictOf(outcome, isFile);
   const hasRecipients = comparisons?.some(({ value }) => value === "recipients") ?? true;
@@ -91,6 +95,7 @@ function Computed({ outcome, isFile }: { outcome: Computation; isFile: boolean }
       <Title
         kind={isMatch === null ? "neutral" : isMatch ? "right" : "wrong"}
         note={status === null ? undefined : STATUS_NOTES[status]}
+        ref={ref}
         text={text}
         title={title}
       />

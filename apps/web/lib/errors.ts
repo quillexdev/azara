@@ -43,6 +43,7 @@ export const NO_EPOCH = "This epoch doesn't exist.";
 export const CONTRACTS_NOT_LIVE = "Contracts aren't live on this network yet.";
 export const SETTINGS_MISMATCH = "This site's settings don't match its server. Don't send any funds.";
 export const CHAIN_SILENT = "Your browser can't reach the chain right now, so there is nothing to compare with.";
+export const COPY_REFUSED = "Your browser didn't allow copying. Select the text and copy it yourself.";
 
 type Contracts = Pick<Settings, "factory" | "chainId">;
 

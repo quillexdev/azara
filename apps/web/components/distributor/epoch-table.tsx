@@ -1,10 +1,10 @@
 import type { Address } from "@azara/protocol";
 import type { Asset, EpochsResponse } from "@azara/protocol/api";
-import Link from "next/link";
 import { EpochStatus } from "@/components/domain/statuses.tsx";
 import { unopenedText } from "@/components/epoch/timeline.ts";
 import { Amount } from "@/components/ui/amount.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { countOf, countText, percentText, periodText } from "@/lib/format.ts";
 import { epochPage } from "@/lib/pages.ts";
 

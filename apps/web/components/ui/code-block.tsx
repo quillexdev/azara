@@ -11,7 +11,7 @@ type Props = {
 
 /** Text to copy into a terminal or an editor. Long lines scroll inside the block, never the page. */
 export function CodeBlock({ code, label }: Props) {
-  const { copied, copy } = useCopy(code);
+  const { copied, copy } = useCopy(code, true);
   return (
     <figure className="overflow-hidden rounded-panel border border-line bg-surface">
       <figcaption className="flex items-center justify-between gap-4 border-b border-line pl-4 text-15 text-muted">

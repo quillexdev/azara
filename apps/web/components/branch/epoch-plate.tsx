@@ -1,6 +1,6 @@
 import type { EpochResponse } from "@azara/protocol/api";
-import Link from "next/link";
 import { Amount } from "@/components/ui/amount.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { shortAddress } from "@/lib/address.ts";
 import { countText, periodText } from "@/lib/format.ts";
 import { epochPage } from "@/lib/pages.ts";

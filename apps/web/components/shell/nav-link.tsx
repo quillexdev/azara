@@ -1,9 +1,9 @@
 "use client";
 
 import type { Route } from "next";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { Link } from "@/components/ui/link.tsx";
 
 /** A link of the main navigation. The one of the open page is underlined with the colour of a leaf. */
 export function NavLink({ href, children }: { href: Route; children: ReactNode }) {

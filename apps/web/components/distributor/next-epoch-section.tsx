@@ -1,10 +1,10 @@
 import type { Policy } from "@azara/protocol";
 import type { DistributorResponse, EpochsResponse } from "@azara/protocol/api";
 import type { Route } from "next";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { Amount } from "@/components/ui/amount.tsx";
 import { Countdown } from "@/components/ui/countdown.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
 import { Progress } from "@/components/ui/progress.tsx";
 import { StatusTag } from "@/components/ui/status-tag.tsx";

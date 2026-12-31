@@ -180,3 +180,25 @@
     text-decoration-thickness: 2px;
   }
 }
+
+/* The line of a page that is on its way. It waits a moment, because most pages are there at once, and
+   it never gets to the end, because nobody knows how long the rest takes. */
+@utility on-its-way {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 50;
+  border-top: 3px solid var(--color-leaf);
+  transform-origin: left;
+  animation: on-its-way 12s cubic-bezier(0, 0.4, 0.3, 1) 150ms both;
+  pointer-events: none;
+}
+
+@keyframes on-its-way {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(0.9);
+  }
+}

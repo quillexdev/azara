@@ -15,7 +15,7 @@ type Props = { funding: Funding; network: Network };
 /** The address that the launch waits for, big enough to compare with what a wallet shows. */
 export function FundingAddress({ funding: { address, balance, missing, costs }, network: { name, chainId, unit, explorerUrl, faucetUrl } }: Props) {
   const whole = withChecksum(address);
-  const { copied, copy } = useCopy(whole);
+  const { copied, copy } = useCopy(whole, true);
   return (
     <div className="mt-4 grid gap-8 border-t border-line pt-8 lg:grid-cols-[1fr_auto] lg:gap-12">
       <div className="grid content-start gap-6">

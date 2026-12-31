@@ -8,16 +8,19 @@ import type { DirectoryQuery } from "./directory-query.ts";
 
 type Props = {
   query: DirectoryQuery;
+  /** From `directoryAnswer`. */
+  answer: string | null;
   /** The assets that Azara has checked. Empty while the API is silent. */
   assets: readonly Asset[];
 };
 
-export function DirectoryFilters({ query, assets }: Props) {
+export function DirectoryFilters({ query, answer, assets }: Props) {
   const { q, asset, sort } = query;
   const isUnknown = asset !== undefined && assets.every(({ address }) => address !== asset);
   return (
     <SearchForm
       action={PAGES.explore}
+      answer={answer}
       className="grid items-end gap-4 min-[22rem]:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_11rem_11rem_auto]"
       label="Distributors"
       shown={directorySearch(query)}

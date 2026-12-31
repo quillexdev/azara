@@ -89,6 +89,20 @@ const toast = (page, text) => expect(page.getByRole("status").filter({ hasText: 
 const section = (page, title) => page.locator("section").filter({ has: page.getByRole("heading", { name: title, exact: true }) }).last();
 const rows = (page, caption) => page.getByRole("table", { name: caption, exact: true }).getByRole("row").filter({ has: page.getByRole("cell") });
 
+/** Whatever the router asks the server for waits from `hold()` until `release()`, like on a slow network. */
+async function slowNetwork(page) {
+  let answer = Promise.withResolvers();
+  answer.resolve();
+  await page.route((url) => url.searchParams.has("_rsc"), async (route) => {
+    await answer.promise;
+    await route.continue();
+  });
+  return {
+    hold: () => { answer = Promise.withResolvers(); },
+    release: () => { answer.resolve(); },
+  };
+}
+
 /** Answers for some requests what `change` returns, until that is null. */
 const changeAnswers = (pattern, change) => (page) => page.route(pattern, async (route) => {
   const answer = await change(route);
@@ -142,6 +156,27 @@ const claims = {
     await expect(field(page, "Address")).toHaveValue(getAddress(VISITOR));
     return page;
   },
+  async "shows that the next page is on its way, also when the wallet dialog has closed"() {
+    const page = await open(`/claim?address=${address("nameless a")}`);
+    await connect(page);
+    const network = await slowNetwork(page);
+    const line = page.locator("body > .on-its-way");
+    network.hold();
+    await button(page, "Show my payouts").click();
+    await expect(button(page, "Show my payouts")).toHaveAttribute("aria-busy", "true");
+    network.release();
+    await expect(page).toHaveURL("/claim");
+    await expect(button(page, "Show my payouts")).toHaveCount(0);
+    network.hold();
+    await page.getByRole("banner").getByRole("button", { name: /0x/ }).click();
+    await page.getByRole("dialog", { name: "Your wallet" }).getByRole("link", { name: "Your distributors" }).click({ noWaitAfter: true });
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(line).toBeVisible();
+    network.release();
+    await expect(page).toHaveURL("/manage");
+    await expect(line).toHaveCount(0);
+    return page;
+  },
   async "takes two transactions for more than 40 claims"() {
     const account = address("bramble a");
     const due = await payoutsOf(account, "claimable");
@@ -193,6 +228,24 @@ const claims = {
     await dialog.getByRole("button", { name: "Try again" }).click();
     await dialog.getByRole("button", { name: "Fixture Wallet" }).click();
     await expect(claimAll(page)).toBeVisible();
+    return page;
+  },
+  async "hands out the link of the page when there is no wallet, also when the browser refuses to copy"() {
+    const page = await open(`/claim?address=${VISITOR}`, {
+      hasWallet: false,
+      prepare: (own) => own.addInitScript(() => { Object.defineProperty(window.navigator, "clipboard", { value: undefined }); }),
+    });
+    await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
+    const dialog = page.getByRole("dialog", { name: "Connect a wallet" });
+    await dialog.getByRole("button", { name: "Copy link" }).click();
+    // Behind the dialog nobody could reach the message.
+    await expect(dialog.getByText("Your browser didn't allow copying. Select the text and copy it yourself.")).toBeVisible();
+    await dialog.getByText(page.url(), { exact: true }).click();
+    expect(await page.evaluate(() => window.getSelection().toString())).toBe(page.url());
+    await expect(dialog.getByRole("button", { name: "Copied" })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Close this message" }).click();
+    await expect(page.getByText("Your browser didn't allow copying.")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Copy link" })).toBeVisible();
     return page;
   },
   async "waits for the wallet, then for the network, and says so"() {

@@ -8,6 +8,7 @@ import { servedBy } from "@/components/distributor/next-epoch.ts";
 import { EpochDetails } from "@/components/epoch/details.tsx";
 import { EpochHead } from "@/components/epoch/head.tsx";
 import { NoLedger } from "@/components/epoch/no-ledger.tsx";
+import { payoutAnswer } from "@/components/epoch/payout-answer.ts";
 import { PayoutTable } from "@/components/epoch/payouts.tsx";
 import { timelineOf } from "@/components/epoch/timeline.ts";
 import { EpochRecompute } from "@/components/recompute/epoch-recompute.tsx";
@@ -139,6 +140,7 @@ export default async function EpochPage({ params, searchParams }: Props) {
           {(epoch.recipients > ROWS || typed !== "") && (
             <SearchForm
               action={to(`${page}#payouts`)}
+              answer={payouts.data === null || wanted?.address === null ? null : payoutAnswer(epoch, account, payouts.data.items)}
               className="grid max-w-reading grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 [&>button]:col-start-2 [&>button]:row-start-2"
               label="Payouts"
               shown={typed === "" ? "" : new URLSearchParams({ account: typed }).toString()}
