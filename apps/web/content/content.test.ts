@@ -4,7 +4,10 @@
 // docs/13 section 6.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { computeEpoch, proofFor } from "@azara/protocol";
+import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
 import { API_CODES } from "@azara/protocol/errors";
+import { toFunctionSignature } from "viem";
+import type { AbiFunction } from "viem";
 import { expect, test } from "vitest";
 import { HOLD_TEXT } from "@/lib/hold-text.ts";
 import { PAGES } from "@/lib/pages.ts";
@@ -177,6 +180,24 @@ test("the examples show what the engine computes", () => {
     `{\`account ${account}\namount  ${amount}\nproof   ${JSON.stringify(proof)}\`}`,
   );
   expect(read("docs/api.mdx")).toContain(JSON.stringify({ account, amount, proof }, null, 2));
+});
+
+test("every call in the guides is one that the contracts have, and an issuer finds all of theirs", () => {
+  const functions = [...distributorAbi, ...factoryAbi].filter((item): item is typeof item & AbiFunction => item.type === "function");
+  const nameOf = (item: AbiFunction) => toFunctionSignature(item);
+  const known = new Set(functions.flatMap((item) => {
+    const answer = item.outputs.map(({ type }) => type).join(",");
+    return item.stateMutability === "view" ? [`${nameOf(item)}(${answer})`] : [nameOf(item)];
+  }));
+  const calls = DOC_PAGES.flatMap(({ slug }) => captures(read(`docs/${slug}.mdx`), /\bcast (?:call|send) \S+[\s\\]*"([^"]+)"/g));
+  expect(calls.length).toBeGreaterThan(5);
+  expect(calls.filter((call) => !known.has(call))).toEqual([]);
+
+  const guide = read("docs/roles-and-limits.mdx");
+  const forIssuers = ["cancel(uint256)", "schedulePolicy(bytes32)", "scheduleRoles(address,address)"];
+  expect(forIssuers.filter((call) => !guide.includes(`"${call}"`))).toEqual([]);
+  const others = ["cancelScheduledPolicy()", "cancelScheduledRoles()", "applyRoles()", "transferOwnership(address)", "acceptOwnership()", "rescue(address,address,uint256)"];
+  expect(others.filter((call) => !known.has(call) || !guide.includes(`\`${call}\``))).toEqual([]);
 });
 
 test("the guides explain every reason to hold a payout and every error code of the API", () => {

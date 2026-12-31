@@ -6,6 +6,7 @@ import type { ConfigResponse, PreflightReason } from "@azara/protocol/api";
 import type { ApiCode } from "@azara/protocol/errors";
 import type { Settings } from "./config.ts";
 import { countOf } from "./format.ts";
+import { NETWORK } from "./network.ts";
 
 /** `UNREACHABLE` means no answer in time, `BAD_ANSWER` one that doesn't have the agreed shape. */
 export type ApiErrorCode = ApiCode | "UNREACHABLE" | "BAD_ANSWER";
@@ -129,7 +130,7 @@ function isPreflightReason(reason: string | undefined): reason is PreflightReaso
 
 export const WALLET_TEXT = {
   declined: "You declined the request. Nothing was sent.",
-  wrongNetwork: "Switch to Robinhood Chain to continue.",
+  wrongNetwork: `Switch to ${NETWORK} to continue.`,
   noWallet: "Connect a wallet to continue.",
   walletFailed: "Your wallet couldn't send this transaction.",
   networkDown: "We can't reach the network right now. Nothing was sent.",

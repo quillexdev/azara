@@ -6,11 +6,13 @@ import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { shortAddress } from "@/lib/address.ts";
 import { PAGES } from "@/lib/pages.ts";
 import { CopyFundingAddress } from "./copy-funding-address.tsx";
+import { FundingNotes } from "./funding-notes.tsx";
 
 /** Stands for ETH, which has no contract. */
 const NATIVE = `0x${"0".repeat(40)}`;
 
-export function DistributorHead({ distributor: { address, asset, profile } }: { distributor: DistributorResponse }) {
+export function DistributorHead({ distributor }: { distributor: DistributorResponse }) {
+  const { address, asset, profile } = distributor;
   const website = profile?.website ?? null;
   return (
     <header className="grid grid-cols-1 items-start gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
@@ -46,10 +48,7 @@ export function DistributorHead({ distributor: { address, asset, profile } }: { 
           <ButtonLink href={PAGES.claim}>Claim</ButtonLink>
           <CopyFundingAddress address={address} />
         </div>
-        <p className="max-w-measure text-15 text-muted wrap-anywhere">
-          Fund this address only with {asset.symbol} on Robinhood Chain. Other tokens are never paid out, and {asset.symbol} can&apos;t be
-          taken back.
-        </p>
+        <FundingNotes distributor={distributor} />
       </div>
     </header>
   );

@@ -12,7 +12,7 @@ type Props = {
   current: number;
   /** Going back is always possible. Going ahead is up to the form. */
   onGoTo: (step: number) => void;
-  /** What has been entered so far. It stays in sight during every step. */
+  /** What has been entered so far. In a wide window it stays in sight while a step scrolls. */
   summary: ReactNode;
   /** The fields of the open step, ending with its buttons. */
   children: ReactNode;
@@ -35,6 +35,7 @@ export function StepWizard({ steps, current, onGoTo, summary, children }: Props)
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-12">
       <div className="min-w-0">
+        {/* From 704 px on, all five names of the create page fit in one line. */}
         <ol aria-label="Steps" className="mb-8 flex gap-2 sm:gap-4">
           {steps.map((step, index) => (
             <li
@@ -55,12 +56,12 @@ export function StepWizard({ steps, current, onGoTo, summary, children }: Props)
                   type="button"
                 >
                   <CheckIcon className="size-4" />
-                  <span className="max-sm:sr-only">{step}</span>
+                  <span className="max-[44rem]:sr-only">{step}</span>
                 </button>
               ) : (
                 <span className="flex min-h-11 items-center text-15">
-                  <span className="sm:hidden">{index + 1}</span>
-                  <span className="max-sm:sr-only">{step}</span>
+                  <span className="min-[44rem]:hidden">{index + 1}</span>
+                  <span className="max-[44rem]:sr-only">{step}</span>
                 </span>
               )}
             </li>
@@ -77,7 +78,7 @@ export function StepWizard({ steps, current, onGoTo, summary, children }: Props)
         aria-label="Summary"
         className={cx("border-line max-lg:border-t max-lg:pt-6 lg:border-l lg:pl-8", current === steps.length - 1 && "max-lg:hidden")}
       >
-        {summary}
+        <div className="lg:sticky lg:top-8">{summary}</div>
       </aside>
     </div>
   );

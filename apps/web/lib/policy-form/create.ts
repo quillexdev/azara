@@ -100,9 +100,16 @@ export function unitsFor(shortest: number) {
 
 const toField = (at: number) => new Date(at * 1_000).toISOString().slice(0, 16);
 
-/** The first and the last start that the contract takes, for the calendar of the browser. */
-export function startLimits(now: number, { limits }: ConfigResponse): { min: string; max: string } {
-  return { min: toField(now - limits.startRange), max: toField(now + limits.startRange) };
+/** The contract measures the start when the transaction arrives. By then, one in the past is some minutes older. */
+const ROOM_SECONDS = 600;
+
+/** The first and the last start that the contract still takes some minutes from now. */
+const startRange = (now: number, { limits }: ConfigResponse) => ({ first: now - limits.startRange + ROOM_SECONDS, last: now + limits.startRange });
+
+/** The same for the calendar of the browser. */
+export function startLimits(now: number, config: ConfigResponse): { min: string; max: string } {
+  const { first, last } = startRange(now, config);
+  return { min: toField(first), max: toField(last) };
 }
 
 /** Unix seconds, or null while the field holds no whole date. */
@@ -141,9 +148,10 @@ export function readCreation(entries: CreateEntries, context: CreateContext): Re
   const { value: policy, problems: policyProblems } = readPolicy(entries.policy, { config, asset, check });
   const problems: Problems<CreateField> = { ...policyProblems };
   const { startAt, reviewPeriod, claimWindow, periodSeconds } = readSchedule(entries, { config, asset, check, now });
+  const { first, last } = startRange(now, config);
 
   if (startAt === null) problems.start = "Enter a date and a time.";
-  else if (Math.abs(startAt - now) > limits.startRange) problems.start = `The start can be at most ${durationText(limits.startRange)} away from now, before or after.`;
+  else if (startAt < first || startAt > last) problems.start = `The start can be at most ${durationText(limits.startRange)} away from now, before or after.`;
   if (reviewPeriod === null) problems.review = "Enter a whole number.";
   else if (reviewPeriod < limits.minReviewPeriod || reviewPeriod > limits.maxReviewPeriod) {
     problems.review = `The review period can be ${durationText(limits.minReviewPeriod)} to ${durationText(limits.maxReviewPeriod)}.`;

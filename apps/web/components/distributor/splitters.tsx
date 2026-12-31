@@ -2,7 +2,7 @@
 
 import type { Address } from "@azara/protocol";
 import type { Asset, DistributorResponse } from "@azara/protocol/api";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { Amount } from "@/components/ui/amount.tsx";
@@ -10,57 +10,65 @@ import { Button } from "@/components/ui/button.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import type { Column } from "@/components/ui/data-table.tsx";
 import { shortAddress } from "@/lib/address.ts";
+import { cx } from "@/lib/classes.ts";
 import { bpsText } from "@/lib/format.ts";
 import { useSite } from "@/lib/use-site.ts";
 import { useTransaction } from "@/lib/use-transaction.ts";
 import { openWalletDialog, useWallet } from "@/lib/wallet.ts";
+import type { Held } from "./held.ts";
+import { useHeld } from "./use-held.ts";
 
 type Splitter = DistributorResponse["splitters"][number];
 
 type Props = {
   /** Which of them these are. Only assistive technology reads it. */
   caption: string;
-  distributor: Address;
   asset: Asset;
   splitters: readonly Splitter[];
 };
 
-/** Splitters that lead to a distributor. Anybody can release what has arrived in them. */
-export function Splitters({ caption, distributor, asset, splitters }: Props) {
+/** Splitters that lead to a distributor. Anybody can release what has arrived in them, and send the rest to the beneficiary. */
+export function Splitters({ caption, asset, splitters }: Props) {
   const { transactionsOff } = useSite();
   const { address: wallet } = useWallet();
   const { state, isBusy, send } = useTransaction();
-  const [released, setReleased] = useState<Address | null>(null);
-  const { newest, follow } = useReleased(distributor, splitters);
+  const [pressed, setPressed] = useState("");
+  const { place, held, read } = useHeld(splitters, transactionsOff === null);
 
-  const release = async (splitter: Splitter) => {
+  const press = async (functionName: "release" | "withdraw", address: Address) => {
+    // There is one status for the whole table, so one thing after the other.
+    if (isBusy) return;
     if (wallet === null) {
       openWalletDialog();
       return;
     }
-    setReleased(splitter.address);
+    setPressed(`${functionName} ${address}`);
     const { splitterAbi } = await import("@azara/protocol/abi");
-    const receipt = await send(
-      { to: splitter.address, abi: splitterAbi, functionName: "release", args: [] },
-      // The asset can refuse the transfer, for example because it has frozen the address of the distributor.
-      { done: "Released the funds", texts: { TransferFailed: `This distributor can't receive ${asset.symbol} right now. Its share waits in the splitter.` } },
-    );
-    if (receipt !== null) await follow(splitter);
+    const receipt = await send({ to: address, abi: splitterAbi, functionName, args: [] }, wordsFor(asset.symbol)[functionName]);
+    // Also without a receipt, because somebody else may have been faster.
+    await read(receipt?.blockNumber);
   };
+  const isPressed = (functionName: string, address: Address) => isBusy && pressed === `${functionName} ${address}`;
 
-  const action: Column<Splitter> = {
-    header: "Release",
+  const actions: Column<Splitter> = {
+    header: "Send on",
     isNumber: true,
-    cell: (splitter) => (
-      <Button isLoading={isBusy && released === splitter.address} onClick={() => void release(splitter)} variant="secondary">
-        Release
-        <span className="sr-only"> the funds of splitter {shortAddress(splitter.address)}</span>
-      </Button>
+    cell: ({ address }) => (
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button isLoading={isPressed("release", address)} onClick={() => void press("release", address)} variant="secondary">
+          Release
+          <span className="sr-only"> the funds of splitter {shortAddress(address)}</span>
+        </Button>
+        <Button isLoading={isPressed("withdraw", address)} onClick={() => void press("withdraw", address)} variant="secondary">
+          Send the rest
+          <span className="sr-only"> of splitter {shortAddress(address)} to its beneficiary</span>
+        </Button>
+      </div>
     ),
   };
 
   return (
-    <div className="grid grid-cols-1 gap-4">
+    <div className="grid grid-cols-1 gap-4" ref={place}>
       <DataTable
         caption={caption}
         columns={[
@@ -69,62 +77,61 @@ export function Splitters({ caption, distributor, asset, splitters }: Props) {
           {
             header: "Received",
             isNumber: true,
-            cell: ({ totalReceived, totalShared }) => (
+            cell: (splitter) => {
+              const { totalReceived, totalShared } = newerOf(splitter, held.get(splitter.address));
+              return (
+                <>
+                  <Amount asset={asset} isCompact value={totalReceived} />
+                  <span className="block text-13 text-muted">
+                    <Amount asset={asset} isCompact value={totalShared} /> sent here
+                  </span>
+                </>
+              );
+            },
+          },
+          {
+            header: "Rest belongs to",
+            cell: ({ address, beneficiary }) => (
               <>
-                <Amount asset={asset} isCompact value={totalReceived} />
-                <span className="block text-13 text-muted">
-                  <Amount asset={asset} isCompact value={totalShared} /> sent here
-                </span>
+                <AddressChip address={beneficiary} label="Beneficiary" />
+                {transactionsOff === null && (
+                  // It has its place from the start, so nothing jumps when the amount arrives.
+                  <span className={cx("block text-13 text-muted", !held.has(address) && "invisible")}>
+                    <Amount asset={asset} isCompact value={held.get(address)?.owed ?? 0n} /> to send
+                  </span>
+                )}
               </>
             ),
           },
-          { header: "Rest goes to", cell: ({ beneficiary }) => <AddressChip address={beneficiary} label="Beneficiary" /> },
-          ...(transactionsOff === null ? [action] : []),
+          ...(transactionsOff === null ? [actions] : []),
         ]}
         isWide
         rowKey={({ address }) => address}
-        rows={newest}
+        rows={splitters}
       />
       <TransactionStatus state={state} />
     </div>
   );
 }
 
+/** What each button says once it is done, and why the contract can refuse it. */
+const wordsFor = (symbol: string) => ({
+  release: {
+    done: "Released the funds",
+    // The asset can refuse the transfer, for example because it has frozen the address of the distributor.
+    texts: { TransferFailed: `This distributor can't receive ${symbol} right now. Its share waits in the splitter.` },
+  },
+  withdraw: {
+    done: "Sent the rest",
+    texts: {
+      NothingToRelease: "Nothing waits for the beneficiary right now. New funds have to be released first.",
+      TransferFailed: `The beneficiary can't receive ${symbol} right now. The rest waits in the splitter.`,
+    },
+  },
+});
+
+type Totals = Pick<Splitter, "totalReceived" | "totalShared"> | Held;
+
 /** Both totals only grow, and every release adds to at least one of them. So the larger sum is the newer one. */
-const sumOf = ({ totalReceived, totalShared }: Splitter) => BigInt(totalReceived) + BigInt(totalShared);
-
-const POLL_MS = 2_000;
-/** After that the page shows it on its own, because it refreshes anyway. */
-const MOST_POLLS = 30;
-
-/** The totals of the page, or newer ones that the API gave after a release of this visit. */
-function useReleased(distributor: Address, splitters: readonly Splitter[]) {
-  const [later, setLater] = useState<readonly Splitter[]>([]);
-  const isOpen = useRef(true);
-  useEffect(() => {
-    isOpen.current = true;
-    return () => {
-      isOpen.current = false;
-    };
-  }, []);
-
-  const newerOf = (shown: Splitter): Splitter => {
-    const found = later.find(({ address }) => address === shown.address);
-    return found !== undefined && sumOf(found) > sumOf(shown) ? found : shown;
-  };
-
-  const follow = async (released: Splitter) => {
-    const { api } = await import("@/lib/api.ts");
-    for (let polls = 0; polls < MOST_POLLS && isOpen.current; polls += 1) {
-      const answer = await api.distributor(distributor, { cache: "no-store" }).catch(() => null);
-      const found = answer?.splitters.find(({ address }) => address === released.address);
-      if (answer !== null && found !== undefined && sumOf(found) > sumOf(released)) {
-        setLater(answer.splitters);
-        return;
-      }
-      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    }
-  };
-
-  return { newest: splitters.map(newerOf), follow };
-}
+const sumOf = ({ totalReceived, totalShared }: Totals) => BigInt(totalReceived) + BigInt(totalShared);
+const newerOf = (shown: Splitter, onChain: Held | undefined): Totals => (onChain !== undefined && sumOf(onChain) > sumOf(shown) ? onChain : shown);

@@ -20,7 +20,7 @@ describe("the answer to an error", () => {
   });
 
   it("explains what Hono refuses", () => {
-    expect(explain(new HTTPException(413))).toEqual({ status: 413, code: "BAD_REQUEST", message: "The body is larger than 64 KB." });
+    expect(explain(new HTTPException(413))).toEqual({ status: 413, code: "BAD_REQUEST", message: "The body is larger than 96 KB." });
     expect(explain(new HTTPException(400, { message: "Malformed JSON in request body" })).message).toBe("The body isn't valid JSON.");
   });
 

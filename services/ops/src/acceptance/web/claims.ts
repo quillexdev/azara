@@ -1,6 +1,7 @@
 // W8 to W10: claiming as people do it, for themselves, for somebody else, and with everything that a
 // wallet can get wrong. What counts is what the chain says afterwards.
 import type { Page } from "@playwright/test";
+import { chainById } from "@azara/chain/clients";
 import type { Address } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
 import { accountPayoutsResponse } from "@azara/protocol/api";
@@ -232,7 +233,7 @@ export async function declineEverything(world: Web, { evidence }: Notes): Promis
 
     await expect(page.getByRole("banner").getByRole("button", { name: "Wrong network" })).toBeVisible();
     const panel = sectionOf(page, "Ready to claim");
-    await expect(panel.getByText("Switch to Robinhood Chain to continue.")).toBeVisible();
+    await expect(panel.getByText(`Switch to ${chainById(lab.config.chainId).name} to continue.`)).toBeVisible();
     await expect(claimButton(page)).toHaveCount(0);
     own.isDeclining = true;
     await panel.getByRole("button", { name: "Switch network" }).click();

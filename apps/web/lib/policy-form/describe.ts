@@ -1,7 +1,8 @@
 // The entries of the wizard in a few words each, for the summary beside every step and for the
 // table of the last one.
 import { readRecipient, shortAddress } from "@/lib/address.ts";
-import { bpsText, countOf, dateText, durationText, everyText } from "@/lib/format.ts";
+import { readAmount } from "@/lib/amount.ts";
+import { amountText, bpsText, countOf, dateText, durationText, everyText } from "@/lib/format.ts";
 import { readPercent, readSchedule } from "./create.ts";
 import type { CreateContext, CreateEntries } from "./create.ts";
 import { readRecipients, suggestPolicy } from "./policy.ts";
@@ -19,7 +20,10 @@ export function describeEntries(entries: CreateEntries, { config, check, now, wa
   const suggested = suggestPolicy(policy, { config, asset, check });
   const { periodSeconds, startAt, reviewPeriod, claimWindow } = readSchedule(entries, { config, asset, check, now });
   const time = (seconds: number | null) => (seconds === null ? OPEN : durationText(seconds));
-  const amount = (typed: string | null, suggestion: string) => `${typed ?? suggestion} ${asset.symbol}`;
+  const amount = (typed: string | null, suggestion: string) => {
+    const reading = readAmount(typed ?? suggestion, asset.decimals);
+    return reading.amount === null ? OPEN : `${amountText(reading.amount, asset.decimals).exact} ${asset.symbol}`;
+  };
   return [
     { step: 0, label: "Payout asset", text: asset.symbol },
     { step: 1, label: "Recipients", text: recipientsOf(entries, check) },

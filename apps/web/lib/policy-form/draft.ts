@@ -25,6 +25,8 @@ const sent = z.object({
   }).nullable(),
   /** False while nobody has seen the distributor on chain. */
   isCreated: z.boolean(),
+  /** The transaction that created it. Null when the page was closed before the receipt, and in older drafts. */
+  hash: hash.nullable().default(null),
 });
 export type Sent = z.infer<typeof sent>;
 

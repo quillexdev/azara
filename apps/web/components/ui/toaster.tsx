@@ -24,7 +24,7 @@ export function Toaster() {
             {link !== undefined && (
               <>
                 {" "}
-                <ExternalLink href={link.href}>{link.text}</ExternalLink>
+                <ExternalLink className="whitespace-nowrap" href={link.href}>{link.text}</ExternalLink>
               </>
             )}
           </p>

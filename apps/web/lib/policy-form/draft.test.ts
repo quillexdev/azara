@@ -41,6 +41,14 @@ describe("what was typed", () => {
   });
 });
 
+test("somebody who has created a distributor with an older version of the page still finds it", () => {
+  const [distributor, asset, owner] = [`0x${"d1".repeat(20)}`, `0x${"00".repeat(20)}`, `0x${"0a".repeat(20)}`];
+  const older = { distributor, asset, owner, splitter: null, isCreated: true };
+  expect(parseDraft(JSON.stringify({ ...NO_DRAFT, sent: older })).sent).toEqual({ ...older, hash: null });
+  const hash = `0x${"ab".repeat(32)}`;
+  expect(parseDraft(JSON.stringify({ ...NO_DRAFT, sent: { ...older, hash } })).sent).toEqual({ ...older, hash });
+});
+
 test.each([
   ["nothing", null], ["not JSON", "{"], ["another shape", '{"step":1}'], ["a step that doesn't exist", JSON.stringify({ ...NO_DRAFT, step: 9 })],
   ["an address that isn't one", JSON.stringify({ ...NO_DRAFT, sent: { distributor: "0x12" } })],

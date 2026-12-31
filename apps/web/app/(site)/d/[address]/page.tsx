@@ -10,6 +10,7 @@ import { FundingTable } from "@/components/distributor/funding-table.tsx";
 import { DistributorHead } from "@/components/distributor/head.tsx";
 import { NextEpochSection } from "@/components/distributor/next-epoch-section.tsx";
 import { runByAzara, servedBy } from "@/components/distributor/next-epoch.ts";
+import { splitterForFunds } from "@/components/distributor/own-splitter.ts";
 import { PendingChanges } from "@/components/distributor/pending-changes.tsx";
 import { currentRules } from "@/components/distributor/rules.ts";
 import { SplitterGroups } from "@/components/distributor/splitter-groups.tsx";
@@ -26,6 +27,7 @@ import { api } from "@/lib/api.ts";
 import { chainTime } from "@/lib/chain-time.ts";
 import { ApiError } from "@/lib/errors.ts";
 import type { Explanation } from "@/lib/errors.ts";
+import { NETWORK } from "@/lib/network.ts";
 import { firstOf, loadFrom, loadPart } from "@/lib/page-data.ts";
 import type { SearchParams } from "@/lib/page-data.ts";
 import { distributorPage, to } from "@/lib/pages.ts";
@@ -67,7 +69,7 @@ function describe(distributor: DistributorResponse): string {
   const { asset, asOfTime } = distributor;
   const { policy, recipients } = currentRules(distributor, chainTime(asOfTime));
   const rules = policy === null ? [] : policySentences(policy, recipients, asset);
-  return [`This distributor pays out ${asset.symbol} on Robinhood Chain.`, ...rules, "See its epochs, its funds, and who controls it."].join(" ");
+  return [`This distributor pays out ${asset.symbol} on ${NETWORK}.`, ...rules, "See its epochs, its funds, and who controls it."].join(" ");
 }
 
 export default async function DistributorPage({ params, searchParams }: Props) {
@@ -98,6 +100,7 @@ export default async function DistributorPage({ params, searchParams }: Props) {
   // Otherwise the section about the next epoch says what stands in the way.
   const isOnItsWay =
     served.publisher && !operators.retired && distributor.maxPool !== "0" && distributor.hold === null && distributor.nextEpoch !== null;
+  const destination = splitterForFunds(distributor) === null ? "the address of this distributor" : "this distributor or to its splitter";
 
   /** The link to another page of one list, while the other list stays where it is. */
   const pageOf = (list: keyof typeof cursors, cursor?: string): Route => {
@@ -155,7 +158,7 @@ export default async function DistributorPage({ params, searchParams }: Props) {
       >
         {funding.data !== null &&
           (funding.data.items.length === 0 ? (
-            <EmptyState text={`Send ${asset.symbol} to the address of this distributor, from any wallet or contract.`} title="No funds yet." />
+            <EmptyState text={`Send ${asset.symbol} to ${destination}, from any wallet or contract.`} title="No funds yet." />
           ) : (
             <>
               <FundingTable asset={asset} fundings={funding.data.items} />
@@ -166,7 +169,7 @@ export default async function DistributorPage({ params, searchParams }: Props) {
       {splitters.length > 0 && (
         <List
           id="splitters"
-          text={`A splitter passes on a fixed share of what it receives. Only ${asset.symbol} is shared. Other tokens belong to the beneficiary. Anyone can release the funds that wait in it${served.publisher ? ", and Azara does it about once an hour when the amount is worth the gas" : ""}.`}
+          text={`A splitter passes on a fixed share of what it receives. Only ${asset.symbol} is shared. Other tokens belong to the beneficiary. Anyone can release the funds that wait in it${served.publisher ? ", and Azara does it about once an hour when the amount is worth the gas" : ""}. The rest waits in the splitter until someone sends it to the beneficiary.`}
           title="Splitters"
         >
           <SplitterGroups distributor={distributor} />

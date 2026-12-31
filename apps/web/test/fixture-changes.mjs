@@ -160,13 +160,32 @@ export function createDistributor(world, [settings, beneficiary, shareBps], from
 }
 
 /** A tenth of all that had come before has arrived since the last release. After that, nothing new comes. */
-export function release({ released }, splitter) {
-  if (released.has(splitter.address)) throw new Revert("NothingToRelease", undefined, splitterAbi);
+const pendingOf = ({ released }, { address: splitter, totalReceived }) => (released.has(splitter) ? 0n : BigInt(totalReceived) / 10n);
+const owedOf = ({ withdrawn }, { address: splitter, totalReceived, totalShared }) =>
+  BigInt(totalReceived) - BigInt(totalShared) - (withdrawn.get(splitter) ?? 0n);
+
+export const viewsOf = (world, of, splitter) => ({
+  distributor: of.address, beneficiary: splitter.beneficiary, shareBps: splitter.shareBps, pending: pendingOf(world, splitter),
+  owed: owedOf(world, splitter), totalReceived: BigInt(splitter.totalReceived), totalShared: BigInt(splitter.totalShared),
+});
+
+export function release(world, splitter) {
+  const amount = pendingOf(world, splitter);
+  if (amount === 0n) throw new Revert("NothingToRelease", undefined, splitterAbi);
   return () => {
-    const amount = BigInt(splitter.totalReceived) / 10n;
     splitter.totalReceived = String(BigInt(splitter.totalReceived) + amount);
     splitter.totalShared = String(BigInt(splitter.totalShared) + (amount * BigInt(splitter.shareBps)) / 10_000n);
-    released.add(splitter.address);
+    world.released.add(splitter.address);
+  };
+}
+
+export function withdraw(world, { asset }, splitter) {
+  const amount = owedOf(world, splitter);
+  if (amount === 0n) throw new Revert("NothingToRelease", undefined, splitterAbi);
+  const send = move(world, asset, splitter.address, splitter.beneficiary, amount);
+  return () => {
+    send();
+    world.withdrawn.set(splitter.address, (world.withdrawn.get(splitter.address) ?? 0n) + amount);
   };
 }
 

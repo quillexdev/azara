@@ -11,6 +11,7 @@ import { canonicalizePolicy, formatAmount } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
 import { chromium, expect as base } from "@playwright/test";
 import { encodeFunctionData, getAddress } from "viem";
+import { dateText } from "../../apps/web/lib/format.ts";
 import { address, MULTISIG, PENNILESS, REJECTING, TOKENS, UNUSABLE_TOKENS, VISITOR } from "../../apps/web/test/fixture-world.mjs";
 
 const { SITE_URL, SCENARIO, WALLET_SCRIPT, ONLY, PICTURES } = process.env;
@@ -84,6 +85,14 @@ const main = (page) => page.getByRole("main");
 const button = (page, name) => main(page).getByRole("button", { name, exact: typeof name === "string" });
 const field = (page, name) => page.getByRole("textbox", { name, exact: true });
 const says = (page, text) => expect(page.getByText(text, { exact: typeof text === "string" }).first()).toBeVisible();
+/** Two buttons that belong together stand side by side, and why the first one doesn't work stands below both. */
+async function areInOneRow(page, first, second, reason) {
+  const [left, right, text] = await Promise.all([button(page, first), button(page, second), page.getByText(reason, { exact: true })].map((element) => element.boundingBox()));
+  expect(Math.abs(right.y - left.y)).toBeLessThan(2);
+  expect(right.x).toBeGreaterThan(left.x + left.width);
+  expect(text.y).toBeGreaterThanOrEqual(left.y + left.height);
+  expect(Math.abs(text.x - left.x)).toBeLessThan(2);
+}
 const heading = (page, name) => main(page).getByRole("heading", { name, exact: true });
 const toast = (page, text) => expect(page.getByRole("status").filter({ hasText: text })).toBeVisible();
 const section = (page, title) => page.locator("section").filter({ has: page.getByRole("heading", { name: title, exact: true }) }).last();
@@ -222,7 +231,7 @@ const claims = {
   async "offers to switch the network, and claims after that"() {
     const page = await open("/claim", { storage: { fixtureChain: "0x1" } });
     await connect(page);
-    await says(page, "Switch to Robinhood Chain to continue.");
+    await says(page, "Switch to Robinhood Chain Testnet to continue.");
     await expect(claimAll(page)).toHaveCount(0);
     await section(page, "Ready to claim").getByRole("button", { name: "Switch network" }).click();
     await claimAll(page).click();
@@ -393,6 +402,7 @@ async function toReview(page, { asset, holders = false, splitter = null } = {}) 
   await next(page);
   await says(page, "Route revenue through a splitter?");
   if (splitter !== null) {
+    await says(page, /^You give out the splitter's address .+ It passes a fixed percentage of the ETH it receives on to the recipients\. The rest stays in it for one beneficiary, until anyone sends it there\.$/);
     await choose(page, /^Yes/);
     await field(page, "Share for recipients").fill(splitter.share);
     await field(page, "Beneficiary of the rest").fill(splitter.beneficiary);
@@ -407,6 +417,20 @@ async function agree(page) {
   await page.getByRole("checkbox", { name: /lawful where I operate/ }).check();
 }
 
+/** The page after the last step. The creation needs no message of its own, because this heading says it. */
+async function isReady(page, options) {
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your distributor is ready", options);
+  // Counted at once, because a message would be here by now and leave by itself.
+  expect(await page.getByText("Distributor created").count()).toBe(0);
+}
+const code = (page) => page.getByRole("img", { name: "Funding address as a QR code" });
+/** On how many lines the words at the beginning of an element stand. */
+const linesOf = (locator) => locator.evaluate(({ firstChild }) => {
+  const range = document.createRange();
+  range.selectNodeContents(firstChild);
+  return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+});
+
 const ownedBy = async (owner) => (await get(`/distributors?owner=${owner}&limit=100`)).items.map((item) => item.address);
 const newOnes = async (owner, before) => (await ownedBy(owner)).filter((item) => !before.includes(item));
 
@@ -417,19 +441,22 @@ const wizard = {
     await connect(page);
     await toReview(page, { holders: true });
     await expect(field(page, "Owner")).toHaveValue(getAddress(VISITOR));
+    await says(page, "Nobody can ever change the payout asset, the review period or the claim window.");
     await says(page, "Consider a multisig. Whoever holds this key can stop epochs and schedule changes.");
+    await says(page, "This website only connects to wallets in your browser. Check first that your multisig can call cancel(id) on the distributor without it.");
     await field(page, "Owner").fill(MULTISIG);
+    await says(page, "This website only connects to wallets in your browser. Check first that this owner can call cancel(id) on the distributor without it.");
     await expect(page.getByText("Consider a multisig.")).toHaveCount(0);
     await field(page, "Owner").fill(VISITOR);
     await agree(page);
     await button(page, "Create distributor").click();
-    await toast(page, "Distributor created");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your distributor is ready");
+    await isReady(page);
     await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
     const [created, ...others] = await newOnes(VISITOR, before);
     expect(others).toEqual([]);
     await says(page, getAddress(created));
-    await expect(page.getByRole("img", { name: "Funding address as a QR code" })).toBeVisible();
+    // A request with the network in it needs 33 squares a side, and there is a border of 4.
+    await expect(code(page)).toHaveAttribute("viewBox", "-4 -4 41 41");
 
     // The contract got the hash of exactly these rules.
     const { policy, policyHash, startAt, reviewPeriod, claimWindow } = await get(`/distributors/${created}`);
@@ -440,6 +467,8 @@ const wizard = {
     });
     expect(await (await fetch(`${API}/v1/policies/${policyHash}`)).text()).toBe(canonicalizePolicy(policy));
     expect([startAt % 86_400, startAt > Date.now() / 1_000, reviewPeriod, claimWindow]).toEqual([0, true, 300, 86_400]);
+    await says(page, "After each period, look at its epoch during the review period. You are the last one who can stop it, and Azara sends no messages.");
+    await says(page, `The first period ends on ${dateText(startAt + 7 * 86_400)}.`);
 
     await field(page, "Amount").fill("0.3");
     await button(page, "Send first funds").click();
@@ -461,20 +490,137 @@ const wizard = {
     const before = await ownedBy(VISITOR);
     await connect(page);
     await toReview(page, { splitter: { share: "12.5", beneficiary: address("a treasury") } });
+    await says(page, "Nobody can ever change the payout asset, the review period, the claim window or the percentage of the splitter.");
     await agree(page);
     await button(page, "Create distributor").click();
+    await isReady(page);
     await says(page, "Send revenue to the splitter");
+    const transaction = await main(page).getByRole("link", { name: /^View transaction/ }).getAttribute("href");
+    expect(transaction).toMatch(/\/tx\/0x[0-9a-f]{64}$/);
     const [created] = await newOnes(VISITOR, before);
     const { splitters: [splitter] } = await get(`/distributors/${created}`);
     expect(splitter).toMatchObject({ beneficiary: address("a treasury"), shareBps: 1_250 });
+    const treasury = getAddress(address("a treasury")).replace(/^(.{6}).+(.{4})$/, "$1…$2");
+    await says(page, `The splitter passes 12.5% of the ETH it receives on to the distributor. The rest, and all other tokens, belong to ${treasury}. The rest waits in the splitter until someone sends it there. Anyone can do that on the public page.`);
     await says(page, getAddress(splitter.address));
     await expect(page.getByText(getAddress(created), { exact: true })).toHaveCount(0);
     await page.reload();
     await says(page, getAddress(splitter.address));
+    await expect(main(page).getByRole("link", { name: /^View transaction/ })).toHaveAttribute("href", transaction);
+    // The public page leads nobody around the splitter, either.
+    const visitor = await open(`/d/${created}`, { hasWallet: false });
+    await says(visitor, "All ETH sent here goes to the recipients. To share only 12.5%, send it to the splitter instead:");
+    await says(visitor, "Send ETH to this distributor or to its splitter, from any wallet or contract.");
     await button(page, "Create another distributor").click();
     await says(page, "Which asset will recipients get?");
     await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
     await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
+    return page;
+  },
+  async "hands out nothing but the address for a token, because a request of ETH would fail"() {
+    const page = await open("/create", { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+    const before = await ownedBy(VISITOR);
+    await connect(page);
+    await toReview(page, { asset: /^WETH\b/ });
+    await agree(page);
+    await button(page, "Create distributor").click();
+    await isReady(page);
+    const [created] = await newOnes(VISITOR, before);
+    await says(page, getAddress(created));
+    await says(page, /^Send only WETH on Robinhood Chain Testnet\./);
+    // 42 letters fit into 29 squares a side, and a request doesn't.
+    await expect(code(page)).toHaveAttribute("viewBox", "-4 -4 37 37");
+    // The link of a message stays in one piece on a phone, too.
+    await field(page, "Amount").fill("0.1");
+    await button(page, "Send first funds").click();
+    await toast(page, "Sent 0.1 WETH");
+    expect(await linesOf(page.getByRole("status").getByRole("link", { name: /^View transaction/ }))).toBe(1);
+    return page;
+  },
+  async "tells whoever has left the page that the distributor exists by now"() {
+    const page = await open("/create", { storage: { fixtureDelay: SLOW_MS } });
+    await connect(page);
+    await toReview(page);
+    await agree(page);
+    await button(page, "Create distributor").click();
+    await expect(main(page).getByText(/^Sending/)).toBeVisible();
+    await page.getByRole("banner").getByRole("link", { name: "Explore" }).click();
+    await expect(page).toHaveURL("/explore");
+    await toast(page, "Distributor created");
+    await page.getByRole("banner").getByRole("link", { name: "Create" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your distributor is ready");
+    return page;
+  },
+  async "keeps the summary in sight in a wide window, and shows only amounts in it"() {
+    const page = await open("/create", { hasWallet: false, viewport: { width: 1280, height: 800 } });
+    const summary = page.getByRole("complementary", { name: "Summary" });
+    const title = summary.getByRole("heading", { name: "Summary" });
+    const fact = (label) => summary.locator("dt", { hasText: label }).locator("xpath=following-sibling::dd");
+    await toRecipients(page);
+    await choose(page, /^Fixed list/);
+    await field(page, "Recipients and shares").fill(`${address("first")}, 1`);
+    await next(page);
+    await expect(fact("Minimum pool")).toHaveText("0.01 ETH");
+    await field(page, "Minimum pool").fill("abc");
+    await field(page, "Minimum payout").fill("");
+    await expect(fact("Minimum pool")).toHaveText("Not set yet");
+    await expect(fact("Minimum payout")).toHaveText("Not set yet");
+    await field(page, "Minimum pool").fill("0.50");
+    await field(page, "Minimum payout").fill("0");
+    await expect(fact("Minimum pool")).toHaveText("0.5 ETH");
+    await expect(fact("Minimum payout")).toHaveText("0 ETH");
+    await next(page);
+    await isStep(page, "Fixed share");
+    await next(page);
+    await isStep(page, "Review");
+    await heading(page, "Operators").scrollIntoViewIfNeeded();
+    await expect(title).toBeInViewport();
+    // It ends together with the step, and is higher than what is left of the window there.
+    await button(page, "Back").scrollIntoViewIfNeeded();
+    await expect(summary.locator("dd").last()).toBeInViewport();
+    return page;
+  },
+  async "names the steps in one line as soon as there is room"() {
+    const page = await open("/create", { hasWallet: false, viewport: { width: 704, height: 900 } });
+    await toRecipients(page);
+    const steps = page.getByRole("list", { name: "Steps" });
+    for (const name of ["Payout asset", "Recipients", "Schedule", "Fixed share", "Review"]) {
+      const text = steps.getByText(name, { exact: true });
+      await expect(text).toBeInViewport({ ratio: 1 });
+      expect(await linesOf(text), name).toBe(1);
+    }
+    await expect(steps.getByText("3", { exact: true })).toBeHidden();
+    await page.setViewportSize({ width: 703, height: 900 });
+    await expect(steps.getByText("3", { exact: true })).toBeVisible();
+    return page;
+  },
+  async "gives the calendar of the start the same ring as everything else"() {
+    const page = await open("/create", { hasWallet: false });
+    await toRecipients(page);
+    await choose(page, /^Fixed list/);
+    await field(page, "Recipients and shares").fill(`${address("first")}, 1`);
+    await next(page);
+    const start = page.getByLabel("Start", { exact: true });
+    await start.focus();
+    // The browser goes through day, month, year and time first. Its button counts as the field, but isn't it.
+    const isInside = () => start.evaluate((element) => element.matches(":focus-within:not(:focus)"));
+    for (let press = 0; press < 10 && !(await isInside()); press++) await page.keyboard.press("Tab");
+    expect(await isInside()).toBe(true);
+    const session = await page.context().newCDPSession(page);
+    await session.send("DOM.enable");
+    await session.send("CSS.enable");
+    const { root } = await session.send("DOM.getDocument", { depth: -1, pierce: true });
+    const all = (node) => [node, ...[...(node.children ?? []), ...(node.shadowRoots ?? [])].flatMap(all)];
+    const indicator = all(root).find(({ attributes = [] }) => attributes.includes("-webkit-calendar-picker-indicator"));
+    const { computedStyle } = await session.send("CSS.getComputedStyleForNode", { nodeId: indicator.nodeId });
+    const style = Object.fromEntries(computedStyle.map(({ name, value }) => [name, value]));
+    const leaf = await page.evaluate(() => {
+      const probe = document.createElement("i");
+      probe.className = "text-leaf";
+      document.body.append(probe);
+      return getComputedStyle(probe).color;
+    });
+    expect([style["outline-style"], style["outline-width"], style["outline-color"]]).toEqual(["solid", "2px", leaf]);
     return page;
   },
   async "keeps every entry, and names everything that is missing"() {
@@ -544,6 +690,13 @@ const wizard = {
     await says(page, "This is the zero address. Nobody can use what is sent there.");
     await expect(field(page, "Owner")).toBeFocused();
     await expect(page.getByText("Confirm this to go on.")).toHaveCount(2);
+    // Each of them belongs to the box above it, so the next box is further away.
+    const [first, second] = await page.getByText("Confirm this to go on.").all();
+    const [above, below] = await page.getByRole("checkbox").all();
+    const [box, error, other] = await Promise.all([above, first, below].map((element) => element.boundingBox()));
+    expect(other.y - error.y - error.height).toBeGreaterThanOrEqual(24);
+    expect(error.y - box.y - box.height).toBeLessThan(24);
+    await expect(second).toBeVisible();
     return page;
   },
   async "takes a list of 500 without a pause, pasted or from a file"() {
@@ -604,6 +757,11 @@ const wizard = {
     await field(page, "Token address").fill(ROSE.address);
     await expect(page.getByText("Azara is still reading this token's history. Try again in a few minutes.")).toBeVisible({ timeout: 20_000 + patience });
     await expect(button(page, "Try again")).toBeVisible();
+    // Nothing goes on by itself anymore, so nobody is told to wait.
+    await next(page);
+    await says(page, "This token has to be checked before you can go on.");
+    await expect(field(page, "Token address")).toBeFocused();
+    await expect(page.getByText(/^Wait/)).toHaveCount(0);
     return page;
   },
   async "makes one distributor, also after a no in the wallet"() {
@@ -720,7 +878,8 @@ const wizard = {
     await connect(page);
     await toReview(page);
     await agree(page);
-    await says(page, "Switch to Robinhood Chain to continue.");
+    await says(page, "Switch to Robinhood Chain Testnet to continue.");
+    await areInOneRow(page, "Switch network", "Back", "Switch to Robinhood Chain Testnet to continue.");
     await main(page).getByRole("button", { name: "Switch network" }).click();
     await button(page, "Create distributor").click();
     await says(page, /^You need about [\d.<]+ ETH for gas\./);
@@ -748,6 +907,21 @@ const managing = {
     await field(page, "Distributor address").fill(JUNIPER);
     await button(page, "Open distributor").click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Manage Juniper");
+    return page;
+  },
+  async "hands out the funding address again, and the splitter's for a part"() {
+    const { splitters: [own] } = await get(`/distributors/${FERN_EXCHANGE}`);
+    const page = await manage(FERN_EXCHANGE, { permissions: ["clipboard-read", "clipboard-write"] });
+    const place = section(page, "Funding address");
+    const copied = () => page.evaluate(() => window.navigator.clipboard.readText());
+    await place.getByRole("button", { name: "Copy funding address" }).click();
+    expect(await copied()).toBe(getAddress(FERN_EXCHANGE));
+    await says(place, "All WETH sent here goes to the recipients. To share only 12.5%, send it to the splitter instead:");
+    await place.getByRole("button", { name: /^Copy splitter/ }).click();
+    expect(await copied()).toBe(getAddress(own.address));
+    await page.goto(`/manage/${ROSE_GARDEN}`);
+    await says(place, /^Fund this address only with ETH on Robinhood Chain Testnet\./);
+    await expect(place.getByText(/splitter/)).toHaveCount(0);
     return page;
   },
   async "takes a distributor over that was offered"() {
@@ -783,6 +957,14 @@ const managing = {
     expect((await get(`/distributors/${ROSE_GARDEN}`)).hold).toBeNull();
     return page;
   },
+  async "says until when there is nothing to stop"() {
+    const { nextEpoch } = await get(`/distributors/${FERN_EXCHANGE}`);
+    const page = await manage(FERN_EXCHANGE);
+    const place = section(page, "Latest epoch");
+    await says(place, "There is nothing to stop right now. You can stop an epoch from its proposal until claims open.");
+    await says(place, `The running period ends on ${dateText(nextEpoch.periodEnd)}.`);
+    return page;
+  },
   async "explains why an epoch can't be stopped anymore"() {
     const page = await manage(ROSE_GARDEN, { storage: { fixtureDelay: SLOW_MS } });
     await button(page, "Stop this epoch").click();
@@ -796,6 +978,8 @@ const managing = {
     await toast(page, "This epoch is open for claims already, or somebody has stopped it.");
     await says(page, /There is nothing to stop right now\./);
     await expect(dialog).toBeHidden();
+    // The next epoch comes at any moment, so the end of the running period isn't what to wait for.
+    await expect(page.getByText(/period ends on/)).toHaveCount(0);
     return page;
   },
   async "schedules new rules next to the old ones, and takes them back"() {
@@ -805,6 +989,7 @@ const managing = {
     // Nothing has changed yet, so there is nothing to schedule.
     await expect(button(page, "Schedule new rules")).toBeDisabled();
     await says(page, "These rules apply already.");
+    await areInOneRow(page, "Schedule new rules", "Close", "These rules apply already.");
     await page.getByRole("combobox", { name: "Period", exact: true }).selectOption({ label: "Every 30 days" });
     await field(page, "Minimum pool").fill("0.5");
     const changes = page.getByRole("table", { name: "Rules now and after the change" });
@@ -1028,6 +1213,9 @@ const managing = {
     await connect(page);
     await says(page, "This wallet doesn't own this distributor.");
     for (const name of ["Stop this epoch", "Schedule new rules", "Edit profile", "Transfer ownership"]) await expect(button(page, name)).toHaveCount(0);
+    await main(page).getByRole("link", { name: "manage a distributor without this website" }).click();
+    await expect(page).toHaveURL("/docs/roles-and-limits#manage-without-this-website");
+    await expect(page.getByRole("heading", { name: "Manage without this website" })).toBeInViewport();
     expect((await page.goto(`/manage/${address("nothing here")}`)).status()).toBe(404);
     return page;
   },
@@ -1082,6 +1270,12 @@ const mismatch = {
     await expect(claimAll(page)).toBeDisabled();
     await page.goto(`/manage/${ROSE_GARDEN}`);
     for (const name of ["Transfer ownership", "Return other tokens"]) await expect(button(page, name)).toBeDisabled();
+    // Funds that reach the wrong contract are gone, so neither address is handed out.
+    for (const path of [`/manage/${FERN_EXCHANGE}`, `/d/${FERN_EXCHANGE}`]) {
+      await page.goto(path);
+      await expect(button(page, "Copy funding address")).toBeDisabled();
+      await expect(page.getByText(/send it to the splitter instead/)).toHaveCount(0);
+    }
     await page.goto("/create");
     await toReview(page);
     await expect(button(page, "Create distributor")).toBeDisabled();

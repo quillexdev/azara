@@ -135,6 +135,7 @@ function payoutsOf(entries, account) {
 }
 
 function fundingsOf({ of }, now) {
+  if (of.totals.received === "0") return [];
   return Array.from({ length: 30 }, (_, index) => {
     const splitter = index % 3 === 1 ? of.splitters[0] : undefined;
     const at = now - index * 9 * HOUR;
@@ -286,7 +287,7 @@ function worldAt(at) {
 function copyOf({ entries, ...rest }, scenario) {
   const hasDistributors = ["live", "notice", "mismatch", "down"].includes(scenario);
   return {
-    ...rest, policies: new Map(), balances: new Map(), released: new Set(),
+    ...rest, policies: new Map(), balances: new Map(), released: new Set(), withdrawn: new Map(),
     entries: hasDistributors ? entries.map(({ of, epochs }) => ({
       of: structuredClone(of), epochs: epochs.map(({ proof, ledger, ...data }) => ({ ...structuredClone(data), proof, ledger })),
     })) : [],
