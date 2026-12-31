@@ -1,7 +1,7 @@
 // From the list of payouts to the chain and back: every amount and proof is checked against the
 // root on chain, the claims are packed into transactions, and the receipt tells what came of them.
 // This needs viem, so a page loads it once there is something to claim.
-import { hashLeaf, verifyProof } from "@azara/protocol";
+import { hashLeaf, verifyProof, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
 import { decodeFunctionResult, encodeFunctionData, parseAbi, parseEventLogs } from "viem";
@@ -10,7 +10,7 @@ import type { ChainClient } from "@/lib/chain.ts";
 import { ApiError, explainError } from "@/lib/errors.ts";
 import type { Explanation } from "@/lib/errors.ts";
 import { isDistributor } from "@/lib/factories.ts";
-import { explainRevert } from "@/lib/revert-text.ts";
+import { explainRevert, explainTriedClaim } from "@/lib/revert-text.ts";
 import { revertName } from "@/lib/revert.ts";
 import { CLAIMS_PER_TRANSACTION, payoutKey } from "./payouts.ts";
 import type { Payout } from "./payouts.ts";
@@ -69,7 +69,7 @@ export async function checkClaims(client: ChainClient, account: Address, payouts
   for (const { claim, works, error } of await simulate(client, account, plausible)) {
     if (works) checked.ready.push(claim);
     else if (error === "AlreadyClaimed") checked.claimed.push(claim);
-    else checked.refused.push({ payout: claim, explanation: explainRevert(error) });
+    else checked.refused.push({ payout: claim, explanation: explainTriedClaim(error, claim.asset.address === ZERO_ADDRESS) });
   }
   return checked;
 }

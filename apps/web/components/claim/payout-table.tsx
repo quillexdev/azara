@@ -14,13 +14,14 @@ import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { AlertIcon } from "@/components/ui/icons.tsx";
 import { isEnding, payoutKey } from "@/lib/claims/payouts.ts";
 import type { Payout } from "@/lib/claims/payouts.ts";
+import { cx } from "@/lib/classes.ts";
 import { explorer } from "@/lib/config.ts";
 import type { Explanation } from "@/lib/errors.ts";
 import { dateText } from "@/lib/format.ts";
 import { distributorPage, epochPage } from "@/lib/pages.ts";
 import { useNow } from "@/lib/use-now.ts";
 import { useSite } from "@/lib/use-site.ts";
-import { ClaimElsewhere } from "./claim-elsewhere.tsx";
+import type { ClaimElsewhere } from "./claim-elsewhere.tsx";
 import type { Settle } from "./use-claims.ts";
 
 export type More = { label: string; isLoading: boolean; load: () => void };
@@ -35,13 +36,22 @@ type Props = {
   more: More | null;
   /** Why some of them can't be claimed, by the key of the payout. */
   refusals?: ReadonlyMap<string, Explanation>;
+  /** Lets the recipient choose another address. It arrives together with the first refusals. */
+  Elsewhere?: typeof ClaimElsewhere | undefined;
   onClaimed?: Settle;
 };
 
-/** Payouts of one group. All groups have the same columns, so that they line up. */
-export function PayoutTable({ account, asOf, caption, payouts, more, refusals, onClaimed }: Props) {
+/**
+ * The same widths in every group, so that the columns of all tables line up. The last two hold a date with its time and
+ * a shortened amount. A longer symbol goes on below its number.
+ */
+const COLUMNS =
+  "md:[&_table]:table-fixed md:[&_th:nth-child(2)]:w-20 md:[&_th:nth-child(3)]:w-40 md:[&_th:nth-child(4)]:w-64 lg:[&_th:nth-child(2)]:w-28 lg:[&_th:nth-child(3)]:w-56 lg:[&_th:nth-child(4)]:w-76 md:[&_td:nth-child(3)_span]:whitespace-normal";
+
+/** Payouts of one group. */
+export function PayoutTable({ account, asOf, caption, payouts, more, refusals, Elsewhere, onClaimed }: Props) {
   return (
-    <div className="grid justify-items-start gap-4">
+    <div className={cx("grid grid-cols-1 justify-items-start gap-4", COLUMNS)}>
       <DataTable
         caption={caption}
         columns={[
@@ -55,7 +65,9 @@ export function PayoutTable({ account, asOf, caption, payouts, more, refusals, o
                   <DistributorLink address={payout.distributor} href={distributorPage(payout.distributor)} name={payout.distributorName} />
                   {refusal !== undefined ? (
                     <Refusal explanation={refusal}>
-                      {refusal.action === "claim-to" && onClaimed !== undefined && <ClaimElsewhere account={account} onClaimed={onClaimed} payout={payout} />}
+                      {refusal.action === "claim-to" && Elsewhere !== undefined && onClaimed !== undefined && (
+                        <Elsewhere account={account} onClaimed={onClaimed} payout={payout} />
+                      )}
                     </Refusal>
                   ) : (
                     <Note account={account} asOf={asOf} payout={payout} />
@@ -110,7 +122,8 @@ function Status({ payout }: { payout: Payout }) {
     case "upcoming":
       return claimableAt === null ? "In review" : `Opens ${dateText(claimableAt)}`;
     case "claimed": {
-      if (claim === null) return "Claimed";
+      // As high as the link that takes its place.
+      if (claim === null) return <span className="inline-flex min-h-11 items-center">Claimed</span>;
       const url = explorer.transaction(claim.txHash);
       const text = `Claimed ${dateText(claim.at)}`;
       return url === null ? text : <ExternalLink className="inline-flex min-h-11 items-center" href={url}>{text}</ExternalLink>;

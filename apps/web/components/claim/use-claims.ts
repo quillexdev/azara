@@ -16,10 +16,12 @@ import { useWallet } from "@/lib/wallet.ts";
 
 const CHECK_AGAIN_MS = 30_000;
 
-/** viem comes along only when there is something to claim. */
+/** viem comes along only when there is something to claim, and so does the window for payouts that need another address. */
 async function loadClaims() {
-  const [{ publicClient }, claims] = await Promise.all([import("@/lib/chain.ts"), import("@/lib/claims/claims.ts")]);
-  return { client: publicClient, ...claims };
+  const [{ publicClient }, claims, { ClaimElsewhere }] = await Promise.all([
+    import("@/lib/chain.ts"), import("@/lib/claims/claims.ts"), import("./claim-elsewhere.tsx"),
+  ]);
+  return { client: publicClient, ClaimElsewhere, ...claims };
 }
 
 /** Tells the page that these payouts are paid, by which transaction, and where the money went if not to the recipient. */
@@ -42,11 +44,11 @@ export function useClaims(account: Address, payouts: readonly Payout[], onClaime
     queryKey: ["claims", account, wallet, payouts.map(payoutKey)],
     queryFn: async () => {
       try {
-        const { client, checkClaims, costOf } = await loadClaims();
+        const { client, ClaimElsewhere, checkClaims, costOf } = await loadClaims();
         const { ready, claimed, refused } = await checkClaims(client, account, payouts);
         onClaimed(claimed, null);
         // Nobody has to connect a wallet to see what a claim costs.
-        return { refused, cost: await costOf(client, wallet ?? account, account, ready).catch(() => null) };
+        return { refused, cost: await costOf(client, wallet ?? account, account, ready).catch(() => null), ClaimElsewhere };
       } catch (error) {
         throw new WalletError({ text: WALLET_TEXT.networkDown, action: "retry" }, null, { cause: error });
       }
@@ -76,9 +78,9 @@ export function useClaims(account: Address, payouts: readonly Payout[], onClaime
       const missing: Claim[] = [];
       for (const [index, batch] of batches.entries()) {
         setProgress({ transaction: index + 1, of: batches.length });
-        const receipt = await send(allOf(client, account, batch), {
-          done: (sent) => claimedText(claimedIn(sent, account).size, batch.length),
-        });
+        // The last one also counts what was left out. Together, the numbers then agree with the list of what didn't go through.
+        const of = batch.length + (index === batches.length - 1 ? leftOut.length : 0);
+        const receipt = await send(allOf(client, account, batch), { done: (sent) => claimedText(claimedIn(sent, account).size, of) });
         if (receipt === null) break;
         const paid = claimedIn(receipt, account);
         onClaimed(batch.filter((claim) => paid.has(payoutKey(claim))), receipt.transactionHash);

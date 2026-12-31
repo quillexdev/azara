@@ -36,14 +36,15 @@ export function Field({ label, help, error = null, className, children }: FieldP
     "aria-invalid": errorId === null ? undefined : true,
   };
   return (
-    <div className={cx("grid gap-2", className)}>
+    <div className={cx("grid grid-cols-1 gap-2", className)}>
       <label className="font-medium" htmlFor={id}>
         {label}
       </label>
       {children(control)}
       <FieldError id={errorId}>{error}</FieldError>
       {helpId !== null && (
-        <p className="text-15 text-muted" id={helpId}>
+        // It can name a token, and a stranger's symbol can be longer than a line on a phone.
+        <p className="text-15 wrap-anywhere text-muted" id={helpId}>
           {help}
         </p>
       )}
@@ -56,7 +57,7 @@ function FieldError({ id, children }: { id: string | null; children: string | nu
   return (
     <p className="flex gap-2 text-15 font-medium text-danger" id={id}>
       <AlertIcon className="mt-0.5 size-4" />
-      {children}
+      <span className="min-w-0 wrap-anywhere">{children}</span>
     </p>
   );
 }

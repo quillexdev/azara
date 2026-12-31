@@ -4,6 +4,7 @@ import type { Address } from "@azara/protocol";
 import { SIGNATURE_TYPES, signatureDomain } from "@azara/protocol/api";
 import { settings } from "@/lib/config.ts";
 import { countText } from "@/lib/format.ts";
+import { readServerTime } from "@/lib/server-time.ts";
 
 export type Profile = { name: string; description: string; website: string };
 export const LONGEST = { name: 40, description: 280, website: 200 } as const;
@@ -46,8 +47,11 @@ function readWebsite(typed: string): { website: string; problem: string | null }
   return href.length > LONGEST.website ? refuse(tooLong("website", href)) : { website: href, problem: null };
 }
 
-/** The API takes ten minutes at most, by the clock of its server. The time on the chain has no say here. */
-export const newDeadline = () => Math.floor(Date.now() / 1_000) + 300;
+/**
+ * The API takes ten minutes at most, by the clock of its server. The clock of this device can be wrong by more than
+ * that, and so can the time on the chain. So the page needs a `ServerClock`.
+ */
+export const newDeadline = () => readServerTime() + 300;
 
 const signedFor = (distributor: Address) => ({ domain: signatureDomain(settings.chainId, distributor) });
 

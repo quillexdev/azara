@@ -50,7 +50,7 @@ describe("the entries", () => {
     expect(read({ owner: OTHER }).value?.owner).toBe(OTHER);
     expect(problemsOf({}, { wallet: null }).owner).toBe("Enter an address.");
     expect(problemsOf({ owner: "" }).owner).toBe("Enter an address.");
-    expect(problemsOf({ owner: ETH.address }).owner).toMatch(/zero address/);
+    expect(problemsOf({ owner: ETH.address }).owner).toBe("This is the zero address. Nobody can use it.");
   });
 
   test("need both confirmations", () => {

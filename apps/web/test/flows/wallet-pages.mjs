@@ -12,7 +12,7 @@ import { distributorAbi } from "@azara/protocol/abi";
 import { chromium, expect as base } from "@playwright/test";
 import { encodeFunctionData, getAddress } from "viem";
 import { dateText } from "../../apps/web/lib/format.ts";
-import { address, MULTISIG, PENNILESS, REJECTING, TOKENS, UNUSABLE_TOKENS, VISITOR } from "../../apps/web/test/fixture-world.mjs";
+import { address, FROZEN, MULTISIG, PENNILESS, REJECTING, TOKENS, UNUSABLE_TOKENS, VISITOR } from "../../apps/web/test/fixture-world.mjs";
 
 const { SITE_URL, SCENARIO, WALLET_SCRIPT, ONLY, PICTURES } = process.env;
 const wallet = await readFile(WALLET_SCRIPT, "utf8");
@@ -28,6 +28,7 @@ const JUNIPER = address("distributor Juniper");
 const THISTLE = address("distributor Thistle");
 const OXALIS = address("distributor Oxalis");
 const FOXGLOVE = address("distributor Foxglove");
+const YARROW = address("distributor Yarrow");
 const [MEADOW_3, MEADOW_4, MEADOW_6, MEADOW_8, MEADOW_9, MEADOW_10, MEADOW_11] =
   [3, 4, 6, 8, 9, 10, 11].map((number) => address(`distributor Meadow ${number}`));
 const DECLINED = "You declined the request. Nothing was sent.";
@@ -45,6 +46,10 @@ async function sendAs(from, distributor, functionName, args = []) {
   if (error !== undefined) throw new Error(`${functionName} failed: ${error.message}`);
   return result;
 }
+
+/** Claims a payout of the visitor before the page can do it. */
+const claimFirst = ({ distributor, epochId, amount, proof }) =>
+  sendAs(address("a rival"), distributor, "claim", [BigInt(epochId), VISITOR, BigInt(amount), proof]);
 
 /** Opens a page in a fresh browser. `storage` is what the test wallet reads its behaviour from. */
 async function open(path, { storage = {}, hasWallet = true, prepare, ...options } = {}) {
@@ -108,6 +113,52 @@ const changeAnswers = (pattern, change) => (page) => page.route(pattern, async (
 });
 const refusal = (status, code) => ({ status, json: { error: { code, message: "made up", requestId: "req_flow" } } });
 
+/** The network charges one wei for a unit of gas. */
+const makeGasCheap = (page) => page.route(`${API}/rpc`, async (route) => {
+  const response = await route.fetch();
+  const [asked, answers] = [route.request().postDataJSON(), await response.json()];
+  const change = ({ method }, answer) => {
+    if (method === "eth_gasPrice") return { ...answer, result: "0x1" };
+    if (method === "eth_getBlockByNumber") return { ...answer, result: { ...answer.result, baseFeePerGas: "0x1" } };
+    return method === "eth_maxPriorityFeePerGas" ? { ...answer, result: "0x0" } : answer;
+  };
+  await route.fulfill({ response, json: Array.isArray(asked) ? asked.map((call, index) => change(call, answers[index])) : change(asked, answers) });
+});
+
+/** Counts how far the page jumps while it loads, and notes whether these words ever stood there. */
+const watchLoading = (words) => (page) => page.addInitScript((text) => {
+  window.jumps = 0;
+  window.wasThere = false;
+  new window.PerformanceObserver((list) => {
+    for (const { value } of list.getEntries()) window.jumps += value;
+  }).observe({ type: "layout-shift", buffered: true });
+  new window.MutationObserver(() => {
+    window.wasThere ||= [...document.querySelectorAll("main p")].some((words) => words.textContent === text && words.checkVisibility({ visibilityProperty: true }));
+  }).observe(document, { attributes: true, childList: true, characterData: true, subtree: true });
+}, words);
+
+/** A phone in a bad place: 400 ms until an answer begins, and 50 KB in a second. */
+async function slowDown(page) {
+  const session = await page.context().newCDPSession(page);
+  await session.send("Network.emulateNetworkConditions", { offline: false, latency: 400, downloadThroughput: 50_000, uploadThroughput: 50_000 });
+}
+
+/** On how many lines a text stands. */
+const linesOf = (locator) => locator.evaluate((element) => {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return new Set([...range.getClientRects()].map(({ top }) => top)).size;
+});
+
+/** The clock of the device is so many minutes ahead, or behind. */
+const setClockWrong = (minutes) => (page) => page.addInitScript((ahead) => {
+  const Right = Date;
+  globalThis.Date = class extends Right {
+    constructor(...parts) { super(...(parts.length === 0 ? [Right.now() + ahead] : parts)); }
+    static now() { return Right.now() + ahead; }
+  };
+}, minutes * 60_000);
+
 // ------------------------------------------------------- /claim
 
 const claimAll = (page) => button(page, /^Claim all/);
@@ -119,7 +170,7 @@ const claims = {
     await connect(page);
     await expect(claimAll(page)).toHaveText(`Claim all ${due.length} payouts`);
     await expect(section(page, "Ready to claim").getByRole("definition").filter({ hasText: /^Your wallet$/ })).toBeVisible();
-    await expect(section(page, "Ready to claim").getByRole("definition").filter({ hasText: /^About [\d.<]+ ETH$/ })).toBeVisible();
+    await expect(section(page, "Ready to claim").getByRole("definition").filter({ hasText: /^About [\d.]+ ETH$/ })).toBeVisible();
     await claimAll(page).click();
     await toast(page, `Claimed ${due.length} payouts`);
     await says(page, /^Nothing to claim right now\./);
@@ -192,6 +243,18 @@ const claims = {
     await expect(main(page).getByText(DECLINED)).toBeInViewport({ ratio: 1 });
     return page;
   },
+  async "says with the sign of an error that the wallet refused to connect"() {
+    const page = await open("/claim", { storage: { fixtureDecline: "1" } });
+    await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
+    const dialog = page.getByRole("dialog", { name: "Connect a wallet" });
+    const words = dialog.locator("p[aria-live=polite]");
+    await expect(dialog.getByRole("button", { name: "Fixture Wallet" })).toBeVisible();
+    await expect(words).toBeEmpty();
+    await dialog.getByRole("button", { name: "Fixture Wallet" }).click();
+    await expect(words).toHaveText(DECLINED);
+    await expect(words.locator("svg")).toBeVisible();
+    return page;
+  },
   async "says so when the list of wallets doesn't come, and tries again"() {
     let isAway = false;
     const page = await open("/claim", { prepare: (own) => own.route("**/_next/static/**", (route) => (isAway ? route.abort() : route.continue())) });
@@ -244,7 +307,15 @@ const claims = {
     const page = await open(`/claim?address=${address("solo")}`, { storage: { fixtureAccount: PENNILESS } });
     await connect(page);
     await claimAll(page).click();
-    await says(page, /^You need about [\d.<]+ ETH for gas\./);
+    await says(page, /^You need about [\d.]+ ETH for gas\./);
+    return page;
+  },
+  async "names a limit where gas costs next to nothing"() {
+    const page = await open(`/claim?address=${address("solo")}`, { storage: { fixtureAccount: PENNILESS }, prepare: makeGasCheap });
+    await expect(section(page, "Ready to claim").getByRole("definition").filter({ hasText: /^Less than 0\.000001 ETH$/ })).toBeVisible();
+    await connect(page);
+    await claimAll(page).click();
+    await says(page, /^You need less than 0\.000001 ETH for gas\./);
     return page;
   },
   async "says that a transaction failed on chain"() {
@@ -269,8 +340,6 @@ const claims = {
   },
   async "names the claims that somebody else has made in the meantime"() {
     const due = await payoutsOf(VISITOR, "claimable");
-    const claimFirst = ({ distributor, epochId, amount, proof }) =>
-      sendAs(address("a rival"), distributor, "claim", [BigInt(epochId), VISITOR, BigInt(amount), proof]);
     const page = await open("/claim", { storage: { fixtureDelay: SLOW_MS } });
     await connect(page);
     await expect(claimAll(page)).toBeEnabled();
@@ -280,7 +349,7 @@ const claims = {
     await claimAll(page).click();
     await expect(main(page).getByText(/^Sending/)).toBeVisible();
     hashes.push(await claimFirst(due[1]));
-    await toast(page, `Claimed ${due.length - 2} of ${due.length - 1} payouts`);
+    await toast(page, `Claimed ${due.length - 2} of ${due.length} payouts`);
     await says(page, /^Nothing to claim right now\./);
     const missed = main(page).getByRole("alert");
     await says(missed, "2 payouts didn't go through:");
@@ -288,6 +357,30 @@ const claims = {
     await expect(missed.getByRole("link")).toHaveCount(0);
     isLate = false;
     for (const hash of hashes) await expect(missed.locator(`a[href$="${hash}"]`)).toHaveText(/^View transaction/);
+    return page;
+  },
+  async "links every claim that somebody else has made, also behind the newest ones"() {
+    const due = await payoutsOf(VISITOR, "claimable");
+    const page = await open("/claim");
+    await connect(page);
+    await expect(claimAll(page)).toBeEnabled();
+    let isLate = true;
+    await page.route("**/v1/accounts/*/payouts*", (route) => (isLate ? route.abort() : route.continue()));
+    const hashes = [];
+    for (const payout of due) hashes.push(await claimFirst(payout));
+    await claimAll(page).click();
+    const missed = main(page).getByRole("alert");
+    await says(missed, `${due.length} payouts didn't go through:`);
+    await expect(missed.getByRole("link")).toHaveCount(0);
+    const { height } = await missed.boundingBox();
+    const { items: newest } = await get(`/accounts/${VISITOR}/payouts?status=claimed&limit=20`);
+    expect(hashes.filter((hash) => !newest.some(({ claim }) => claim.txHash === hash)).length, "claims behind the first page").toBeGreaterThan(0);
+    isLate = false;
+    for (const hash of hashes) {
+      await expect(missed.locator(`a[href$="${hash}"]`)).toHaveText(/^View transaction/);
+      await expect(rows(page, "Claimed").locator(`a[href$="${hash}"]`)).toHaveText(/^Claimed \d/);
+    }
+    expect((await missed.boundingBox()).height, "the height of the list, now with its links").toBe(height);
     return page;
   },
   async "pays a recipient that can't receive ETH at another address"() {
@@ -329,6 +422,15 @@ const claims = {
     await says(page, /^Only the recipient itself can do that\. Connect 0x\w{4}…\w{4} to choose another address\.$/);
     return page;
   },
+  async "says that the payout asset refuses a transfer, before anybody has sent anything"() {
+    const due = await payoutsOf(FROZEN, "claimable");
+    const page = await open(`/claim?address=${FROZEN}`);
+    const refused = rows(page, "Ready to claim").filter({ hasText: "The payout asset refuses this transfer right now. You can try again until claims end." });
+    await expect(refused).toHaveCount(due.length);
+    await expect(claimAll(page)).toHaveCount(0);
+    await expect(main(page).getByText("Nothing was sent.")).toHaveCount(0);
+    return page;
+  },
   async "refuses an amount that the API got wrong"() {
     const page = await open("/claim", {
       prepare: changeAnswers(`${API}/v1/accounts/**`, async (route) => {
@@ -357,6 +459,31 @@ const claims = {
     isDown = false;
     await button(page, "Try again").click();
     await expect(page.getByRole("heading", { name: "Ready to claim" })).toBeVisible();
+    return page;
+  },
+  async "says over the whole width that the network doesn't answer"() {
+    const page = await open(`/claim?address=${VISITOR}`, { hasWallet: false, prepare: (own) => own.route(`${API}/rpc`, (route) => route.abort()) });
+    const problem = main(page).getByRole("alert").filter({ hasText: "We can't reach the network right now. Nothing was sent." });
+    await expect(problem).toBeVisible();
+    const [own, around] = await problem.evaluate((element) => [element, element.parentElement].map((item) => item.getBoundingClientRect().width));
+    expect(own).toBe(around);
+    return page;
+  },
+  async "lines up the columns of all four tables, and nothing sticks out of them"() {
+    const page = await open(`/claim?address=${VISITOR}`, { hasWallet: false });
+    for (const width of [768, 900, 1024, 1280, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      const edges = new Map();
+      for (const caption of ["Ready to claim", "Coming up", "Claimed", "Expired"]) {
+        const table = page.getByRole("table", { name: caption, exact: true });
+        await expect(table).toBeVisible();
+        edges.set(caption, await table.getByRole("columnheader").evaluateAll((heads) => heads.map((head) => Math.round(head.getBoundingClientRect().left))));
+        const tooWide = await table.getByRole("cell").evaluateAll((cells) => cells.filter((cell) => cell.scrollWidth > cell.clientWidth).map((cell) => cell.innerText));
+        expect(tooWide, `what sticks out of "${caption}" at ${width} px`).toEqual([]);
+      }
+      const [first, ...others] = edges.values();
+      for (const other of others) expect(other, `the columns at ${width} px: ${JSON.stringify([...edges])}`).toEqual(first);
+    }
     return page;
   },
   async "shows the payouts of an address in a link before any script has run"() {
@@ -689,7 +816,7 @@ const wizard = {
     await toReview(page);
     await field(page, "Owner").fill(`0x${"0".repeat(40)}`);
     await button(page, "Create distributor").click();
-    await says(page, "This is the zero address. Nobody can use what is sent there.");
+    await says(page, "This is the zero address. Nobody can use it.");
     await expect(field(page, "Owner")).toBeFocused();
     await expect(page.getByText("Confirm this to go on.")).toHaveCount(2);
     // Each of them belongs to the box above it, so the next box is further away.
@@ -908,7 +1035,7 @@ const wizard = {
     await areInOneRow(page, "Switch network", "Back", "Switch to Robinhood Chain Testnet to continue.");
     await main(page).getByRole("button", { name: "Switch network" }).click();
     await button(page, "Create distributor").click();
-    await says(page, /^You need about [\d.<]+ ETH for gas\./);
+    await says(page, /^You need about [\d.]+ ETH for gas\./);
     return page;
   },
 };
@@ -927,6 +1054,10 @@ const managing = {
     await says(page, "Connect a wallet to see its distributors.");
     await connect(page);
     await expect(rows(page, "Your distributors")).toHaveCount(3);
+    for (const width of [768, 1280, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const head of await page.getByRole("table", { name: "Your distributors" }).getByRole("columnheader").all()) expect(await linesOf(head)).toBe(1);
+    }
     await field(page, "Distributor address").fill("0x12");
     await button(page, "Open distributor").click();
     await says(page, "An address is 0x and 40 characters, digits or letters from a to f.");
@@ -948,6 +1079,78 @@ const managing = {
     await page.goto(`/manage/${ROSE_GARDEN}`);
     await says(place, /^Fund this address only with ETH on Robinhood Chain Testnet\./);
     await expect(place.getByText(/splitter/)).toHaveCount(0);
+    return page;
+  },
+  async "shows the distributors of a wallet that the browser remembers, and nothing jumps"() {
+    const invitation = "Connect a wallet to see its distributors.";
+    for (const viewport of [{ width: 360, height: 740 }, { width: 1280, height: 900 }]) {
+      for (const [account, ending] of [[VISITOR, "Period ends"], [address("no issuer"), "This wallet doesn't own a distributor."]]) {
+        const page = await open("/manage", { viewport, storage: { fixtureAccount: account }, prepare: watchLoading(invitation) });
+        await says(page, invitation);
+        await expect(field(page, "Distributor address")).toBeVisible();
+        expect(await page.evaluate(() => window.jumps), "jumps without a wallet").toBeLessThanOrEqual(0.02);
+        await connect(page);
+        await slowDown(page);
+        await page.reload();
+        await expect(main(page).getByText(ending).first()).toBeAttached();
+        await expect(field(page, "Distributor address")).toBeVisible();
+        await page.waitForLoadState("networkidle");
+        const { jumps, wasThere } = await page.evaluate(() => ({ jumps: window.jumps, wasThere: window.wasThere }));
+        console.log(`      ${viewport.width} px, ${ending}: layout shift ${jumps.toFixed(4)}`);
+        expect(jumps, "jumps with a remembered wallet").toBeLessThanOrEqual(0.02);
+        expect(wasThere, "an invitation for somebody who has connected a wallet").toBe(false);
+        expect(page.problems).toEqual([]);
+        await page.context().close();
+      }
+    }
+    return await open("/manage");
+  },
+  async "keeps everything in its place when no wallet was connected here"() {
+    const placesOf = (page) => page.locator("main form, footer").evaluateAll((places) => places.map((place) => place.getBoundingClientRect().toJSON()));
+    for (const width of [360, 500, 640, 768, 1024, 1280]) {
+      const viewport = { width, height: 740 };
+      // Without scripts, the page stays the way it came from the server.
+      const [before, after] = [await open("/manage", { viewport, javaScriptEnabled: false }), await open("/manage", { viewport })];
+      await says(after, "Connect a wallet to see its distributors.");
+      expect(await placesOf(after), `at ${width} px`).toEqual(await placesOf(before));
+      for (const page of [before, after]) await page.context().close();
+    }
+    return await open("/manage");
+  },
+  async "goes on trying when it can't load the list, and leaves the rest of the page alone"() {
+    let isDown = true;
+    const page = await open("/manage", {
+      prepare: changeAnswers(`${API}/v1/distributors?*`, async () => {
+        await new Promise((done) => setTimeout(done, 1_000));
+        return isDown ? refusal(503, "UPSTREAM_UNAVAILABLE") : null;
+      }),
+    });
+    await connect(page);
+    const problem = main(page).getByRole("alert");
+    await says(problem, "We can't load this right now. Your funds aren't affected.");
+    await field(page, "Distributor address").fill(JUNIPER);
+    const tryAgain = problem.getByRole("button", { name: "Try again" });
+    await tryAgain.click();
+    await expect(tryAgain).toHaveAttribute("aria-busy", "true");
+    await expect(field(page, "Distributor address")).toHaveValue(JUNIPER);
+    await expect(tryAgain).not.toHaveAttribute("aria-busy", "true");
+    isDown = false;
+    await tryAgain.click();
+    await expect(rows(page, "Your distributors")).toHaveCount(3);
+    await expect(field(page, "Distributor address")).toHaveValue(JUNIPER);
+    return page;
+  },
+  async "says that no distributor is at an address, and leads back"() {
+    const page = await open("/manage");
+    await field(page, "Distributor address").fill(address("nothing here"));
+    await button(page, "Open distributor").click();
+    const title = page.getByRole("heading", { level: 1 });
+    await expect(title).toHaveText("There is no distributor at this address.");
+    expect((await page.reload()).status()).toBe(404);
+    await expect(title).toHaveText("There is no distributor at this address.");
+    await expect(page).toHaveTitle(/^Distributor not found/);
+    await main(page).getByRole("link", { name: "Manage", exact: true }).click();
+    await expect(title).toHaveText("Manage");
     return page;
   },
   async "takes a distributor over that was offered"() {
@@ -1184,6 +1387,9 @@ const managing = {
     await place.getByText("Schedule new operators").first().click();
     await says(place, /^Azara's engines stop serving this distributor after the change\./);
     const [publisher, attester] = ["New publisher", "New attester"].map((name) => field(page, name));
+    await publisher.fill(`0x${"0".repeat(40)}`);
+    await button(page, "Schedule new operators").click();
+    await says(place, "This is the zero address. Nobody can use it.");
     await publisher.fill(address("p"));
     await attester.fill(address("p"));
     await button(page, "Schedule new operators").click();
@@ -1196,6 +1402,11 @@ const managing = {
     await toast(page, "New operators scheduled");
     await says(place, /After that Azara proposes the epochs, but somebody else confirms them\.$/);
     await expect(rows(page, "Operators now and after the change")).toHaveCount(2);
+    // The form has closed, and it is empty when somebody opens it once more.
+    await expect(publisher).toBeHidden();
+    await expect(heading(page, "Advanced")).toBeFocused();
+    await place.locator("summary").click();
+    await expect(publisher).toHaveValue("");
     await button(page, "Take the new operators back").click();
     await toast(page, "New operators taken back");
     await expect(page.getByText("New operators are scheduled")).toHaveCount(0);
@@ -1219,6 +1430,11 @@ const managing = {
   async "lets anybody finish a change of operators that is due"() {
     const page = await manage(MEADOW_3);
     await says(page, "This wallet doesn't own this distributor.");
+    // One line stands between both parts, and not two.
+    const [above, below] = await Promise.all([
+      main(page).locator(".border-y").filter({ hasText: "This wallet doesn't own this distributor." }).boundingBox(), section(page, "New operators").boundingBox(),
+    ]);
+    expect(above.y + above.height - below.y).toBe(1);
     await button(page, "Put the new operators into effect").click();
     await toast(page, "New operators in effect");
     expect((await get(`/distributors/${MEADOW_3}`)).operators.publisher).toBe(address("p3"));
@@ -1267,6 +1483,13 @@ const managing = {
     await says(place, "The distributor holds 0.05 USDG.");
     return page;
   },
+  async "keeps the width of a phone when a token has a very long symbol"() {
+    const page = await manage(FERN_EXCHANGE, { viewport: { width: 360, height: 740 } });
+    await field(page, "Token").fill(FERN.address);
+    await says(section(page, "Other tokens"), `The distributor holds 0.25 ${FERN.symbol}.`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+    return page;
+  },
   async "saves a profile, and says why the server refuses one"() {
     let isRefused = true;
     const page = await manage(ROSE_GARDEN, {
@@ -1287,12 +1510,39 @@ const managing = {
     await says(page, DECLINED);
     await unset(page, "fixtureDecline");
     await button(page, "Save profile").click();
-    await says(page, "The signature has expired. Sign again.");
+    await says(page, "The signature has expired. Sign again. If that doesn't help, check the clock of this device.");
     isRefused = false;
     await button(page, "Save profile").click();
     await toast(page, "Profile saved");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Manage Rose Garden by the sea");
     expect((await get(`/distributors/${ROSE_GARDEN}`)).profile).toMatchObject({ name: "Rose Garden by the sea", website: "https://rose.example/" });
+    return page;
+  },
+  async "signs on a device with a wrong clock, also right after creating"() {
+    for (const minutes of [-10, 10]) {
+      await fetch(`${API}/reset`, { method: "POST" });
+      const page = await manage(YARROW, { account: address("issuer of Yarrow"), prepare: setClockWrong(minutes) });
+      await button(page, "Propose again").click();
+      await toast(page, "Azara will propose the period again");
+      await button(page, "Edit profile").click();
+      await button(page, "Save profile").click();
+      await toast(page, "Profile saved");
+    }
+    const page = await open("/create", { prepare: setClockWrong(10) });
+    await connect(page);
+    await toReview(page);
+    await agree(page);
+    await button(page, "Create distributor").click();
+    await field(page, "Name").fill("Right on time");
+    await button(page, "Save profile").click();
+    await toast(page, "Profile saved");
+    return page;
+  },
+  async "signs where the chain runs ahead of the day"() {
+    await fetch(`${API}/reset?ahead=3600`, { method: "POST" });
+    const page = await manage(YARROW, { account: address("issuer of Yarrow") });
+    await button(page, "Propose again").click();
+    await toast(page, "Azara will propose the period again");
     return page;
   },
   async "shows strangers who the issuer is, and nothing to change"() {

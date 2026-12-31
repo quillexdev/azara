@@ -16,11 +16,14 @@ const walletAbi = parseAbi(["function isValidSignature(bytes32 hash, bytes signa
 /** What a contract wallet answers when it accepts a signature. See ERC-1271. */
 const ACCEPTED = "0x1626ba7e";
 
-/** Measured by the clock of this server, because the signer took the time from a clock as well and not from the chain. */
+/**
+ * Measured by the clock of this server. A time that is too far ahead gets the same code as one that has passed. A wrong
+ * clock can be the reason for both, and the signer has to do the same about them.
+ */
 export function checkDeadline(deadline: number, now = Date.now() / 1_000): void {
   if (deadline < now) throw new AzaraError("SIGNATURE_EXPIRED");
   if (deadline > now + LONGEST_SECONDS + TOLERANCE_SECONDS) {
-    throw new AzaraError("BAD_REQUEST", "deadline: must be at most ten minutes ahead");
+    throw new AzaraError("SIGNATURE_EXPIRED", "deadline: must be at most ten minutes ahead");
   }
 }
 

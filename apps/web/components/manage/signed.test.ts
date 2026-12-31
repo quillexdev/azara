@@ -3,7 +3,7 @@ import { profileRequest, retryRequest, SIGNATURE_TYPES, signatureDomain } from "
 import { hashTypedData } from "viem";
 import { describe, expect, test, vi } from "vitest";
 import { settings } from "@/lib/config.ts";
-import { newDeadline, profileMessage, readProfile, retryMessage } from "./signed.ts";
+import { profileMessage, readProfile, retryMessage } from "./signed.ts";
 
 const DISTRIBUTOR = `0x${"0a".repeat(20)}` as const;
 const signature = `0x${"5a".repeat(65)}` as const;
@@ -59,9 +59,16 @@ describe("a signature", () => {
     }));
   });
 
-  test("runs out five minutes from now, by the clock of this device", () => {
-    vi.useFakeTimers({ now: 1_800_000_000_900 });
-    expect(newDeadline()).toBe(1_800_000_300);
+  test.each([["right", 0], ["ten minutes slow", -600], ["ten minutes fast", 600]])("runs out in five minutes when the clock of this device is %s", async (_, error) => {
+    const now = 1_800_000_000;
+    vi.useFakeTimers({ now: (now + error) * 1_000 });
+    vi.resetModules(); // each device is a visit of its own
+    const [{ setChainTime }, { setServerTime }, { newDeadline }] = await Promise.all([
+      import("@/lib/chain-time.ts"), import("@/lib/server-time.ts"), import("./signed.ts"),
+    ]);
+    setServerTime(now);
+    setChainTime(now + 3_600); // A chain can run ahead of the day, and the API doesn't go by it.
+    expect(newDeadline()).toBe(now + 300);
     vi.useRealTimers();
   });
 });

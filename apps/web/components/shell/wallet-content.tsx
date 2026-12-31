@@ -7,7 +7,7 @@ import { SwitchNetworkButton } from "@/components/domain/transaction-status.tsx"
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { ButtonLink } from "@/components/ui/button-link.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { CheckIcon, CopyIcon, Spinner } from "@/components/ui/icons.tsx";
+import { AlertIcon, CheckIcon, CopyIcon, Spinner } from "@/components/ui/icons.tsx";
 import { explainError, WALLET_TEXT } from "@/lib/errors.ts";
 import { PAGES } from "@/lib/pages.ts";
 import { useCopy } from "@/lib/use-copy.ts";
@@ -59,9 +59,19 @@ export function Choices({ wallets }: { wallets: Wallets }) {
           </li>
         ))}
       </ul>
-      <p aria-live="polite" className="text-15 empty:absolute">
-        {waitingFor === null ? problem : "Confirm in your wallet"}
+      <p aria-live="polite" className="flex gap-2 text-15 empty:absolute">
+        {waitingFor === null ? problem !== null && <Problem text={problem} /> : "Confirm in your wallet"}
       </p>
+    </>
+  );
+}
+
+/** Stands in an element that reads it out, and that takes no room while it is empty. */
+function Problem({ text }: { text: string }) {
+  return (
+    <>
+      <AlertIcon className="mt-0.5 size-4 text-danger" />
+      <span>{text}</span>
     </>
   );
 }
@@ -117,8 +127,8 @@ export function ConnectedWallet({ address, name, isWrongNetwork }: Wallet & { ad
       <Button className="-ml-4 justify-self-start" onClick={() => void leave()} variant="quiet">
         Disconnect
       </Button>
-      <p aria-live="polite" className="text-15 text-danger empty:absolute">
-        {problem}
+      <p aria-live="polite" className="flex gap-2 text-15 empty:absolute">
+        {problem !== null && <Problem text={problem} />}
       </p>
     </div>
   );

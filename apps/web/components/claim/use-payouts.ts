@@ -2,9 +2,9 @@
 
 import type { Address } from "@azara/protocol";
 import type { AccountPayoutsResponse, PayoutStatus } from "@azara/protocol/api";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { isBehind, PAGE_SIZE } from "@/lib/claims/payouts.ts";
 import type { FirstPages, Payout, PayoutGroups } from "@/lib/claims/payouts.ts";
 import type { First } from "@/lib/first-answer.ts";
@@ -14,6 +14,7 @@ const POLL_MS = 15_000;
 /** While the API doesn't know yet what this visit has claimed. */
 const CATCH_UP_MS = 2_000;
 const MOST_CLAIMABLE_PAGES = 10;
+const ASK_AGAIN_MS = 10_000;
 
 type Pages = InfiniteData<AccountPayoutsResponse, string | undefined>;
 type Claimed = ReadonlyMap<string, Payout>;
@@ -79,4 +80,23 @@ export function usePayouts(account: Address, first: First<FirstPages> | null, cl
       return query.hasNextPage ? { label: "Show more", isLoading: query.isFetchingNextPage, load: () => void query.fetchNextPage() } : null;
     },
   };
+}
+
+type Found = (payout: Payout, claim: NonNullable<Payout["claim"]>) => void;
+
+/** Asks the API who has claimed each of these payouts, a few at a time, until it knows. */
+export function useOthersClaims(account: Address, payouts: readonly Payout[], onFound: Found) {
+  const asked = useRef(new Map<string, number>());
+  useQuery({
+    queryKey: ["claims of others", account],
+    queryFn: async ({ signal }) => {
+      const { askForClaims } = await import("@/lib/claims/others.ts");
+      await askForClaims({ account, payouts, asked: asked.current, onFound, signal });
+      return null;
+    },
+    enabled: payouts.length > 0,
+    refetchInterval: ASK_AGAIN_MS,
+    retry: false,
+    staleTime: 0,
+  });
 }

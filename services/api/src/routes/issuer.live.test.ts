@@ -98,7 +98,7 @@ describe("a profile", () => {
     const address = await open();
     const now = Math.floor(Date.now() / 1_000);
     expect(await readError(describeAs(ISSUER, address, { deadline: now - 1 }))).toMatchObject({ status: 403, code: "SIGNATURE_EXPIRED" });
-    expect(await readError(describeAs(ISSUER, address, { deadline: now + 700 }))).toMatchObject({ status: 400, code: "BAD_REQUEST" });
+    expect(await readError(describeAs(ISSUER, address, { deadline: now + 700 }))).toMatchObject({ status: 403, code: "SIGNATURE_EXPIRED" });
     // Whoever changes the time afterwards has a signature of nobody.
     expect(await readError(describeAs(ISSUER, address, { deadline: now - 1 }, { deadline: now + 300 }))).toMatchObject({ status: 403, code: "NOT_OWNER" });
     await read(acceptedResponse, describeAs(ISSUER, address, { deadline: now + 600 }));
@@ -286,7 +286,7 @@ describe("proposing a stopped period again", () => {
     const now = Math.floor(Date.now() / 1_000);
     expect(await readError(retryAs(STRANGER, address, { periodStart }))).toMatchObject({ status: 403, code: "NOT_OWNER" });
     expect(await readError(retryAs(ISSUER, address, { periodStart, deadline: now - 1 }))).toMatchObject({ code: "SIGNATURE_EXPIRED" });
-    expect(await readError(retryAs(ISSUER, address, { periodStart, deadline: now + 9_000 }))).toMatchObject({ code: "BAD_REQUEST" });
+    expect(await readError(retryAs(ISSUER, address, { periodStart, deadline: now + 9_000 }))).toMatchObject({ code: "SIGNATURE_EXPIRED" });
     expect(await readError(retryAs(ISSUER, address, { periodStart }, { signature: "0x00" }))).toMatchObject({ code: "SIGNATURE_INVALID" });
     await world.azara.call(ISSUER, address, distributorAbi, "transferOwnership", [chain.address(BUYER)]);
     await world.azara.call(BUYER, address, distributorAbi, "acceptOwnership");

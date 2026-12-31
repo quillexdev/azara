@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { CreatePage } from "@/components/create/create-page.tsx";
 import { ChainClock } from "@/components/ui/chain-clock.tsx";
+import { ServerClock } from "@/components/ui/server-clock.tsx";
 import { chainTime } from "@/lib/chain-time.ts";
 import { PAGES } from "@/lib/pages.ts";
+import { serverTime } from "@/lib/server-time.ts";
 
 export const metadata: Metadata = {
   title: "Create a distributor",
@@ -15,6 +17,7 @@ export default function Create() {
   return (
     <div className="page-width grid gap-8 pt-12 pb-18">
       <ChainClock at={now} />
+      <ServerClock at={serverTime()} />
       <CreatePage at={now} />
     </div>
   );

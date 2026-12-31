@@ -10,7 +10,6 @@ import { describe, expect, test } from "vitest";
 import { chain } from "@/lib/chain.ts";
 import type { ChainClient } from "@/lib/chain.ts";
 import { settings } from "@/lib/config.ts";
-import { WALLET_TEXT } from "@/lib/errors.ts";
 import { REVERT_TEXT } from "@/lib/revert-text.ts";
 import { batchesOf, checkClaims, claimAll, claimedIn, claimTo, costOf } from "./claims.ts";
 import type { Payout } from "./payouts.ts";
@@ -22,6 +21,7 @@ const DISTRIBUTOR = "0x0a11ce0000000000000000000000000000000001";
 const STRANGER = "0x0a11ce0000000000000000000000000000000bad";
 const MULTICALL = "0xca11bde05977b3631167028862be2a173976ca11";
 const ETH = { address: `0x${"00".repeat(20)}`, symbol: "ETH", name: "Ether", decimals: 18 } as const;
+const USDG = { address: `0x${"5d".repeat(20)}`, symbol: "USDG", name: "Global Dollar", decimals: 6 } as const;
 
 const multicallAbi = parseAbi([
   "struct Call { address target; bool allowFailure; bytes callData; }",
@@ -41,10 +41,13 @@ function epochOf(epochId: number, distributor: Address = DISTRIBUTOR) {
   return { root: tree.root, payout };
 }
 
-type Refusals = Record<number, "AlreadyClaimed" | "TransferFailed" | "WrongStatus" | "nameless">;
+/** The errors of the token come through as they are, in whatever bytes. */
+type Refusals = Record<number, "AlreadyClaimed" | "TransferFailed" | "WrongStatus" | Hex>;
+
+const isBytes = (refusal: Refusals[number]): refusal is Hex => refusal.startsWith("0x");
 
 function refusalData(refusal: Refusals[number]): Hex {
-  if (refusal === "nameless") return "0x";
+  if (isBytes(refusal)) return refusal;
   if (refusal !== "WrongStatus") return encodeErrorResult({ abi: distributorAbi, errorName: refusal });
   return encodeErrorResult({ abi: distributorAbi, errorName: refusal, args: [4n, 5] });
 }
@@ -135,16 +138,34 @@ describe("before anything is sent", () => {
   });
 
   test("each claim that would fail is told apart, and the others stay ready", async () => {
-    const { client } = network({ refusals: { 1: "AlreadyClaimed", 3: "TransferFailed", 4: "WrongStatus", 5: "nameless" } });
-    const payouts = [1, 2, 3, 4, 5].map((id) => epochOf(id).payout);
+    const { client } = network({ refusals: { 1: "AlreadyClaimed", 3: "TransferFailed", 4: "WrongStatus" } });
+    const payouts = [1, 2, 3, 4].map((id) => epochOf(id).payout);
     const { ready, claimed, refused } = await check(client, payouts);
     expect(ready.map(({ epochId }) => epochId)).toEqual([2]);
     expect(claimed.map(({ epochId }) => epochId)).toEqual([1]);
     expect(refused.map(({ payout, explanation }) => [payout.epochId, explanation])).toEqual([
       [3, { text: REVERT_TEXT.TransferFailed, action: "claim-to" }],
       [4, { text: REVERT_TEXT.WrongStatus }],
-      [5, { text: WALLET_TEXT.refused }],
     ]);
+  });
+
+  test("a token that refuses is named, and nothing sounds as if somebody had sent a transaction", async () => {
+    const { client } = network({
+      refusals: {
+        1: "0x",
+        2: encodeErrorResult({ abi: parseAbi(["error Error(string reason)"]), errorName: "Error", args: ["frozen"] }),
+        3: encodeErrorResult({ abi: parseAbi(["error AddressFrozen()"]) }),
+      },
+    });
+    const { ready, refused } = await check(client, [1, 2, 3].map((id) => ({ ...epochOf(id).payout, asset: USDG })));
+    expect(ready).toEqual([]);
+    const explanation = { text: "The payout asset refuses this transfer right now. You can try again until claims end." };
+    expect(refused.map((refusal) => refusal.explanation)).toEqual(Array(3).fill(explanation));
+  });
+
+  test("ETH refuses nobody, so without a reason it was the receiving address", async () => {
+    const { refused } = await check(network({ refusals: { 1: "0x" } }).client, [epochOf(1).payout]);
+    expect(refused[0]?.explanation).toEqual({ text: REVERT_TEXT.TransferFailed, action: "claim-to" });
   });
 
   test("a network that doesn't answer is an error, never an empty list", async () => {
