@@ -21,20 +21,22 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 - **The publisher, the autopilot and the attester** are repaired: `7105972`, `e0e0b4b` (D-117), `e12a64f`
   (D-119) and `239e1be` (D-120). After that types, lint, 198 unit tests and 147 live tests of the
   autopilot, 67 live tests of the publisher and 79 of the attester
-- **Next action:** take over the results of the four workflows below, each patch read in full before
-  it goes to `main`, then a third and complete round of the review (`.run/round3.js`), and more until
-  one finds nothing new. Then check everything at the newest commit, write `S8.md` and `S11.md`, tag a
-  release candidate and play S9 on it
-- **In parallel:**
-  1. `wf_00ebebcb-56f`: findings about the indexer are repaired in a working copy of its own, and a
-     second engineer checks the patch. Patches in `.run/repairs/`, and the ones to take over are
-     `<group>.final.patch`. Publisher, autopilot and attester are in `main` already
-  2. `wf_7f9e3ab5-cf3`: 40 findings about the pages, in the groups payees, funding and claiming. What
-     was decided about them stands in `.run/repairs/decisions-<group>.md`, and what a second reader
-     corrected in `.run/repairs/second-reader.md`
-  3. `wf_18c8d120-7f1`: what doesn't look or react well on the public pages, in the groups look and moves
-  4. `wf_999a6063-4f2`: a second reader tries to refute the findings about the public pages. The one for
-     the wallet pages has ended
+- **The indexer** is repaired in `1fb1a9b` (D-121). Its own tests and those of `packages/chain` passed. The live
+  tests of the publisher, the attester and the API against that commit were interrupted and have to be played
+- **Stopped on 2026-12-31: the project `azara` on Railway can't be reached.** It was made with the login
+  `quillexdev@gmail.com`, and the Railway CLI of this computer is now logged in to another account of the owner,
+  which doesn't see the project. `api-rehearsal-6e162f0a.up.railway.app` and `chain-rehearsal.up.railway.app` answer
+  404 "Application not found", so whether the project still runs, or still exists, can only be seen after
+  `railway login` with the first account. Nothing can be tested before that
+- **The repairs of the pages** (payees, funding, claiming, look, moves) were interrupted on 2026-12-23. Their last
+  states are merged in the branch [`pages-repairs`](https://github.com/quillexdev/azara/tree/pages-repairs), and in
+  the local branches `repairs/<group>` one by one. **That branch is not tested.** Before it goes to `main`:
+  types, lint, unit tests, live tests of the API, all flows in the browser, the weights (`/claim` may have 180,000
+  bytes), and the pictures in four widths and two themes. Only `moves` had finished its work, and no second
+  engineer has checked any of the five to the end
+- **Next action:** log in to Railway, start both workbenches, play the tests named above, merge `pages-repairs`,
+  then a third and complete round of the review (`.run/round3.js`), and more until one finds nothing new. Then
+  check everything at the newest commit, write `S8.md` and `S11.md`, tag a release candidate and play S9 on it
 - Code that isn't pushed is tried on the workbench with `.run/repairs/try2.sh` (not in the repository)
 - **No secret was found** on 2026-12-23 at `1c3c057` in the git objects, the working folder, the logs of
   all services and the records of this run (`.run/secret-scan.mjs`, not in the repository)
@@ -84,8 +86,8 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
 | Vercel project `azara-staging` | `prj_tCMFMZUyMkyRLGRjNhxEARDYXAcB` |
 | Vercel project `azara-rehearsal` | `prj_uHv9HqkQP1DcJHT9Cyu0MTpyoTkF` |
 
-Running cloud jobs: those of the four workflows on both workbenches. Stop both workbenches when they
-are idle for more than an hour.
+Running cloud jobs: none that is known. On 2026-12-23 both workbenches were still running. Stop them when
+they are idle for more than an hour.
 
 ## Facts a new session needs
 
