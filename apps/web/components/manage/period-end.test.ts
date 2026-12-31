@@ -11,7 +11,7 @@ const config = { ...PRODUCTION, operators: OWN };
 
 type Facts = Parameters<typeof periodEndText>[0];
 type Next = NonNullable<DistributorResponse["nextEpoch"]>;
-const next: Next = { periodStart: START, periodEnd: at(7), periodsCovered: 1, pool: "5", minPool: "0", belowMinimum: false };
+const next: Next = { periodStart: START, periodEnd: at(7), periodsCovered: 1, pool: "5", minPool: "0", belowMinimum: false, rolledOver: null };
 const facts: Facts = { startAt: START, nextEpoch: next, hold: null, maxPool: "9", operators: { ...OWN, azara: true, retired: false } };
 const text = (changes: Partial<Facts>, now: number) => periodEndText({ ...facts, ...changes }, config, now);
 
