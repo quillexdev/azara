@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { ReactNode, SyntheticEvent } from "react";
 import { laterText, runByAzara } from "@/components/distributor/next-epoch.ts";
 import type { Served } from "@/components/distributor/next-epoch.ts";
+import { TextWithAddresses } from "@/components/domain/addresses.tsx";
 import { OperatorsDiff } from "@/components/domain/operators-diff.tsx";
 import { SendButton } from "@/components/domain/send-button.tsx";
 import { Disclosure } from "@/components/ui/disclosure.tsx";
@@ -144,7 +145,7 @@ function OperatorsForm({ address, onChain, roleDelay, onChanged }: Props) {
   return (
     <form className="grid w-full max-w-reading grid-cols-1 gap-6" noValidate onSubmit={(event) => void schedule(event)}>
       {(["publisher", "attester"] as const).map((role) => (
-        <Field error={isChecked ? problems[role] : null} help={`Now ${shortAddress(onChain[role])}`} key={role} label={`New ${role}`}>
+        <Field error={isChecked ? problems[role] : null} help={<TextWithAddresses text={`Now ${shortAddress(onChain[role])}`} />} key={role} label={`New ${role}`}>
           {(control) => (
             <Input
               {...control}

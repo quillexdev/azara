@@ -26,21 +26,26 @@ export default async function VerifyPage({ searchParams }: { searchParams: Promi
       <section className="grid grid-cols-1 gap-x-12 gap-y-8 border-t border-line pt-12 md:grid-cols-2">
         <div className="grid content-start gap-3">
           <h2 className="text-21">What a match shows</h2>
-          <p>The ledger is the file whose hash is stored on chain, and the root follows from it by the published formula.</p>
+          <p className="max-w-measure">
+            The ledger is the file whose hash is stored on chain, and the root follows from it by the published formula.
+          </p>
           <p>
-            <Link className="text-link" href={to("/docs/how-shares-are-calculated")}>
+            <Link className="text-link -my-3 inline-block py-3" href={to("/docs/how-shares-are-calculated")}>
               How shares are calculated
             </Link>
           </p>
         </div>
         <div className="grid content-start gap-3">
           <h2 className="text-21">What it doesn&apos;t show</h2>
-          <p>
+          <p className="max-w-measure">
             Whether the ledger is complete. Azara&apos;s attester checks that before it confirms an epoch, by building its own ledger
             from its own data source.
           </p>
           <p>
-            <Link className="text-link" href={to("/docs/recompute-from-the-command-line#what-a-match-tells-you-and-what-it-doesnt")}>
+            <Link
+              className="text-link -my-3 inline-block py-3"
+              href={to("/docs/recompute-from-the-command-line#what-a-match-tells-you-and-what-it-doesnt")}
+            >
               How to check the lines about your address
             </Link>
           </p>

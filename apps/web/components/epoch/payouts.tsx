@@ -78,7 +78,7 @@ function Claim({ payout: { account, claim }, status }: { payout: Item; status: E
           </ExternalLink>
         )}
       </span>
-      {claim.sentTo !== account && <span className="text-13 text-muted">sent to {shortAddress(claim.sentTo)}</span>}
+      {claim.sentTo !== account && <span className="text-13 text-muted">sent to <span className="font-mono whitespace-nowrap">{shortAddress(claim.sentTo)}</span></span>}
     </span>
   );
 }

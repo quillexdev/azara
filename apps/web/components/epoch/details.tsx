@@ -1,12 +1,12 @@
 import type { Asset, EpochResponse, Recipients } from "@azara/protocol/api";
 import type { ReactNode } from "react";
+import { TextWithAddresses } from "@/components/domain/addresses.tsx";
 import { PolicySentence } from "@/components/domain/policy-sentence.tsx";
 import { Amount } from "@/components/ui/amount.tsx";
 import { Disclosure } from "@/components/ui/disclosure.tsx";
 import { HashChip } from "@/components/ui/hash-chip.tsx";
 import { CheckIcon, CrossIcon } from "@/components/ui/icons.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
-import { withChecksums } from "@/lib/address.ts";
 import { bytesText, countText } from "@/lib/format.ts";
 import { unopenedText, verdictText } from "./timeline.ts";
 
@@ -33,7 +33,8 @@ export function EpochDetails({ epoch, token }: Props) {
         </Row>
         <Row label="Blocks">
           <Text>
-            {countText(Number(startBlock))} to {countText(Number(endBlock) - 1)}
+            <span className="font-mono text-15">{countText(Number(startBlock))}</span> to{" "}
+            <span className="font-mono text-15">{countText(Number(endBlock) - 1)}</span>
           </Text>
         </Row>
         <Row label="Rules">
@@ -74,11 +75,11 @@ function Checks({ epoch: { status, review, engines } }: { epoch: EpochResponse }
       <Disclosure summary="What the attester checked">
         <ul className="grid grid-cols-1 gap-2">
           {review.checks.map(({ id, passed, detail }) => (
-            <li className="flex gap-2 text-15 wrap-anywhere" key={id}>
+            <li className="flex max-w-measure gap-2 text-15 wrap-anywhere" key={id}>
               {passed ? <CheckIcon className="mt-0.5 size-4 text-leaf" /> : <CrossIcon className="mt-0.5 size-4 text-danger" />}
               <span>
                 <span className="sr-only">{passed ? "Passed: " : "Failed: "}</span>
-                {withChecksums(detail)}
+                <TextWithAddresses text={detail} />
               </span>
             </li>
           ))}
@@ -112,8 +113,8 @@ function Dust({ epoch: { dust, asset, policy } }: { epoch: EpochResponse }) {
 }
 
 /** On the line of its label, like the buttons in the other rows. */
-const Text = ({ children }: { children: ReactNode }) => <p className="sm:pt-2">{children}</p>;
-const Note = ({ children }: { children: ReactNode }) => <p className="text-15 text-muted">{children}</p>;
+const Text = ({ children }: { children: ReactNode }) => <p className="max-w-measure sm:pt-2">{children}</p>;
+const Note = ({ children }: { children: ReactNode }) => <p className="max-w-measure text-15 text-muted">{children}</p>;
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (

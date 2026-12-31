@@ -4,6 +4,7 @@ import type { Address } from "@azara/protocol";
 import type { Asset, ConfigResponse } from "@azara/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode, RefObject } from "react";
+import { TextWithAddresses } from "@/components/domain/addresses.tsx";
 import { ProfileForm } from "@/components/manage/profile-form.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { ButtonLink } from "@/components/ui/button-link.tsx";
@@ -43,13 +44,13 @@ export function Created({ config, sent, heading }: Props) {
     <>
       <div className="grid gap-3">
         <h1 className="text-38 focus-visible:outline-none" ref={heading} tabIndex={-1}>Your distributor is ready</h1>
-        <p className="max-w-measure text-muted">It belongs to {owner === wallet ? "your wallet" : shortAddress(owner)}. The rules you chose are public.</p>
+        <p className="max-w-measure text-muted">It belongs to {owner === wallet ? "your wallet" : <TextWithAddresses text={shortAddress(owner)} />}. The rules you chose are public.</p>
       </div>
       <Section title={sent.splitter === null ? "Send funds to this address" : "Send revenue to the splitter"}>
         {sent.splitter !== null && (
           <p className="max-w-measure">
             The splitter passes {bpsText(sent.splitter.shareBps)} of everything it receives on to the distributor. The rest
-            belongs to {shortAddress(sent.splitter.beneficiary)}.
+            belongs to <TextWithAddresses text={shortAddress(sent.splitter.beneficiary)} />.
           </p>
         )}
         {asset === undefined ? <SkeletonLines count={5} /> : <Funding asset={asset} isShared={sent.splitter !== null} target={target} />}
@@ -63,7 +64,7 @@ export function Created({ config, sent, heading }: Props) {
         ) : owner === wallet ? (
           <ProfileForm distributor={distributor} onSettled={() => void refetch()} />
         ) : (
-          <p className="max-w-measure">Only its issuer can do that. Connect {shortAddress(owner)} and open Manage.</p>
+          <p className="max-w-measure">Only its issuer can do that. Connect <TextWithAddresses text={shortAddress(owner)} /> and open Manage.</p>
         )}
       </Section>
       <Section title="What comes next">

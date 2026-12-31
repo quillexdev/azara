@@ -67,7 +67,7 @@ export function ClaimPanel({ account, asOf, payouts, claimed, opensNext, onClaim
         {isAnyReady && (
           <>
             {/* The one place for yellow: money that is waiting. */}
-            <ul className="grid gap-2 border-l-4 border-blossom pl-5">
+            <ul className="grid gap-2 border-l-4 border-blossom pl-6">
               {totalsOf(ready).map(({ asset, amount }) => (
                 <li key={asset.address}>
                   <Amount asset={asset} className="text-28 font-bold sm:text-38" value={amount} />
@@ -101,7 +101,7 @@ export function ClaimPanel({ account, asOf, payouts, claimed, opensNext, onClaim
           {/* The table below says what to do about payouts that can't be claimed like this. */}
           {rows.length === 0 && (
             <p className="border-y border-line py-6">
-              Nothing to claim right now.{opensNext !== null && ` The next payout opens ${dateText(opensNext)}.`}
+              <span className="block max-w-measure">Nothing to claim right now.{opensNext !== null && ` The next payout opens ${dateText(opensNext)}.`}</span>
             </p>
           )}
           {isClaiming && progress.of > 1 && <p className="font-medium">Transaction {progress.transaction} of {progress.of}</p>}
@@ -112,7 +112,8 @@ export function ClaimPanel({ account, asOf, payouts, claimed, opensNext, onClaim
               <ul className="grid gap-1">
                 {missed.map(({ payout, explanation }) => (
                   <li className="wrap-anywhere" key={payoutKey(payout)}>
-                    {payout.distributorName ?? shortAddress(payout.distributor)}, epoch {payout.epochId}: {explanation.text}{" "}
+                    {payout.distributorName ?? <span className="font-mono text-15 whitespace-nowrap">{shortAddress(payout.distributor)}</span>}, epoch{" "}
+                    {payout.epochId}: {explanation.text}{" "}
                     <TransactionLink hash={paidBy.get(payoutKey(payout)) ?? null} />
                     {payout.distributorName !== null && <span className="block font-mono text-13 text-muted">{shortAddress(payout.distributor)}</span>}
                   </li>

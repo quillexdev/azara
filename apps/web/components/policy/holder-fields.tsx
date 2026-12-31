@@ -69,7 +69,7 @@ export function HolderFields({ entries, onChange, problems, tokenCheck }: Policy
 function CheckStatus({ tokenCheck: { address, check, isChecking, isSlow, problem, checkAgain } }: { tokenCheck: TokenCheck }) {
   if (problem !== null) return <ErrorState explanation={problem} onRetry={checkAgain} />;
   return (
-    <div aria-live="polite" className="text-15 empty:absolute">
+    <div aria-live="polite" className="max-w-measure text-15 empty:absolute">
       {address !== null && isChecking && (
         <p className="flex gap-2">
           <Spinner />

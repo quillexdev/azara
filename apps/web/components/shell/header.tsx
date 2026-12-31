@@ -21,12 +21,13 @@ const CLOSED = [
 export function Header({ isClosed }: { isClosed: boolean }) {
   return (
     <header className="border-b border-line">
-      <div className="page-width flex flex-wrap items-center justify-between gap-x-12 sm:flex-nowrap sm:max-md:gap-x-5">
+      <div className="page-width flex flex-wrap items-center justify-between gap-x-12 sm:flex-nowrap sm:max-md:gap-x-4">
         <Link aria-label="Azara, home" className="flex h-18 items-center rounded-control" href={PAGES.home}>
           <Logo />
         </Link>
         <nav aria-label="Main" className="max-sm:order-last max-sm:w-full sm:flex-1">
-          <ul className={cx("flex gap-8 sm:max-md:gap-5", !isClosed && "max-sm:justify-between max-sm:gap-4")}>
+          {/* Whoever has doubled the size of their text needs a second line for the links on a phone. */}
+          <ul className={cx("flex gap-x-8 max-sm:flex-wrap sm:max-md:gap-x-6", !isClosed && "max-sm:justify-between max-sm:gap-x-4")}>
             {(isClosed ? CLOSED : OPEN).map(({ href, label }) => (
               <li key={label}>
                 <NavLink href={href}>{label}</NavLink>

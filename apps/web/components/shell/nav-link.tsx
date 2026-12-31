@@ -12,7 +12,7 @@ export function NavLink({ href, children }: { href: Route; children: ReactNode }
   return (
     <Link
       aria-current={isHere ? "page" : undefined}
-      className="flex min-h-11 items-center border-b-2 border-transparent font-medium text-muted transition-colors hover:text-ink aria-[current=page]:border-leaf aria-[current=page]:text-ink"
+      className="flex min-h-11 min-w-11 items-center justify-center border-b-2 border-transparent font-medium text-muted transition-colors hover:text-ink aria-[current=page]:border-leaf aria-[current=page]:text-ink"
       href={href}
     >
       {children}

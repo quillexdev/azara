@@ -9,6 +9,7 @@ import { ErrorState } from "@/components/ui/error-state.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { StatusTag } from "@/components/ui/status-tag.tsx";
+import { cx } from "@/lib/classes.ts";
 import { settings } from "@/lib/config.ts";
 import { explainError } from "@/lib/errors.ts";
 import type { First } from "@/lib/first-answer.ts";
@@ -105,7 +106,7 @@ function Commit({ hash }: { hash: string }) {
   if (!/^[0-9a-f]{40}$/.test(hash)) return "Unknown";
   const short = hash.slice(0, 7);
   return (
-    <ExternalLink className="font-mono whitespace-nowrap" href={`${settings.repoUrl}/commit/${short}`}>
+    <ExternalLink className="-my-1 inline-flex min-h-11 items-center font-mono whitespace-nowrap" href={`${settings.repoUrl}/commit/${short}`}>
       {short}
     </ExternalLink>
   );
@@ -115,14 +116,19 @@ function Chain({ status }: Status) {
   return (
     <Section title="Chain">
       <Facts>
-        <Fact label="Latest block">{valueOf(status, ({ latestBlock }) => blockText(latestBlock))}</Fact>
+        <Fact label="Latest block">{valueOf(status, ({ latestBlock }) => <Block number={latestBlock} />)}</Fact>
         <Fact label="Age of this block">
           {valueOf(status, ({ latestBlock, indexerLagSeconds }) => (latestBlock === "0" ? "None yet" : durationText(indexerLagSeconds)))}
         </Fact>
-        <Fact label="Epochs use blocks up to">{valueOf(status, ({ safeBlock }) => blockText(safeBlock))}</Fact>
+        <Fact label="Epochs use blocks up to">{valueOf(status, ({ safeBlock }) => <Block number={safeBlock} />)}</Fact>
       </Facts>
     </Section>
   );
+}
+
+/** Before the first one there are only words, and those have the typeface of words. */
+function Block({ number }: { number: string }) {
+  return <span className={cx(number !== "0" && "font-mono")}>{blockText(number)}</span>;
 }
 
 function Epochs({ status }: Status) {

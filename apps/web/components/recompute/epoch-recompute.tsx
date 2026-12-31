@@ -59,7 +59,7 @@ export function EpochRecompute({ epoch, facts, recipients, branch, startsNow, ch
   return (
     <section aria-labelledby="recompute" className={cx("grid grid-cols-1 items-start gap-12", branch !== null && "lg:grid-cols-2")}>
       {branch !== null && (
-        <Plate label={<p className="text-15 text-muted">{drawnText(recipients, branch.leaves.length)}</p>}>
+        <Plate label={<p className="max-w-measure text-15 text-muted">{drawnText(recipients, branch.leaves.length)}</p>}>
           <BranchView branch={branch} recompute={drawnOf(state)} visitor={visitor} />
         </Plate>
       )}

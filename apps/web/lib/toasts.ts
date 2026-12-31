@@ -3,12 +3,13 @@
 // Short messages that outlive the page they started on, for example when somebody leaves while a
 // transaction is still on its way. `Toaster` in the shell shows them.
 import { useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 
 export type Toast = {
   id: number;
   /** A failure stays until it is closed. */
   tone: "done" | "failed";
-  text: string;
+  text: ReactNode;
   link?: { href: string; text: string } | undefined;
 };
 

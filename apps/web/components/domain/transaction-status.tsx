@@ -71,7 +71,7 @@ function StatusLine({ state }: { state: TransactionState }) {
 
 function Line({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
-    <p className="flex gap-2">
+    <p className="flex max-w-measure gap-2">
       {icon}
       <span>{children}</span>
     </p>

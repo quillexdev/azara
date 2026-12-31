@@ -19,15 +19,15 @@ The total weight is the sum over all addresses that count. Every amount is round
 
 ## Worked example
 
-A period covers the blocks from 1000 to 1999, and the pool is 1,000,000,000 units. For an asset with 6 decimals, that is 1,000 of it. The issuer has excluded `0x9999`, which could be a liquidity pool. Addresses are shortened here: `0x1111` is the address that repeats the digit 1.
+A period covers the blocks from `1000` to `1999`, and the pool is 1,000,000,000 units. For an asset with 6 decimals, that is 1,000 of it. The issuer has excluded `0x9999`, which could be a liquidity pool. Addresses are shortened here: `0x1111` is the address that repeats the digit 1.
 
 | Block | What happens |
 |---|---|
-| Before 1000 | `0x1111` holds 600, `0x2222` holds 300 and `0x9999` holds 5,000 |
-| 1000 | `0x9999` sends 100 to `0x3333` |
-| 1250 | `0x1111` sends 600 to `0x2222` |
-| 1500 | 400 new tokens are created for `0x4444`, and `0x2222` burns 900 |
-| 1999 | `0x9999` sends 1 to `0x5555` |
+| Before `1000` | `0x1111` holds 600, `0x2222` holds 300 and `0x9999` holds 5,000 |
+| `1000` | `0x9999` sends 100 to `0x3333` |
+| `1250` | `0x1111` sends 600 to `0x2222` |
+| `1500` | 400 new tokens are created for `0x4444`, and `0x2222` burns 900 |
+| `1999` | `0x9999` sends 1 to `0x5555` |
 
 This gives the following weights and amounts:
 
@@ -87,7 +87,7 @@ If you want your tokens to count for you, hold them at an address of your own.
 ## Which blocks count
 
 - The period starts with the first block at or after its start time. It ends right before the first block at or after its end time.
-- A transfer counts for the whole block it is in. Tokens that you receive in block 1250 count for you from block 1250 on.
+- A transfer counts for the whole block it is in. Tokens that you receive in block `1250` count for you from block `1250` on.
 - If a period had too little to pay out, or nobody to pay, it joins the next one. That epoch then covers all blocks of both periods.
 
 ## How large the pool is

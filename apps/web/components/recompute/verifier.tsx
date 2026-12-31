@@ -54,7 +54,7 @@ export function Verifier({ asked }: { asked: string }) {
       <form className="grid grid-cols-1 gap-6" method="get" noValidate onSubmit={verify}>
         <Field
           error={problem}
-          help={<>The link of an epoch, or an address and the number of the epoch: <span className="whitespace-nowrap">0x52fa…91c4 6</span></>}
+          help={<>The link of an epoch, or an address and the number of the epoch: <span className="font-mono text-13 whitespace-nowrap">0x52Fa…91C4 6</span></>}
           label="Epoch"
         >
           {(control) => (
@@ -134,7 +134,7 @@ function Subject({ outcome }: { outcome: Outcome }) {
   if (status === null) return <p>{name}</p>;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <Link className="text-link" href={epochPage(distributor, id)}>
+      <Link className="text-link -my-3 inline-block py-3" href={epochPage(distributor, id)}>
         {name}
       </Link>
       <EpochStatus status={status} />

@@ -89,7 +89,9 @@ function Meaning({ next: { warning, notes, step, failed, siteUrl } }: { next: Ne
       )}
       {siteUrl !== null && (
         <p className="text-21">
-          <ExternalLink href={siteUrl}>Open {new URL(siteUrl).host}</ExternalLink>
+          <ExternalLink className="-my-2 inline-block py-2" href={siteUrl}>
+            Open {new URL(siteUrl).host}
+          </ExternalLink>
         </p>
       )}
       {notes.length > 0 && (

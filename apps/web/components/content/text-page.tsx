@@ -52,7 +52,7 @@ export async function TextPage({ title, content, guide }: Props) {
         {config === null && uses(text, LIVE_VALUES) && (
           <p className="mt-6 flex gap-3 border-y border-line py-4 text-15">
             <AlertIcon className="text-warn" />
-            Azara&apos;s server isn&apos;t answering, so this page can&apos;t show some exact values right now.
+            <span className="max-w-measure">Azara&apos;s server isn&apos;t answering, so this page can&apos;t show some exact values right now.</span>
           </p>
         )}
         <div className="mt-6">{text}</div>
@@ -62,9 +62,9 @@ export async function TextPage({ title, content, guide }: Props) {
   );
 }
 
-/** Hangs on a thin line, which has the colour of a leaf where the reader is. A finger needs more room than a mouse. */
+/** Hangs on a thin line, which has the colour of a leaf where the reader is. */
 const ENTRY =
-  "-ml-px block border-l-2 border-transparent py-2 pl-4 text-muted transition-colors pointer-coarse:py-3 hover:text-ink aria-[current=page]:border-leaf aria-[current=page]:font-medium aria-[current=page]:text-ink";
+  "-ml-px flex min-h-11 items-center border-l-2 border-transparent py-2 pl-4 text-muted transition-colors hover:text-ink aria-[current=page]:border-leaf aria-[current=page]:font-medium aria-[current=page]:text-ink";
 
 function Guides({ current, headings = [] }: { current: DocPage; headings?: readonly Heading[] }) {
   return (

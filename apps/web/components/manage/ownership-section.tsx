@@ -3,6 +3,7 @@
 import type { Address } from "@azara/protocol";
 import { useState } from "react";
 import type { SyntheticEvent } from "react";
+import { TextWithAddresses } from "@/components/domain/addresses.tsx";
 import { SendButton } from "@/components/domain/send-button.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { Field, focusFirstError, Input } from "@/components/ui/field.tsx";
@@ -49,7 +50,8 @@ function Offer({ address, owner, hasOffer, onChanged }: { address: Address; owne
       return;
     }
     const { offerOwnership } = await loadCalls();
-    if ((await send(offerOwnership(address, next), { done: `Ownership offered to ${shortAddress(next)}` })) === null) return;
+    const done = <TextWithAddresses text={`Ownership offered to ${shortAddress(next)}`} />;
+    if ((await send(offerOwnership(address, next), { done })) === null) return;
     setText("");
     setIsChecked(false);
     // The box above says so from now on. Here it would still say "Confirmed" after it was taken back.

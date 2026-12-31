@@ -3,6 +3,7 @@ import type { Route } from "next";
 import Link from "next/link";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
+import { cx } from "@/lib/classes.ts";
 import { settings } from "@/lib/config.ts";
 import { PAGES } from "@/lib/pages.ts";
 import type { Theme } from "@/lib/theme.ts";
@@ -37,7 +38,8 @@ export function Footer({ isClosed, factory, theme }: Props) {
   return (
     <footer className="mt-28 border-t border-line">
       <div className="page-width flex flex-wrap justify-between gap-x-12 gap-y-6 py-12">
-        <nav aria-label="More" className="-mt-2.5 max-w-full">
+        {/* From 640 to 1023 px there is room for two of the three. With the links on a line of their own, none is left over. */}
+        <nav aria-label="More" className={cx("-mt-2.5 max-w-full", factory !== null && "sm:max-lg:w-full")}>
           <ul className="flex flex-wrap gap-x-6 text-15">
             <FooterLinks pages={isClosed ? CLOSED : OPEN} />
             <li>
@@ -63,7 +65,7 @@ export function Footer({ isClosed, factory, theme }: Props) {
 function FooterLinks({ pages }: { pages: readonly Page[] }) {
   return pages.map(({ href, label }) => (
     <li key={href}>
-      <Link className="text-link flex min-h-11 items-center" href={href}>
+      <Link className="text-link -mx-3 flex min-h-11 items-center px-3" href={href}>
         {label}
       </Link>
     </li>

@@ -60,7 +60,7 @@ function Row({ mark, label, look: { text, ...look }, detail, children }: RowProp
         <div className="grid min-w-0 max-w-measure gap-1 wrap-anywhere">
           <p className="font-medium">{label}</p>
           {detail !== null && detail !== "" && (
-            <p className="text-15 text-muted">
+            <p className="max-w-measure text-15 text-muted">
               <LinkedText text={detail} />
             </p>
           )}
@@ -83,17 +83,19 @@ function Time({ at, prefix = "" }: { at: number; prefix?: string }) {
   );
 }
 
+const HASH = "inline-flex min-h-11 items-center font-mono";
+
 function Transactions({ hashes, explorerUrl }: { hashes: readonly string[]; explorerUrl: string | null }) {
   return (
-    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-15 text-muted pointer-coarse:gap-y-4">
+    <p className="-my-2 flex flex-wrap items-center gap-x-4 text-15 text-muted">
       {countOf(hashes.length, "transaction")}
       {hashes.map((hash) =>
         explorerUrl === null ? (
-          <span className="font-mono" key={hash}>
+          <span className={HASH} key={hash}>
             {shortHex(hash)}
           </span>
         ) : (
-          <ExternalLink className="py-1 font-mono" href={`${explorerUrl}/tx/${hash}`} key={hash}>
+          <ExternalLink className={HASH} href={`${explorerUrl}/tx/${hash}`} key={hash}>
             {shortHex(hash)}
           </ExternalLink>
         ),

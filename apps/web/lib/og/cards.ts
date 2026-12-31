@@ -19,7 +19,7 @@ export const PROMISE: Card = { title: "Revenue payouts anyone can recompute.", n
 const VALUE_LENGTH = 24;
 
 /**
- * The letters in both files of assets/fonts. For any other, the library that draws the image asks a
+ * The letters in both files of Schibsted Grotesk. For any other, the library that draws the image asks a
  * server of somebody else, and without an answer there is no image. Strangers choose names and symbols.
  */
 const LETTERS = /^[ -~\u00a0-\u00ac\u00ae-\u017e\u2026]+$/;

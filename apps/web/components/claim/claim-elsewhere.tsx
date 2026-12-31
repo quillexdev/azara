@@ -26,7 +26,12 @@ export function ClaimElsewhere({ account, payout, onClaimed }: Props) {
   const [text, setText] = useState("");
   const [isChecked, setIsChecked] = useState(false);
   if (wallet !== account) {
-    return <p className="text-muted">Only the recipient itself can do that. Connect {shortAddress(account)} to choose another address.</p>;
+    return (
+      <p className="text-muted">
+        Only the recipient itself can do that. Connect <span className="font-mono text-[0.88em] whitespace-nowrap">{shortAddress(account)}</span> to
+        choose another address.
+      </p>
+    );
   }
 
   const { distributor, distributorName, epochId, asset, amount, proof } = payout;

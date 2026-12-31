@@ -2,6 +2,7 @@ import type { Address } from "@azara/protocol";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
+import { TitleAddress } from "@/components/domain/addresses.tsx";
 import { ManageDistributor } from "@/components/manage/manage-distributor.tsx";
 import { ChainClock } from "@/components/ui/chain-clock.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
@@ -45,7 +46,7 @@ export default async function ManageOne({ params }: Props) {
     <div className="page-width grid grid-cols-1 gap-8 pt-12 pb-18">
       {data === null ? (
         <>
-          <h1 className="text-38">Manage {shortAddress(address)}</h1>
+          <h1 className="text-38">Manage <TitleAddress address={address} /></h1>
           <ErrorState explanation={explanation} />
         </>
       ) : (

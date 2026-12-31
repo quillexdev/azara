@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import type { Column } from "@/components/ui/data-table.tsx";
 import { shortAddress } from "@/lib/address.ts";
+import { cx } from "@/lib/classes.ts";
 import { bpsText } from "@/lib/format.ts";
 import { useSite } from "@/lib/use-site.ts";
 import { useTransaction } from "@/lib/use-transaction.ts";
@@ -24,6 +25,9 @@ type Props = {
   asset: Asset;
   splitters: readonly Splitter[];
 };
+
+/** Two of these tables can stand one below the other. Their columns only line up when the contents don't decide the widths. */
+const WIDTHS = "[&_th:nth-child(1)]:w-1/4 [&_th:nth-child(2)]:w-[9%] [&_th:nth-child(3)]:w-[23%] [&_th:nth-child(4)]:w-1/4";
 
 /** Splitters that lead to a distributor. Anybody can release what has arrived in them. */
 export function Splitters({ caption, distributor, asset, splitters }: Props) {
@@ -60,7 +64,7 @@ export function Splitters({ caption, distributor, asset, splitters }: Props) {
   };
 
   return (
-    <div className="grid grid-cols-1 gap-4">
+    <div className={cx("grid grid-cols-1 gap-4", WIDTHS)}>
       <DataTable
         caption={caption}
         columns={[

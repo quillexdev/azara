@@ -48,7 +48,7 @@ function RetiredOperators({ distributor, isSolved }: { distributor: Address; isS
       </p>
       {!isSolved && (
         <p>
-          <Link className="text-link" href={managePage(distributor)}>
+          <Link className="text-link -my-3 inline-block py-3" href={managePage(distributor)}>
             Change the operators
           </Link>
         </p>
@@ -62,7 +62,7 @@ function OtherOperators({ served }: { served: Served }) {
     <Notice title={served.publisher ? "Uses a custom attester" : "Uses a custom publisher"}>
       <p className="max-w-measure">{operatorsText(served)}</p>
       <p>
-        <Link className="text-link" href={to("/docs/roles-and-limits#publisher-and-attester")}>
+        <Link className="text-link -my-3 inline-block py-3" href={to("/docs/roles-and-limits#publisher-and-attester")}>
           What a publisher and an attester do
         </Link>
       </p>

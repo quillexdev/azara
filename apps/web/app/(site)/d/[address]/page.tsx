@@ -14,6 +14,7 @@ import { PendingChanges } from "@/components/distributor/pending-changes.tsx";
 import { currentRules } from "@/components/distributor/rules.ts";
 import { SplitterGroups } from "@/components/distributor/splitter-groups.tsx";
 import { Strangers } from "@/components/distributor/strangers.tsx";
+import { TitleAddress } from "@/components/domain/addresses.tsx";
 import { PolicySentence } from "@/components/domain/policy-sentence.tsx";
 import { policySentences } from "@/components/domain/policy-text.ts";
 import { AutoRefresh } from "@/components/shell/auto-refresh.tsx";
@@ -83,7 +84,7 @@ export default async function DistributorPage({ params, searchParams }: Props) {
   if (distributor === null) {
     return (
       <div className="page-width grid grid-cols-1 gap-8 pt-12 pb-18">
-        <h1 className="text-38">Distributor {shortAddress(address)}</h1>
+        <h1 className="text-38">Distributor <TitleAddress address={address} /></h1>
         <ErrorState explanation={explanation} />
       </div>
     );
@@ -95,6 +96,7 @@ export default async function DistributorPage({ params, searchParams }: Props) {
   const servedLater = distributor.pendingOperators === null ? null : runByAzara(distributor.pendingOperators, config);
   const now = chainTime(distributor.asOfTime);
   const { policy, recipients, since } = currentRules(distributor, now);
+  const { policyHash } = (since === null ? null : distributor.pendingPolicy) ?? distributor;
   // Otherwise the section about the next epoch says what stands in the way.
   const isOnItsWay =
     served.publisher && !operators.retired && distributor.maxPool !== "0" && distributor.hold === null && distributor.nextEpoch !== null;
@@ -134,7 +136,13 @@ export default async function DistributorPage({ params, searchParams }: Props) {
         <h2 className="text-28" id="rules">
           Rules
         </h2>
-        <PolicySentence asset={asset} policy={policy} recipients={recipients} />
+        {policy === null ? (
+          <p className="max-w-measure">
+            Nobody has published them yet. Only their hash is known: <span className="font-mono text-15 break-all">{policyHash}</span>
+          </p>
+        ) : (
+          <PolicySentence asset={asset} policy={policy} recipients={recipients} />
+        )}
       </section>
       <List explanation={epochs.explanation} id="epochs" title="Epochs">
         {epochs.data !== null &&
