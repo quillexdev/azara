@@ -1,7 +1,7 @@
 import type { FixedPolicy, HoldersPolicy } from "@azara/protocol";
 import type { Asset, Recipients } from "@azara/protocol/api";
 import { expect, test } from "vitest";
-import { policySentences, recipientsText } from "./policy-text.ts";
+import { partsOf, policySentences, recipientsText } from "./policy-text.ts";
 
 const ETH: Asset = { address: `0x${"0".repeat(40)}`, symbol: "ETH", name: "Ether", decimals: 18 };
 const ROSE: Asset = { address: `0x${"a".repeat(40)}`, symbol: "ROSE", name: "Rose", decimals: 18 };
@@ -42,4 +42,14 @@ test("recipients have a short name", () => {
   expect(recipientsText(holders)).toBe("Holders of ROSE");
   expect(recipientsText({ kind: "fixed", count: 3 })).toBe("Fixed list");
   expect(recipientsText({ kind: "unknown" })).toBe("Rules not published");
+});
+
+test("everybody on a fixed list has a part of the pool, the largest first", () => {
+  const more = [...fixedPolicy.shares, { account: `0x${"c".repeat(40)}` as const, share: "5" }];
+  expect(partsOf({ shares: more })).toEqual([
+    { account: `0x${"c".repeat(40)}`, part: "55.55%" },
+    { account: ROSE.address, part: "33.33%" },
+    { account: `0x${"b".repeat(40)}`, part: "11.11%" },
+  ]);
+  expect(partsOf({ shares: fixedPolicy.shares.slice(0, 1) })).toEqual([{ account: ROSE.address, part: "100%" }]);
 });

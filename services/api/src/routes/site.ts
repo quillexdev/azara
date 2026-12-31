@@ -104,12 +104,12 @@ export function addSite(app: App, context: ApiContext): void {
         .groupBy(distributors.asset),
       // The page draws it from its ledger, so one that Azara doesn't have is no use.
       db
-        .select({ distributor: epochs.distributor, epochId: epochs.id })
+        .select({ distributor: epochs.distributor, epochId: epochs.id, claimableAt: epochs.claimableAt })
         .from(epochs)
         .innerJoin(distributors, eq(distributors.address, epochs.distributor))
         .innerJoin(ledgers, eq(ledgers.dataHash, epochs.dataHash))
         .where(and(listed, isOpen))
-        .orderBy(desc(epochs.proposedBlock), desc(epochs.distributor))
+        .orderBy(desc(epochs.claimableAt), desc(epochs.proposedBlock), desc(epochs.distributor))
         .limit(1),
     ]);
     const assetOf = await readAssets(context, []);
@@ -120,7 +120,7 @@ export function addSite(app: App, context: ApiContext): void {
         const row = byAsset.find(({ asset }) => asset === address);
         return row === undefined ? [] : [{ asset: assetOf(address), amount: row.claimed ?? "0" }];
       }),
-      latestOpenEpoch: latest ?? null,
+      latestOpenEpoch: latest === undefined ? null : { ...latest, claimableAt: Number(latest.claimableAt) },
       ...asOf(head),
     };
     return c.json(body, 200, { "Cache-Control": CACHE.list });

@@ -14,6 +14,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { readAssets, recipientsOf, tokensIn } from "../assets.ts";
 import { CACHE } from "../caching.ts";
 import type { ApiContext, App } from "../context.ts";
+import { waitsForIssuer } from "../epoch-state.ts";
 import { fromChain } from "../flow.ts";
 import { answers, distributorParams } from "../openapi.ts";
 import { asOf, NO_HEAD } from "../page.ts";
@@ -44,28 +45,27 @@ export function addDistributor(app: App, context: ApiContext): void {
     const claimedSoFar = sql<string>`(select coalesce(sum(${epochs.claimed}), 0) from ${epochs} where ${epochs.distributor} = ${distributors.address})`;
     const [found] = await db
       .select({
-        row: distributors, factory: factories, profile: profiles, held: epochJobs, source: sourceChecks.state, seen: chainHead,
-        claimed: claimedSoFar.mapWith(BigInt),
+        row: distributors, factory: factories, profile: profiles, job: epochJobs, source: sourceChecks.state, seen: chainHead,
+        claimed: claimedSoFar.mapWith(BigInt), isStopped: sql<boolean | null>`${waitsForIssuer(db)}`,
       })
       .from(distributors)
       .leftJoin(chainHead, sql`true`)
       .innerJoin(factories, eq(factories.address, distributors.factory))
       .leftJoin(profiles, eq(profiles.distributor, distributors.address))
-      .leftJoin(epochJobs, and(
-        eq(epochJobs.distributor, distributors.address), eq(epochJobs.periodStart, distributors.nextPeriodStart), eq(epochJobs.state, "held"),
-      ))
+      .leftJoin(epochJobs, and(eq(epochJobs.distributor, distributors.address), eq(epochJobs.periodStart, distributors.nextPeriodStart)))
       .leftJoin(sourceChecks, eq(sourceChecks.address, distributors.address))
       .where(eq(distributors.address, address));
     if (found === undefined) throw new AzaraError("DISTRIBUTOR_NOT_FOUND");
-    const { row, factory, profile, held, source, claimed } = found;
+    const { row, factory, profile, source, claimed } = found;
     const head = found.seen ?? NO_HEAD;
     const { policyHash, pendingPolicy, pendingRoles } = row;
     // A distributor stays with its operators when Azara deploys a factory with new ones.
     const all = await db.select({ address: factories.address, publisher: factories.publisher, attester: factories.attester }).from(factories);
     const today = all.find(({ address: other }) => other === config.factory) ?? factory;
     const isRetired = (role: "publisher" | "attester") => row[role] !== today[role] && all.some((other) => other[role] === row[role]);
-    // Both publish and hold jobs only for distributors that name Azara's publisher.
     const isServed = row.publisher === today.publisher;
+    // The publisher only goes on with a job while it is the one that the distributor names.
+    const job = isServed ? found.job : null;
 
     const [totals, own, policyOf] = await Promise.all([
       fromChain(totalsOf(address, row.asset, head.latestBlock)),
@@ -120,8 +120,8 @@ export function addDistributor(app: App, context: ApiContext): void {
         waiting: String(totals.reserved),
         available: String(totals.available),
       },
-      nextEpoch: next === null ? null : describeNext(row, next, head, totals.available < maxPool ? totals.available : maxPool),
-      hold: isServed && held !== null ? describeHold(held) : null,
+      nextEpoch: next === null ? null : describeNext({ row, policy: next, head, pool: totals.available < maxPool ? totals.available : maxPool, job }),
+      hold: job === null ? null : describeHold(job, found.isStopped === true),
       indexing,
       splitters: own.map(({ distributor: _, totalReceived, totalShared, ...splitter }) => ({
         ...splitter, totalReceived: String(totalReceived), totalShared: String(totalShared),
@@ -137,8 +137,11 @@ export function addDistributor(app: App, context: ApiContext): void {
   });
 }
 
+type Job = typeof epochJobs.$inferSelect;
+type Next = { row: DistributorRow; policy: Policy; head: Head; pool: bigint; job: Job | null };
+
 /** The period that has ended and waits for its epoch, or else the one that is running. */
-function describeNext(row: DistributorRow, policy: Policy, { safeTime }: Head, pool: bigint): DistributorResponse["nextEpoch"] {
+function describeNext({ row, policy, head: { safeTime }, pool, job }: Next): DistributorResponse["nextEpoch"] {
   const { nextPeriodStart } = row;
   const period = BigInt(policy.periodSeconds);
   const { start, end, covered } =
@@ -150,13 +153,15 @@ function describeNext(row: DistributorRow, policy: Policy, { safeTime }: Head, p
     pool: String(pool),
     minPool: policy.minPool,
     belowMinimum: pool < BigInt(policy.minPool) && !isLastBeforeNewRules(rulesOf(row), { start, end }),
+    // The publisher looks at it again as soon as one more period is over.
+    rolledOver: job?.state !== "rolled_over" || job.periodEnd !== end ? null : job.lastErrorCode === "NO_RECIPIENTS" ? "NO_RECIPIENTS" : "TOO_LITTLE",
   };
 }
 
 const NAMES_AN_EPOCH: readonly HoldCode[] = ["CANCELLED_BY_ISSUER", "ATTESTER_REJECTED"];
 
-function describeHold({ lastErrorCode, periodStart, epochId }: typeof epochJobs.$inferSelect): DistributorResponse["hold"] {
-  const code = HOLD_CODES.find((known) => known === lastErrorCode);
+function describeHold({ state, lastErrorCode, periodStart, epochId }: Job, isStopped: boolean): DistributorResponse["hold"] {
+  const code = isStopped ? "CANCELLED_BY_ISSUER" : state === "held" ? HOLD_CODES.find((known) => known === lastErrorCode) : undefined;
   if (code === undefined) return null;
   // Every job remembers the newest epoch. For most reasons that is an older one that went well.
   return { code, periodStart: Number(periodStart), epochId: NAMES_AN_EPOCH.includes(code) ? epochId : null };

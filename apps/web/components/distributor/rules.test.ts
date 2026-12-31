@@ -17,7 +17,7 @@ const [OLD, NEW] = [rulesOf("0", 2), rulesOf("5", 3)];
 const UNKNOWN = { policy: null, recipients: { kind: "unknown" } } as const;
 
 const pending = (effectiveAt: number, rules: typeof NEW | typeof UNKNOWN = NEW) => ({ policyHash: HASH, effectiveAt, ...rules });
-const nextEpoch = { periodStart: START, periodEnd: START + DAY, periodsCovered: 1, pool: "7", minPool: "0", belowMinimum: false };
+const nextEpoch = { periodStart: START, periodEnd: START + DAY, periodsCovered: 1, pool: "7", minPool: "0", belowMinimum: false, rolledOver: null };
 const known = { ...OLD, pendingPolicy: null, nextEpoch, hold: null };
 
 describe("the rules of the running period", () => {

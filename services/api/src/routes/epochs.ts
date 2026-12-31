@@ -7,12 +7,12 @@ import type { EpochResponse, EpochsResponse, PayoutsResponse, ProofResponse } fr
 import { createRoute } from "@hono/zod-openapi";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { readAssets } from "../assets.ts";
+import { readAssets, recipientsOf, tokensIn } from "../assets.ts";
 import { CACHE } from "../caching.ts";
 import type { ApiContext, App } from "../context.ts";
 import { readDistributor } from "../directory.ts";
 import { enginesOf, readEngine } from "../engine.ts";
-import { describeEpoch } from "../epoch-state.ts";
+import { describeEpoch, epochBefore } from "../epoch-state.ts";
 import { addressParam, answers, distributorParams, epochParams } from "../openapi.ts";
 import { asOf, behind, createPager, keyPart, pageQuery, readHead } from "../page.ts";
 import { readPolicies } from "../policies.ts";
@@ -60,16 +60,18 @@ export function addEpochs(app: App, context: ApiContext): void {
     const { limit, cursor } = c.req.valid("query");
     const head = await readHead(db);
     const { staleAfter } = await readDistributor(db, address);
+    const before = epochBefore(db);
     const rows = await db
-      .select()
+      .select({ epoch: epochs, before: { id: before.id, policyHash: before.policyHash } })
       .from(epochs)
+      .leftJoinLateral(before, sql`true`)
       .where(and(eq(epochs.distributor, address), behind([epochs.id], latestFirst.after(cursor))))
       .orderBy(desc(epochs.id))
       .limit(limit + 1);
-    const page = latestFirst.cut(rows, limit, ({ id }) => [id]);
-    const policyOf = await readPolicies(db, page.rows.map(({ policyHash }) => policyHash));
+    const page = latestFirst.cut(rows, limit, ({ epoch }) => [epoch.id]);
+    const policyOf = await readPolicies(db, page.rows.map(({ epoch }) => epoch.policyHash));
     const body: EpochsResponse = {
-      items: page.rows.map((epoch) => describeEpoch(epoch, policyOf(epoch.policyHash), staleAfter, head.latestTime)),
+      items: page.rows.map((found) => describeEpoch(found, policyOf(found.epoch.policyHash), staleAfter, head.latestTime)),
       nextCursor: page.nextCursor,
       ...asOf(head),
     };
@@ -79,22 +81,23 @@ export function addEpochs(app: App, context: ApiContext): void {
   app.openapi(detailRoute, async (c) => {
     const { address, id } = c.req.valid("param");
     const head = await readHead(db);
-    const { row, epoch, name, ledgerBytes, review } = await readEpoch(address, id);
-    const [policyOf, assetOf, { engine }, ours] = await Promise.all([
-      readPolicies(db, [epoch.policyHash]), readAssets(context, [row.asset]), readEngine(db),
+    const { row, epoch, before, name, ledgerBytes, review } = await readEpoch(address, id);
+    const policy = (await readPolicies(db, [epoch.policyHash]))(epoch.policyHash);
+    const [assetOf, { engine }, ours] = await Promise.all([
+      readAssets(context, [row.asset, ...tokensIn([policy])]), readEngine(db),
       db.select({ publisher: factories.publisher, attester: factories.attester }).from(factories),
     ]);
-    const policy = policyOf(epoch.policyHash);
 
     const body: EpochResponse = {
       distributor: address,
       distributorName: name,
       asset: assetOf(row.asset),
-      ...describeEpoch(epoch, policy, row.staleAfter, head.latestTime),
+      ...describeEpoch({ epoch, before }, policy, row.staleAfter, head.latestTime),
       root: epoch.root,
       dataHash: epoch.dataHash,
       policyHash: epoch.policyHash,
       policy,
+      payees: recipientsOf(policy, assetOf),
       dust: String(epoch.pool - epoch.total),
       startBlock: String(epoch.startBlock),
       endBlock: String(epoch.endBlock),
@@ -179,10 +182,15 @@ export function addEpochs(app: App, context: ApiContext): void {
 
   /** Throws DISTRIBUTOR_NOT_FOUND or EPOCH_NOT_FOUND. */
   async function readEpoch(distributor: Address, id: number) {
+    const before = epochBefore(db);
     const [found] = await db
-      .select({ row: distributors, epoch: epochs, name: profiles.name, ledgerBytes: ledgers.rawBytes, review: reviews })
+      .select({
+        row: distributors, epoch: epochs, before: { id: before.id, policyHash: before.policyHash },
+        name: profiles.name, ledgerBytes: ledgers.rawBytes, review: reviews,
+      })
       .from(distributors)
       .leftJoin(epochs, and(eq(epochs.distributor, distributors.address), eq(epochs.id, id)))
+      .leftJoinLateral(before, sql`true`)
       .leftJoin(profiles, eq(profiles.distributor, distributors.address))
       .leftJoin(ledgers, eq(ledgers.dataHash, epochs.dataHash))
       .leftJoin(reviews, and(eq(reviews.distributor, epochs.distributor), eq(reviews.epochId, epochs.id), eq(reviews.dataHash, epochs.dataHash)))

@@ -62,8 +62,9 @@ async function load() {
     if (found === undefined) throw new Error(`the fixture has no ${start}`);
     return await api.distributor(found.address);
   };
-  const [rose, fern, sage, solo, giant] = await Promise.all([
+  const [rose, fern, sage, solo, giant, larkspur, primrose, juniper] = await Promise.all([
     named("Rose Garden"), named("The Fern"), named("Sage Collective"), named("Solo"), named("Giantsequoia"),
+    named("Larkspur"), named("Primrose"), named("Juniper"),
   ]);
   const epochs = await Promise.all([
     api.epoch(rose.address, 6), api.epoch(rose.address, 7), api.epoch(fern.address, 1), api.epoch(sage.address, 38), api.epoch(solo.address, 1),
@@ -71,7 +72,7 @@ async function load() {
   ]);
   const open = (await api.accountPayouts(VISITOR, { limit: 100 })).items.filter(({ expiresAt }) => (expiresAt ?? 0) > Date.now() / 1_000);
   return {
-    rows: [...items.slice(0, 12), ...own.filter(({ name }) => name?.length === 40)], rose, fern, sage, epochs, branches: await Promise.all(epochs.map(branchFor)),
+    rows: [...items.slice(0, 12), ...own.filter(({ name }) => name?.length === 40)], rose, fern, sage, changing: [fern, larkspur, juniper, primrose], epochs, branches: await Promise.all(epochs.map(branchFor)),
     claimable: open.find(({ status }) => status === "claimable"), claimed: open.find(({ status }) => status === "claimed"),
   };
 }
@@ -80,7 +81,7 @@ export default async function Gallery({ searchParams }: { searchParams: Promise<
   const { show } = await searchParams;
   if (show === "missing") notFound();
   if (show === "broken") throw new Error("a page that breaks");
-  const { rows, rose, fern, sage, epochs, branches, claimable, claimed } = await load();
+  const { rows, rose, fern, sage, changing, epochs, branches, claimable, claimed } = await load();
   const [roseEpoch, , fernEpoch, , , giantEpoch] = epochs;
   const [full, review, medium, small, single, giant] = branches;
   if (full === undefined || review === undefined || medium === undefined || small === undefined || single === undefined || giant === undefined) return null;
@@ -187,14 +188,19 @@ export default async function Gallery({ searchParams }: { searchParams: Promise<
         {[rose, sage, fern].map(({ address, policy, recipients, asset }) => (
           <PolicySentence asset={asset} key={address} policy={policy} recipients={recipients} />
         ))}
+        <PolicySentence asset={rose.asset} isFull policy={rose.policy} recipients={rose.recipients} />
         <PolicySentence asset={rose.asset} policy={null} recipients={{ kind: "unknown" }} />
-        {fern.policy !== null && fern.pendingPolicy !== null && fern.pendingPolicy.policy !== null && (
-          <PolicyDiff
-            after={{ policy: fern.pendingPolicy.policy, recipients: fern.pendingPolicy.recipients }}
-            asset={fern.asset}
-            before={{ policy: fern.policy, recipients: fern.recipients }}
-          />
-        )}
+        {changing.map(({ address, asset, policy, recipients, pendingPolicy: next }) => (
+          policy !== null && next !== null && next.policy !== null && (
+            <PolicyDiff after={{ policy: next.policy, recipients: next.recipients }} asset={asset} before={{ policy, recipients }} key={address} />
+          )
+        ))}
+        {/* Back from a fixed list to the holders. */}
+        {changing.slice(2, 3).map(({ address, asset, policy, recipients, pendingPolicy: next }) => (
+          policy !== null && next !== null && next.policy !== null && (
+            <PolicyDiff after={{ policy, recipients }} asset={asset} before={{ policy: next.policy, recipients: next.recipients }} isDone key={address} />
+          )
+        ))}
       </Show>
 
       <Show title="HashCompare">

@@ -1,4 +1,5 @@
-import type { Asset, EpochResponse, Recipients } from "@azara/protocol/api";
+import type { EpochResponse } from "@azara/protocol/api";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { PolicySentence } from "@/components/domain/policy-sentence.tsx";
 import { Amount } from "@/components/ui/amount.tsx";
@@ -8,16 +9,11 @@ import { CheckIcon, CrossIcon } from "@/components/ui/icons.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
 import { withChecksums } from "@/lib/address.ts";
 import { bytesText, countText } from "@/lib/format.ts";
+import { epochPage } from "@/lib/pages.ts";
 import { unopenedText, verdictText } from "./timeline.ts";
 
-type Props = {
-  epoch: EpochResponse;
-  /** Null for a fixed list, and when it isn't known. */
-  token: Asset | null;
-};
-
-export function EpochDetails({ epoch, token }: Props) {
-  const { root, dataHash, policyHash, policy, startBlock, endBlock, ledgerBytes, review, claimableAt, asset } = epoch;
+export function EpochDetails({ epoch }: { epoch: EpochResponse }) {
+  const { distributor, root, dataHash, policyHash, policy, payees, rulesChangedAfter, startBlock, endBlock, ledgerBytes, review, claimableAt, asset } = epoch;
   return (
     <section aria-labelledby="details" className="grid grid-cols-1 gap-6">
       <h2 className="text-28" id="details">
@@ -39,11 +35,20 @@ export function EpochDetails({ epoch, token }: Props) {
         <Row label="Rules">
           {policy !== null && (
             <Disclosure summary="Rules of this epoch">
-              <PolicySentence asset={asset} policy={policy} recipients={recipientsOf(epoch, token)} />
+              <PolicySentence asset={asset} policy={policy} recipients={payees} />
             </Disclosure>
           )}
           <HashChip hash={policyHash} label="Policy hash" />
           {policy === null && <Note>Nobody has published the rules behind this hash.</Note>}
+          {rulesChangedAfter !== null && (
+            <Note>
+              The rules changed before this epoch.{" "}
+              <Link className="text-link" href={epochPage(distributor, rulesChangedAfter)}>
+                Epoch {rulesChangedAfter}
+              </Link>{" "}
+              went by other ones.
+            </Note>
+          )}
         </Row>
         {unopenedText(epoch.status) !== "Never opened" && (
           <Row label="Dust">
@@ -92,12 +97,6 @@ function Checks({ epoch: { status, review, engines } }: { epoch: EpochResponse }
 function languagesText({ publisher, attester }: EpochResponse["engines"]): string {
   if (publisher === null) return attester === null ? "" : `The attester's engine is written in ${attester}.`;
   return `The publisher's engine is written in ${publisher}${attester === null ? "" : `, the attester's in ${attester}`}.`;
-}
-
-/** Whose rules these are can only be said in full while the token is still the one of the distributor. */
-function recipientsOf({ policy, recipients }: EpochResponse, token: Asset | null): Recipients {
-  if (policy?.mode === "fixed-split") return { kind: "fixed", count: recipients };
-  return token === null ? { kind: "unknown" } : { kind: "holders", token };
 }
 
 function Dust({ epoch: { dust, asset, policy } }: { epoch: EpochResponse }) {

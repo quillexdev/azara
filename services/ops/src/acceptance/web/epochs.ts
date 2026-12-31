@@ -54,7 +54,7 @@ const LOOKS = {
   open: { status: "Open", says: /^Recipients can claim until .+ UTC\. Nobody can stop the epoch anymore\.$/, timeline: OPENED },
   ended: { status: "Ended", says: /^The claim window is over, so claims no longer work\.$/, timeline: OPENED },
   closed: { status: "Closed", says: /^The claim window is over\. What nobody claimed has been released for a later epoch\.$/, timeline: [...OPENED, "Closed"] },
-  cancelled: { status: "Cancelled", says: /^The epoch was stopped before claims opened, and its funds were released\.$/, timeline: ["Period closed", "Proposed", "Cancelled"] },
+  cancelled: { status: "Cancelled", says: /^The epoch was stopped before claims opened, and its funds went back to the pool\.$/, timeline: ["Period closed", "Proposed", "Cancelled"] },
 };
 
 type Expected = {

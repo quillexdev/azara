@@ -32,6 +32,8 @@ const ROSE = asset("ROSE", "Rose", 18);
 // Strangers choose names and symbols. The API passes on up to 40 letters, and they need no space.
 const FERN = asset("BRACKENFERNLADYFERNHARTSTONGUEMAIDENHAIR", "Bracken and Fern Exchange", 18);
 const GIANT = asset("GIANTSEQUOIAREDWOODCYPRESSHEMLOCKJUNIPER", "A token without decimals", 0);
+/** Somebody has made another token with the name of ROSE. */
+const TWIN = asset("ROSE", "Rose", 18, address("another token ROSE"));
 
 /** A recipient that is a contract and rejects ETH. Only `claimTo` pays it. */
 export const REJECTING = address("ROSE holder 9");
@@ -170,7 +172,7 @@ function makeEpoch(now, of, {
     summary: overview,
     detail: {
       distributor: of.address, distributorName: of.profile?.name ?? null, asset: payout, ...overview, root: result.root,
-      dataHash: result.dataHash, policyHash, policy, dust: String(result.dust), startBlock: String(startBlock),
+      dataHash: result.dataHash, policyHash, policy, payees: of.recipients, dust: String(result.dust), startBlock: String(startBlock),
       endBlock: String(endBlock), dataUri: `https://api.example/v1/ledgers/${result.dataHash}`, ledgerBytes: ledger.length,
       tx: {
         propose: hash(`propose ${label}`), attest: verdict === "attested" ? hash(`attest ${label}`) : null,
@@ -200,6 +202,12 @@ function isReplaced({ summary, detail }, epochs) {
     && epochs.some((other) => other.summary.periodStart === summary.periodStart && other.summary.id > summary.id);
 }
 
+/** On the first epoch by new rules, the last one before it. Cancelled epochs are passed over. */
+function rulesChangedAfter({ summary: { id }, detail: { policyHash } }, epochs) {
+  const before = epochs.findLast(({ summary }) => summary.id < id && summary.status !== "cancelled");
+  return before === undefined || before.detail.policyHash === policyHash ? null : before.summary.id;
+}
+
 /** Adds up what the list and the detail page say about money, and describes the running period or else the first one. */
 export function settle(now, of, epochs, available) {
   const sum = (items) => items.reduce((total, value) => total + BigInt(value), 0n);
@@ -213,9 +221,10 @@ export function settle(now, of, epochs, available) {
     const pool = available < BigInt(of.maxPool) ? available : BigInt(of.maxPool);
     of.nextEpoch = {
       periodStart, periodEnd: periodStart + period, periodsCovered: 1, pool: String(pool), minPool: of.policy.minPool,
-      belowMinimum: pool < BigInt(of.policy.minPool),
+      belowMinimum: pool < BigInt(of.policy.minPool), rolledOver: null,
     };
   }
+  for (const epoch of epochs) for (const part of [epoch.summary, epoch.detail]) part.rulesChangedAfter = rulesChangedAfter(epoch, epochs);
   return { of, epochs: epochs.map((epoch) => (isReplaced(epoch, epochs) ? withoutLedger(epoch) : epoch)) };
 }
 
@@ -316,6 +325,27 @@ export function createWorld(now) {
     epoch(thistle, { ...few, id: 3, delay: 2 * HOUR, verdict: "rechecking" }),
   ], units("1", ETH));
 
+  // Its issuer has moved the rules to another token with the same symbol, stopped the first epoch by them, and has
+  // scheduled the old rules again.
+  const twins = { name: "Larkspur", changes: { claimWindow: 2 * MONTH } };
+  const before = makeDistributor(now, { ...twins, ...holdersOf(ROSE, [address("rose pool"), BURN]) });
+  const larkspur = makeDistributor(now, { ...twins, ...holdersOf(TWIN, [address("rose pool"), address("rose treasury")]) });
+  larkspur.pendingPolicy = { policyHash: before.policyHash, effectiveAt: now + 2 * DAY, policy: before.policy, recipients: before.recipients };
+  const onlyOne = { index: 6, pool: units("3", ETH), opening: [{ account: address("larkspur wallet"), balance: 10n ** 24n }] };
+  add(larkspur, [
+    epoch(before, { id: 1, index: 0, pool: units("2.4", ETH), opening: roses.slice(0, 8), claimed: 0.9 }),
+    epoch(before, { id: 2, index: 1, covered: 5, pool: units("7.1", ETH), opening: roses.slice(0, 8), claimed: 0.6 }),
+    epoch(larkspur, { ...onlyOne, id: 3, cancelledBy: "issuer" }),
+    epoch(larkspur, { ...onlyOne, id: 4, covered: 2, delay: HOUR, claimed: 1 }),
+  ], units("0.7", ETH));
+
+  // A list as long as it can be. In the scheduled one, ten of them make way for ten others, and one of those gets much more.
+  const crowd = Array.from({ length: 510 }, (_, index) => [address(`primrose ${index}`), String(1 + Math.floor(chance(`primrose ${index}`) * 900))]);
+  const primrose = makeDistributor(now, { name: "Primrose", asset: USDG, ...fixed(crowd.slice(0, 500)) });
+  const later = makeDistributor(now, { label: "later", asset: USDG, ...fixed([...crowd.slice(10, 509), [address("primrose 509"), "40000"]]) });
+  primrose.pendingPolicy = { policyHash: later.policyHash, effectiveAt: now + 4 * DAY, policy: later.policy, recipients: later.recipients };
+  add(primrose, [epoch(primrose, { id: 1, index: 7, pool: units("2600", USDG), claimed: 0.4 })], units("350", USDG));
+
   // Its token is still being read, its new rules pay a fixed list, and the visitor can take it over.
   const { policy, policyHash, recipients } = makeDistributor(now, { label: "new rules", ...fixed([[VISITOR, "3"], [address("juniper a"), "2"]]) });
   add(makeDistributor(now, {
@@ -334,7 +364,7 @@ export function createWorld(now) {
   const unknown = { policy: null, recipients: { kind: "unknown" } };
   add({
     ...foxglove, ...unknown, pendingPolicy: { policyHash: hash("another unknown policy"), effectiveAt: now + 2 * DAY, ...unknown },
-  }, [madeByOthers(epoch(foxglove, { ...few, id: 1, index: 8 }), { policy: null, dataUri: "javascript:alert(document.domain)" })]);
+  }, [madeByOthers(epoch(foxglove, { ...few, id: 1, index: 8 }), { policy: null, payees: unknown.recipients, dataUri: "javascript:alert(document.domain)" })]);
 
   // Enough others for a second page of the directory. Two of them stopped paying a while ago.
   for (let index = 1; index <= 18; index++) {
@@ -355,7 +385,14 @@ export function createWorld(now) {
       meadow.pendingPolicy = { policyHash, effectiveAt: began, policy, recipients };
       epochs.push(epoch(meadow, { ...few, id: 1, index: 16 }));
     }
-    add(meadow, epochs);
+    const hasJoined = index > 8 && index < 12;
+    add(meadow, epochs, hasJoined ? units("0.003", ETH) : 0n);
+    // The last period of these has joined the running one: the first and the third had nobody to pay, and the second had
+    // too little at that time. For the third, the running period has just ended as well.
+    if (hasJoined) {
+      const periodEnd = index === 11 ? now - 10 * 60 - WEEK : meadow.nextEpoch.periodStart;
+      Object.assign(meadow.nextEpoch, { periodStart: periodEnd - WEEK, periodEnd, rolledOver: index === 10 ? "TOO_LITTLE" : "NO_RECIPIENTS" });
+    }
   }
 
   return { now, entries, roses };
@@ -365,11 +402,11 @@ const BUSY = asset("BUSY", "Busy", 18);
 const REBASE = asset("REBASE", "Rebasing", 18);
 /** Tokens that the preflight refuses, by the reason it gives. */
 export const UNUSABLE_TOKENS = { CAPACITY: BUSY.address, BALANCES_DONT_RECONCILE: REBASE.address, NOT_ERC20: address("no token") };
-export const TOKENS = [WETH, USDG, ROSE, FERN, GIANT, BUSY, REBASE];
+export const TOKENS = [WETH, USDG, ROSE, FERN, GIANT, BUSY, REBASE, TWIN];
 
 /** What a wizard asks about a token before it is used. */
 export function preflight(token, { roses }) {
-  const found = [ROSE, FERN, BUSY, REBASE].find((item) => item.address === token) ?? null;
+  const found = [ROSE, FERN, BUSY, REBASE, TWIN].find((item) => item.address === token) ?? null;
   const reasons = { BUSY: ["CAPACITY"], REBASE: ["BALANCES_DONT_RECONCILE"] }[found?.symbol] ?? (found === null ? ["NOT_ERC20"] : []);
   const isBusy = reasons.includes("CAPACITY");
   const holder = (at, name, shareOfSupplyBps, isBurn = false) => ({

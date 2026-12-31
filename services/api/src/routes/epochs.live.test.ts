@@ -3,15 +3,15 @@ import { randomBytes } from "node:crypto";
 import { ATTESTER, ISSUER, PUBLISHER } from "@azara/chain/testing/azara";
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
-import { distributors, epochs, ledgers, payouts, reviews } from "@azara/db/schema";
-import { hashLeaf, hashLedger, hashPolicy, verifyProof, writeResult } from "@azara/protocol";
+import { distributors, epochs, ledgers, payouts, policies, reviews } from "@azara/db/schema";
+import { canonicalizePolicy, hashLeaf, hashLedger, hashPolicy, verifyProof, writeResult } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
 import { distributorAbi, EPOCH_STATUSES } from "@azara/protocol/abi";
 import { accountPayoutsResponse, epochResponse, epochsResponse, payoutsResponse, proofResponse } from "@azara/protocol/api";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import lastBuild from "../../../../engine/verdict.json" with { type: "json" };
-import { createWorld, ETHER, fixed, get, getPages, PERIOD, readError, send, shares } from "../testing/world.ts";
+import { createWorld, ETHER, fixed, get, getPages, holders, PERIOD, readError, send, shares } from "../testing/world.ts";
 import type { World } from "../testing/world.ts";
 
 const REVIEW = 15n;
@@ -149,6 +149,57 @@ describe("an epoch", () => {
     expect(pages.map((page) => page.map(({ id }) => id))).toEqual([[4, 3, 2], [1]]);
   });
 
+  it("says that it is the first by new rules, also when the one before it was that too and got cancelled", async () => {
+    const world = await start();
+    const { address, startAt } = await world.open(policy);
+    const [other, third] = [fixed({ shares: shares([5, 4, 3, 2, 1]) }), fixed({ minPool: "7" })];
+    const periodOf = (index: number) => ({ start: startAt + BigInt(index) * PERIOD, pool: 1_000n });
+    const schedule = (next: typeof policy) => world.azara.call(ISSUER, address, distributorAbi, "schedulePolicy", [hashPolicy(next)]);
+    await chain.wait(PERIOD);
+    await world.propose(address, policy, { id: 1, ...periodOf(0) });
+    await act(world, ISSUER, address, "cancel", 1);
+    await world.payOut(address, policy, { id: 2, ...periodOf(0) });
+    await schedule(other);
+    await chain.wait(2n * PERIOD);
+    await world.payOut(address, policy, { id: 3, ...periodOf(1) });
+    for (const id of [4, 5]) {
+      await world.propose(address, other, { id, ...periodOf(2) });
+      await act(world, ISSUER, address, "cancel", id);
+    }
+    await world.payOut(address, other, { id: 6, ...periodOf(2) });
+    await schedule(third);
+    await chain.wait(2n * PERIOD);
+    await world.payOut(address, other, { id: 7, ...periodOf(3) });
+    await world.propose(address, third, { id: 8, ...periodOf(4) });
+    await world.index();
+
+    const expected = [[8, 7], [7, null], [6, 3], [5, 3], [4, 3], [3, null], [2, null], [1, null]];
+    const pages = await getPages(world.app, epochsResponse, `/v1/distributors/${address}/epochs?limit=3`);
+    expect(pages.flat().map(({ id, rulesChangedAfter }) => [id, rulesChangedAfter])).toEqual(expected);
+    for (const [id, rulesChangedAfter] of expected) expect(await readEpoch(world, address, id ?? 0)).toMatchObject({ rulesChangedAfter });
+  });
+
+  it("names whom its own rules pay, also when the next ones pay the holders of another token", async () => {
+    const world = await start();
+    const { azara, db } = world;
+    const [old, next] = [holders(await azara.deployToken("StagingToken")), holders(await azara.deployToken("StagingUSD"))];
+    const { address, startAt } = await world.open(old);
+    await db.insert(policies).values({ hash: hashPolicy(next), body: next, canonical: canonicalizePolicy(next) });
+    await azara.call(ISSUER, address, distributorAbi, "schedulePolicy", [hashPolicy(next)]);
+    await chain.wait(2n * PERIOD);
+    for (const [index, rules] of [old, next].entries()) {
+      const [epochId, periodStart] = [BigInt(index + 1), startAt + BigInt(index) * PERIOD];
+      const result = await azara.propose(address, {
+        epochId, policyHash: hashPolicy(rules), periodStart, periodEnd: periodStart + PERIOD, pool: 1_000n, shares: [{ account: first, share: 1n }],
+      });
+      await azara.attest(address, epochId, result);
+      await chain.wait(REVIEW);
+    }
+    const [coin, dollar] = [await readEpoch(world, address, 1), await readEpoch(world, address, 2)].map(({ payees }) => payees);
+    expect(coin).toEqual({ kind: "holders", token: { address: old.token, symbol: "StagingToken", name: "Staging Token", decimals: 18 } });
+    expect(dollar).toEqual({ kind: "holders", token: { address: next.token, symbol: "StagingUSD", name: "Staging USD", decimals: 6 } });
+  });
+
   it("shows what the attester checked, but only about this ledger", async () => {
     const world = await start();
     const { address, startAt } = await startPeriod(world);
@@ -192,13 +243,15 @@ describe("an epoch", () => {
     const unknown = await world.open(policy, { isUnknown: true });
     await chain.wait(2n * PERIOD);
     await world.propose(known.address, policy, { id: 1, start: known.startAt, end: known.startAt + 3n * PERIOD, pool: ETHER });
-    expect(await readEpoch(world, known.address, 1)).toMatchObject({ periodsCovered: 3, policy });
+    expect(await readEpoch(world, known.address, 1)).toMatchObject({ periodsCovered: 3, policy, payees: { kind: "fixed", count: 5 } });
 
     const other = await start();
     const secret = await other.open(policy, { isUnknown: true });
     await chain.wait(2n * PERIOD);
     await other.propose(secret.address, policy, { id: 1, start: secret.startAt, end: secret.startAt + 2n * PERIOD, pool: ETHER });
-    expect(await readEpoch(other, secret.address, 1)).toMatchObject({ periodsCovered: 1, policy: null, policyHash: hashPolicy(policy) });
+    expect(await readEpoch(other, secret.address, 1)).toMatchObject({
+      periodsCovered: 1, policy: null, payees: { kind: "unknown" }, policyHash: hashPolicy(policy),
+    });
     expect(unknown.address).not.toBe(secret.address);
   });
 

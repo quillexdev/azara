@@ -12,5 +12,8 @@ export const metadata: Metadata = {
 const FRESH_SECONDS = 10;
 
 export default async function StatusPage() {
-  return <SystemStatus first={await firstAnswer(api.status, { revalidate: FRESH_SECONDS })} />;
+  const [first, firstStats] = await Promise.all([
+    firstAnswer(api.status, { revalidate: FRESH_SECONDS }), firstAnswer(api.stats, { revalidate: FRESH_SECONDS }),
+  ]);
+  return <SystemStatus first={first} firstStats={firstStats} />;
 }

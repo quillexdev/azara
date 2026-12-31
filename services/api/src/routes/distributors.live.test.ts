@@ -2,7 +2,7 @@ import { DEPLOYER, ISSUER } from "@azara/chain/testing/azara";
 import { startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
 import { writeSetting } from "@azara/db";
-import { ledgers, policies, profiles } from "@azara/db/schema";
+import { epochs, ledgers, policies, profiles } from "@azara/db/schema";
 import { canonicalizePolicy, hashPolicy, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address } from "@azara/protocol";
 import { distributorAbi } from "@azara/protocol/abi";
@@ -65,6 +65,8 @@ afterAll(async () => {
 
 const list = (query = "", app = world.app) => get(app, distributorsResponse, `/v1/distributors${query}`);
 const addresses = ({ items }: DistributorsResponse) => items.map(({ address }) => address);
+const openedAt = async (distributor: Address) =>
+  (await world.db.query.epochs.findFirst({ where: (epoch) => eq(epoch.distributor, distributor) }))?.claimableAt ?? null;
 /** Ties are broken by the address, like everywhere. */
 const falling = (...some: Address[]) => some.sort((a, b) => (a < b ? 1 : -1));
 
@@ -185,8 +187,19 @@ describe("the statistics", () => {
         { asset: { address: ZERO_ADDRESS, symbol: "ETH", name: "Ether", decimals: 18 }, amount: String(claimedEther) },
         { asset: { address: world.usd, symbol: "StagingUSD", name: "Staging USD", decimals: 6 }, amount: String(claimedDollars) },
       ],
-      latestOpenEpoch: { distributor: dollars, epochId: 1 },
+      latestOpenEpoch: { distributor: dollars, epochId: 1, claimableAt: Number(await openedAt(dollars)) },
     });
+  });
+
+  it("name the epoch that opened last, whichever was proposed first", async () => {
+    const latest = async () => (await get(world.app, statsResponse, "/v1/stats")).latestOpenEpoch;
+    const [earlier, later] = [await openedAt(bakery), await openedAt(dollars)];
+    expect(await latest()).toEqual({ distributor: dollars, epochId: 1, claimableAt: Number(later) });
+    // Every issuer sets the time for the review, so an epoch can overtake one that was proposed before it.
+    const change = (claimableAt: bigint | null) => world.db.update(epochs).set({ claimableAt }).where(eq(epochs.distributor, bakery));
+    await change((later ?? 0n) + 1n);
+    expect(await latest()).toEqual({ distributor: bakery, epochId: 1, claimableAt: Number(later) + 1 });
+    await change(earlier);
   });
 
   it("name an epoch to draw only while it is open and its ledger is there", async () => {
@@ -197,14 +210,14 @@ describe("the statistics", () => {
     const lost = rows.find(({ dataHash }) => dataHash === newest?.dataHash);
     if (lost === undefined) throw new Error("the ledger was stored");
     await db.delete(ledgers).where(eq(ledgers.dataHash, lost.dataHash));
-    expect(await latest()).toEqual({ distributor: bakery, epochId: 1 });
+    expect(await latest()).toMatchObject({ distributor: bakery, epochId: 1 });
     await db.insert(ledgers).values(lost);
 
     const { stats, ends } = { stats: await latest(), ends: 100_000 };
-    expect(stats).toEqual({ distributor: dollars, epochId: 1 });
+    expect(stats).toMatchObject({ distributor: dollars, epochId: 1 });
     await chain.wait(ends);
     await world.index();
-    expect(await latest()).toEqual({ distributor: dollars, epochId: 1 });
+    expect(await latest()).toMatchObject({ distributor: dollars, epochId: 1 });
     await chain.wait(ends);
     await world.index();
     expect(await latest()).toBeNull();

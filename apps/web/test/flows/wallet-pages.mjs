@@ -24,9 +24,11 @@ const [WETH, USDG, ROSE, FERN] = TOKENS;
 const ROSE_GARDEN = address("distributor Rose Garden");
 const FERN_EXCHANGE = address("distributor The Fern and Bracken Exchange Fee Return");
 const JUNIPER = address("distributor Juniper");
+const THISTLE = address("distributor Thistle");
 const OXALIS = address("distributor Oxalis");
 const FOXGLOVE = address("distributor Foxglove");
-const [MEADOW_3, MEADOW_4, MEADOW_6, MEADOW_8] = [3, 4, 6, 8].map((number) => address(`distributor Meadow ${number}`));
+const [MEADOW_3, MEADOW_4, MEADOW_6, MEADOW_8, MEADOW_9, MEADOW_10, MEADOW_11] =
+  [3, 4, 6, 8, 9, 10, 11].map((number) => address(`distributor Meadow ${number}`));
 const DECLINED = "You declined the request. Nothing was sent.";
 /** Long enough to see that the page waits, and to load it again in the meantime. */
 const SLOW_MS = "6000";
@@ -546,6 +548,30 @@ const wizard = {
     await expect(page.getByText("Confirm this to go on.")).toHaveCount(2);
     return page;
   },
+  async "shows who gets paid before anything is signed"() {
+    const holders = await open("/create");
+    await connect(holders);
+    await toReview(holders, { holders: true });
+    await expect(main(holders).getByText(getAddress(ROSE.address), { exact: true })).toHaveCount(1);
+    expect(holders.problems).toEqual([]);
+    const page = await open("/create");
+    await connect(page);
+    await toReview(page);
+    const recipients = main(page).getByRole("listitem").filter({ hasText: /%$/ });
+    await expect(recipients).toHaveText([["first", 60], ["second", 40]].map(([name, part]) => new RegExp(`${getAddress(address(name))}.*${part}%$`)));
+    await expect(main(page).getByText("Show recipients")).toHaveCount(0);
+    // Eleven are too many for the open page.
+    const many = Array.from({ length: 11 }, (_, index) => `${address(`one of many ${index}`)}, ${100 - index}`);
+    for (let step = 0; step < 3; step += 1) await button(page, "Back").click();
+    await field(page, "Recipients and shares").fill(many.join("\n"));
+    for (let step = 0; step < 3; step += 1) await next(page);
+    await isStep(page, "Review");
+    await expect(recipients).toHaveCount(0);
+    await main(page).getByText("Show recipients").click();
+    await expect(recipients).toHaveCount(11);
+    await expect(recipients.first()).toContainText(getAddress(address("one of many 0")));
+    return page;
+  },
   async "takes a list of 500 without a pause, pasted or from a file"() {
     const lines = Array.from({ length: 500 }, (_, index) => `${address(`recipient ${index}`)}, ${index + 1}`);
     const page = await open("/create", { hasWallet: false });
@@ -780,7 +806,48 @@ const managing = {
     await toast(page, "Azara will propose the period again");
     await expect(button(page, "Propose again")).toHaveCount(0);
     await expect(heading(page, "Latest epoch")).toBeFocused();
+    await says(page, /^The last period ended on .+\. Its epoch is being prepared, and appears here once it is proposed\.$/);
     expect((await get(`/distributors/${ROSE_GARDEN}`)).hold).toBeNull();
+    return page;
+  },
+  async "promises no epoch for a period that the issuer has just stopped"() {
+    let isLate = true;
+    const path = `/distributors/${ROSE_GARDEN}`;
+    const before = await get(path);
+    // For some seconds, the API doesn't know of the stop. The period that would have come next is over as well.
+    const next = { ...before.nextEpoch, periodEnd: Math.floor(Date.now() / 1_000) - 60, pool: "1000", belowMinimum: false };
+    const old = { ...before, nextEpoch: next };
+    const page = await manage(ROSE_GARDEN, { prepare: changeAnswers(`${API}/v1${path}`, () => (isLate ? { json: old } : null)) });
+    await button(page, "Stop this epoch").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Stop this epoch" }).click();
+    await says(page, /^There is nothing to stop right now\./);
+    for (let answers = 0; answers < 2; answers += 1) await page.waitForResponse(`${API}/v1${path}`);
+    await expect(page.getByText(/is being prepared/)).toHaveCount(0);
+    isLate = false;
+    await says(page, /^You stopped epoch \d+\./);
+    return page;
+  },
+  async "says what becomes of the last period while it has no epoch"() {
+    const placeOf = async (distributor) => {
+      const { owner } = await get(`/distributors/${distributor}`);
+      const place = section(await manage(distributor, { account: owner }), "Latest epoch");
+      await says(place, "There is nothing to stop right now. You can stop an epoch from its proposal until claims open.");
+      return place;
+    };
+    const [nobody, enoughNow, over] = [await placeOf(MEADOW_9), await placeOf(MEADOW_10), await placeOf(MEADOW_11)];
+    await says(nobody, /^The last period ended on .+\. By these rules, nobody would have got a payout, so this period joins the next one\.$/);
+    await expect(enoughNow.getByText(/^The last period ended/)).toHaveCount(0);
+    await says(over, /^The last period ended on .+\. Its epoch is being prepared, and appears here once it is proposed\.$/);
+    return over.page();
+  },
+  async "says that an expired proposal won't pay out, and leads to its page"() {
+    const { owner } = await get(`/distributors/${THISTLE}`);
+    const page = await manage(THISTLE, { account: owner });
+    const place = section(page, "Latest epoch");
+    await says(place, /^Epoch 3 was meant to pay out .+ The attester didn't confirm it in time, so it can't open for claims anymore\.$/);
+    await place.getByRole("link", { name: "Epoch 3", exact: true }).click();
+    await expect(page).toHaveURL(`/d/${THISTLE}/epochs/3`);
+    await expect(heading(page, "Epoch 3")).toBeVisible();
     return page;
   },
   async "explains why an epoch can't be stopped anymore"() {
@@ -821,6 +888,27 @@ const managing = {
     await button(page, "Take the new rules back").click();
     await toast(page, "New rules taken back");
     await expect(page.getByText("New rules are scheduled")).toHaveCount(0);
+    return page;
+  },
+  async "compares two fixed lists address by address"() {
+    const page = await manage(MEADOW_6, { account: address("issuer of Meadow 6") });
+    await button(page, "Schedule new rules").click();
+    const [stays, leaves, comes] = [VISITOR, address("juniper a"), address("somebody else")];
+    const enter = (...lines) => field(page, "Recipients and shares").fill(lines.join("\n"));
+    const changes = rows(page, "Shares that change");
+    const cellsOf = (account) => changes.filter({ has: page.getByTitle(getAddress(account)) }).getByRole("cell");
+    // Both shares are still there, but the other way round.
+    await enter(`${stays}, 2`, `${leaves}, 3`);
+    await expect(cellsOf(stays)).toHaveText([/60%$/, /40%$/]);
+    await expect(cellsOf(leaves)).toHaveText([/40%$/, /60%$/]);
+    // Twice as much for everybody is the same part for everybody.
+    await enter(`${stays}, 6`, `${leaves}, 4`);
+    await expect(rows(page, "Rules now and after the change")).toHaveCount(6);
+    await expect(changes).toHaveCount(0);
+    await enter(`${stays}, 3`, `${comes}, 2`);
+    await expect(changes).toHaveCount(2);
+    await expect(cellsOf(leaves)).toHaveText([/40%$/, /Not on the list$/]);
+    await expect(cellsOf(comes)).toHaveText([/Not on the list$/, /40%$/]);
     return page;
   },
   async "shows a change that the API doesn't know yet"() {

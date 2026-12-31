@@ -59,11 +59,11 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
         {policy !== null && (
           <PolicySentence
             asset={asset}
+            isFull
             policy={policy}
             recipients={recipientsOf(policy, check)}
           />
         )}
-        {policy?.mode === "holders-twab" && <FullAddress address={policy.token} label="Token" />}
       </>
     ),
     [FIXED_SHARE]: entries.hasSplitter && <FullAddress address={readAddress(entries.beneficiary).address} label="Beneficiary" />,

@@ -1,4 +1,4 @@
-import { DEPLOYER, ISSUER } from "@azara/chain/testing/azara";
+import { ATTESTER, DEPLOYER, ISSUER } from "@azara/chain/testing/azara";
 import { createReader } from "@azara/chain/clients";
 import { artifact, startChain } from "@azara/chain/testing/anvil";
 import type { TestChain } from "@azara/chain/testing/anvil";
@@ -7,7 +7,7 @@ import { hashPolicy, ZERO_ADDRESS } from "@azara/protocol";
 import type { Address, Hex } from "@azara/protocol";
 import { distributorAbi, factoryAbi } from "@azara/protocol/abi";
 import { acceptedResponse, distributorResponse, SIGNATURE_TYPES, signatureDomain } from "@azara/protocol/api";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { concatHex, encodeAbiParameters, parseEventLogs } from "viem";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createWorld, ETHER, fixed, get, PERIOD, post, read, readError, rpc } from "../testing/world.ts";
@@ -205,11 +205,11 @@ describe("a profile", () => {
 
 describe("proposing a stopped period again", () => {
   /** A distributor whose issuer has cancelled the first epoch, as the publisher leaves it behind. */
-  async function stop() {
+  async function stop(by = ISSUER) {
     const { address, startAt } = await world.open(policy);
     await chain.wait(PERIOD);
     await world.propose(address, policy, { id: 1, start: startAt, pool: ETHER });
-    await world.azara.call(ISSUER, address, distributorAbi, "cancel", [1n]);
+    await world.azara.call(by, address, distributorAbi, "cancel", [1n]);
     await world.index();
     const job = { distributor: address, periodStart: startAt, periodEnd: startAt + PERIOD, state: "held" as const, epochId: 1, lastErrorCode: "CANCELLED_BY_ISSUER", lastError: "The issuer cancelled epoch 1." };
     await world.db.insert(epochJobs).values({ ...job, nextRunAt: new Date("2100-01-01") });
@@ -237,6 +237,18 @@ describe("proposing a stopped period again", () => {
     expect(Math.abs((job?.nextRunAt.getTime() ?? 0) - Date.now())).toBeLessThan(10_000);
     expect(await get(world.another({}), distributorResponse, `/v1/distributors/${address}`)).toMatchObject({ hold: null });
     expect(await readError(retryAs(ISSUER, address, { periodStart }))).toMatchObject(notAllowed);
+  });
+
+  it("does so as well before the publisher has noted the stop, but only for what the issuer has stopped", async () => {
+    const proposed = { state: "proposed" as const, dataHash: `0x${"11".repeat(32)}` as const, attempt: 3, lastErrorCode: null, lastError: null };
+    const [{ address, periodStart }, refused] = [await stop(), await stop(ATTESTER)];
+    await world.db.update(epochJobs).set(proposed).where(inArray(epochJobs.distributor, [address, refused.address]));
+    await read(acceptedResponse, retryAs(ISSUER, address, { periodStart }));
+    // The same as if it had been noted in between.
+    expect(await jobOf(address)).toMatchObject({ state: "building", epochId: 1, periodEnd: null, dataHash: null, attempt: 0 });
+    expect(await readError(retryAs(ISSUER, address, { periodStart }))).toMatchObject(notAllowed);
+    expect(await readError(retryAs(ISSUER, refused.address, { periodStart: refused.periodStart }))).toMatchObject(notAllowed);
+    expect(await jobOf(refused.address)).toMatchObject(proposed);
   });
 
   it("takes longer each time that the same period is stopped", async () => {

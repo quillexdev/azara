@@ -5,7 +5,7 @@ import { attesterHeartbeats, chainHead, epochJobs, factories, heartbeats, opsRun
 import { distributorAbi } from "@azara/protocol/abi";
 import { statusResponse } from "@azara/protocol/api";
 import type { Verdict } from "@azara/protocol/api";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import bundled from "../../../../engine/verdict.json" with { type: "json" };
 import { COMMIT, createWorld, fixed, get, PERIOD } from "../testing/world.ts";
@@ -171,5 +171,14 @@ describe("the metrics", () => {
     // Until the next factory is on chain, Azara goes on with the operators of this one.
     const waiting = world.another({ hidden: [hidden.address], config: { ...world.config, factory: newest.address, olderFactories: [world.config.factory] } });
     expect(await read(waiting)).toMatchObject({ contractsReady: false, heldEpochs: 1 });
+
+    // An epoch that its issuer has just stopped, before the publisher has noted that.
+    const { distributor, periodStart } = next(late);
+    await world.propose(distributor, policy, { id: 2, start: periodStart, pool: 1_000n });
+    await world.azara.call(ISSUER, distributor, distributorAbi, "cancel", [2n]);
+    await world.index();
+    const isNext = and(eq(epochJobs.distributor, distributor), eq(epochJobs.periodStart, periodStart));
+    await world.db.update(epochJobs).set({ state: "proposed", epochId: 2 }).where(isNext);
+    expect((await read(app)).heldEpochs).toBe(2);
   });
 });

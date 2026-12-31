@@ -100,7 +100,7 @@ function StatusText({ epoch: { status, claimableAt, expiresAt, review }, times, 
     case "closed":
       return "The claim window is over. What nobody claimed has been released for a later epoch.";
     case "cancelled":
-      return "The epoch was stopped before claims opened, and its funds were released.";
+      return "The epoch was stopped before claims opened, and its funds went back to the pool.";
   }
 }
 
