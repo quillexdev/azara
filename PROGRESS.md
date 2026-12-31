@@ -30,10 +30,11 @@ gates in [`docs/15-BUILD-PLAN.md`](docs/15-BUILD-PLAN.md).
   `railway login` with the first account. Nothing can be tested before that
 - **The repairs of the pages** (payees, funding, claiming, look, moves) were interrupted on 2026-12-23. Their last
   states are merged in the branch [`pages-repairs`](https://github.com/quillexdev/azara/tree/pages-repairs), and in
-  the local branches `repairs/<group>` one by one. **That branch is not tested.** Before it goes to `main`:
-  types, lint, unit tests, live tests of the API, all flows in the browser, the weights (`/claim` may have 180,000
-  bytes), and the pictures in four widths and two themes. Only `moves` had finished its work, and no second
-  engineer has checked any of the five to the end
+  the local branches `repairs/<group>` one by one. A preview build on Vercel on 2026-12-31 has passed its type check of
+  the website, and every page is within its weight (`/claim` 179,613 of 180,000 bytes, so there is no room left). Six
+  pages were looked at without an API at 360 px. **Nothing else is tested.** Before it goes to `main`: types of the
+  services, lint, unit tests, live tests of the API, all flows in the browser, and the pictures in four widths and two
+  themes. Only `moves` had finished its work, and no second engineer has checked any of the five to the end
 - **Next action:** log in to Railway, start both workbenches, play the tests named above, merge `pages-repairs`,
   then a third and complete round of the review (`.run/round3.js`), and more until one finds nothing new. Then
   check everything at the newest commit, write `S8.md` and `S11.md`, tag a release candidate and play S9 on it
