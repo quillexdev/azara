@@ -43,7 +43,7 @@ export function EpochHead({ epoch, times, isServed }: Props) {
         </p>
         {status === "cancelled" && (
           <p>
-            <Link className="text-link" href={to("/docs/lifecycle-of-an-epoch#when-an-epoch-is-stopped")}>
+            <Link className="text-link -my-3 inline-block py-3" href={to("/docs/lifecycle-of-an-epoch#when-an-epoch-is-stopped")}>
               What happens when an epoch is stopped
             </Link>
           </p>

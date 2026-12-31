@@ -4,6 +4,7 @@ import type { Address } from "@azara/protocol";
 import type { Asset, ConfigResponse } from "@azara/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode, RefObject } from "react";
+import { TextWithAddresses } from "@/components/domain/addresses.tsx";
 import { TransactionLink } from "@/components/domain/transaction-status.tsx";
 import { PeriodEndLine } from "@/components/manage/period-end-line.tsx";
 import { ProfileForm } from "@/components/manage/profile-form.tsx";
@@ -48,7 +49,7 @@ export function Created({ config, sent, heading }: Props) {
       <div className="grid gap-3">
         <h1 className="text-38 focus-visible:outline-none" ref={heading} tabIndex={-1}>Your distributor is ready</h1>
         <p className="max-w-measure text-muted">
-          It belongs to {owner === wallet ? "your wallet" : shortAddress(owner)}. The rules you chose are public. <TransactionLink hash={sent.hash} />
+          It belongs to {owner === wallet ? "your wallet" : <TextWithAddresses text={shortAddress(owner)} />}. The rules you chose are public. <TransactionLink hash={sent.hash} />
         </p>
       </div>
       <Section title={sent.splitter === null ? "Send funds to this address" : "Send revenue to the splitter"}>
@@ -57,8 +58,8 @@ export function Created({ config, sent, heading }: Props) {
             {sent.splitter !== null && (
               <p className="max-w-measure">
                 The splitter passes {bpsText(sent.splitter.shareBps)} of the {asset.symbol} it receives on to the distributor. The rest, and all
-                other tokens, belong to {shortAddress(sent.splitter.beneficiary)}. The rest waits in the splitter until someone sends it there. Anyone
-                can do that on the public page.
+                other tokens, belong to <TextWithAddresses text={shortAddress(sent.splitter.beneficiary)} />. The rest waits in the splitter until
+                someone sends it there. Anyone can do that on the public page.
               </p>
             )}
             <Funding asset={asset} isShared={sent.splitter !== null} target={target} />
@@ -74,7 +75,7 @@ export function Created({ config, sent, heading }: Props) {
         ) : owner === wallet ? (
           <ProfileForm distributor={distributor} onSettled={() => void refetch()} />
         ) : (
-          <p className="max-w-measure">Only its issuer can do that. Connect {shortAddress(owner)} and open Manage.</p>
+          <p className="max-w-measure">Only its issuer can do that. Connect <TextWithAddresses text={shortAddress(owner)} /> and open Manage.</p>
         )}
       </Section>
       <Section title="What comes next">

@@ -50,7 +50,7 @@ export function Control({ distributor, served }: { distributor: DistributorRespo
           )}
         </p>
         <p>
-          <Link className="text-link" href={to("/docs/roles-and-limits")}>
+          <Link className="text-link -my-3 inline-block py-3" href={to("/docs/roles-and-limits")}>
             What each role can do
           </Link>
         </p>
@@ -67,7 +67,7 @@ function Role({ name, address, children }: { name: string; address: Address; chi
       <dt className="font-medium sm:flex sm:h-11 sm:items-center">{name}</dt>
       <dd>
         <AddressChip address={address} label={name} />
-        <p className="text-15 text-muted">{children}</p>
+        <p className="max-w-measure text-15 text-muted">{children}</p>
       </dd>
     </div>
   );
@@ -79,7 +79,7 @@ function Time({ name, value, children }: { name: string; value: string; children
       <dt className="font-medium">{name}</dt>
       <dd>
         {value}
-        <p className="text-15 text-muted">{children}</p>
+        <p className="max-w-measure text-15 text-muted">{children}</p>
       </dd>
     </div>
   );

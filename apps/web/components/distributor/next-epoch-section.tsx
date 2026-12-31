@@ -95,7 +95,7 @@ function Hold({ distributor: { address }, hold: { code, periodStart, epochId } }
       <p className="max-w-measure text-muted">
         This is about the period that began on <Moment at={periodStart} />. The funds stay in the distributor in the meantime.
       </p>
-      <p className="flex flex-wrap gap-x-6 gap-y-2">
+      <p className="-my-2 flex flex-wrap gap-x-6 *:flex *:min-h-11 *:items-center">
         {epochId !== null && <TextLink href={epochPage(address, epochId)}>{`Epoch ${epochId}`}</TextLink>}
         <TextLink href={to("/docs/lifecycle-of-an-epoch#periods-on-hold")}>What helps now</TextLink>
       </p>

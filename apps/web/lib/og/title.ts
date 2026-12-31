@@ -23,6 +23,11 @@ export function titleStyle(title: string, { width, short, medium, long }: TitleS
     : ({ fontSize, textWrap: "balance" } as const);
 }
 
+/** The address that stands in for a missing name, for example in `Epoch 7 of 0x52Fa…91C4`. */
+export function addressAtEnd(title: string): string | null {
+  return /0x[0-9a-fA-F]{4}\u2026[0-9a-fA-F]{4}$/.exec(title)?.[0] ?? null;
+}
+
 /** In widths of a small letter. */
 function roomOf(text: string): number {
   return text.length + CAPITAL * text.replace(/[^A-Z]/g, "").length;

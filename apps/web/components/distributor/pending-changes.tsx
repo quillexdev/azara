@@ -1,5 +1,7 @@
+import type { Address } from "@azara/protocol";
 import type { DistributorResponse } from "@azara/protocol/api";
 import Link from "next/link";
+import { TextWithAddresses } from "@/components/domain/addresses.tsx";
 import { Notice } from "@/components/domain/notice.tsx";
 import { OperatorsDiff } from "@/components/domain/operators-diff.tsx";
 import { PolicyDiff } from "@/components/domain/policy-diff.tsx";
@@ -7,6 +9,8 @@ import { PolicySentence } from "@/components/domain/policy-sentence.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { Disclosure } from "@/components/ui/disclosure.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
+import { shortAddress } from "@/lib/address.ts";
+import { cx } from "@/lib/classes.ts";
 import { dateText } from "@/lib/format.ts";
 import { to } from "@/lib/pages.ts";
 import { laterText } from "./next-epoch.ts";
@@ -56,16 +60,19 @@ function NewOperators({ change: { publisher, attester, effectiveAt }, current, s
   return (
     <Notice title={isDue ? "New operators can take effect now." : <>New operators take effect <When at={effectiveAt} /></>}>
       <p className="max-w-measure">
-        After that, <AddressChip address={publisher} label="New publisher" /> and <AddressChip address={attester} label="New attester" /> decide
-        future payouts.
+        <TextWithAddresses text={`After that, ${shortAddress(publisher)} and ${shortAddress(attester)} decide future payouts.`} />
       </p>
+      <dl className="flex flex-wrap gap-x-12 gap-y-2">
+        <NewOperator address={publisher} role="New publisher" />
+        <NewOperator address={attester} role="New attester" />
+      </dl>
       <p className="max-w-measure">
         {isDue ? <>The delay ended on <Moment at={effectiveAt} />, so anyone can put</> : "Anyone can then put"} the change into effect with one
         transaction. Until somebody does, the old operators stay. {servedLater !== null && laterText(served, servedLater)}
       </p>
       <p className="max-w-measure">
         {!isAzaraIn && "An issuer that controls both new operators decides alone who gets the funds that no epoch has reserved yet. "}
-        <Link className="text-link" href={to("/docs/roles-and-limits#new-operators")}>
+        <Link className={cx("text-link", isAzaraIn && "-my-3 inline-block py-3")} href={to("/docs/roles-and-limits#new-operators")}>
           What new operators mean
         </Link>
       </p>
@@ -73,6 +80,17 @@ function NewOperators({ change: { publisher, attester, effectiveAt }, current, s
         <OperatorsDiff after={{ publisher, attester }} before={current} />
       </Disclosure>
     </Notice>
+  );
+}
+
+function NewOperator({ role, address }: { role: string; address: Address }) {
+  return (
+    <div>
+      <dt className="text-15 text-muted">{role}</dt>
+      <dd>
+        <AddressChip address={address} label={role} />
+      </dd>
+    </div>
   );
 }
 
@@ -99,15 +117,16 @@ function NewRules({ change: { policy, recipients, policyHash, effectiveAt }, dis
           What new rules mean
         </Link>
       </p>
-      {policy === null ? (
+      {/* Once they count, the page shows them as its rules. */}
+      {policy === null && !isDone && (
         <p className="max-w-measure">
           Nobody has published them yet. Only their hash is known: <span className="font-mono text-15 break-all">{policyHash}</span>
         </p>
-      ) : (
+      )}
+      {policy !== null && (
         <Disclosure summary={isDone ? "See what has changed" : "See what changes"}>
           <div className="grid grid-cols-1 gap-8">
             {before !== null && <PolicyDiff after={{ policy, recipients }} asset={asset} before={before} isDone={isDone} />}
-            {/* Once they count, the page shows them as its rules. */}
             {(!isDone || before === null) && (
               <div className="grid grid-cols-1 gap-3">
                 <h3 className="text-17">The new rules</h3>

@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useMemo } from "react";
 import type { ReactNode } from "react";
+import { TextWithAddresses } from "@/components/domain/addresses.tsx";
 import { PolicySentence } from "@/components/domain/policy-sentence.tsx";
 import { SendButton } from "@/components/domain/send-button.tsx";
 import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
@@ -78,7 +79,7 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
     <>
       <div className="grid">
         {STEPS.slice(0, -1).map(({ name, fields }, index) => (
-          <section className="grid gap-3 border-t border-line py-5" key={name}>
+          <section className="grid gap-3 border-t border-line py-6" key={name}>
             <div className="flex items-center justify-between gap-4">
               <h3 className="text-17">{name}</h3>
               <Button className="-my-2 -mr-4" onClick={() => { onGoTo(index); }} variant="quiet">
@@ -96,7 +97,7 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
             ))}
           </section>
         ))}
-        <section className="grid gap-3 border-t border-line py-5">
+        <section className="grid gap-3 border-t border-line py-6">
           <Field
             error={problems.owner}
             help="The owner is the issuer of the distributor. Only this address can change it later."
@@ -132,7 +133,7 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
             )}
           </div>
         </section>
-        <section className="grid gap-3 border-t border-line py-5">
+        <section className="grid gap-3 border-t border-line py-6">
           <h3 className="text-17">Operators</h3>
           <p className="max-w-measure">Azara runs both. The publisher computes and proposes every epoch, and the attester computes it again before it counts.</p>
           {operators === null ? (
@@ -148,9 +149,9 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
             </dl>
           )}
         </section>
-        <section className="grid gap-3 border-y border-line py-5">
+        <section className="grid gap-3 border-y border-line py-6">
           <h3 className="text-17">What the issuer can do</h3>
-          <ul className="grid max-w-measure list-disc gap-1 pl-5 marker:text-muted">
+          <ul className="grid max-w-measure list-disc gap-1 pl-6 marker:text-muted">
             <li>Stop an epoch until claims open. Its funds return to the pool.</li>
             <li>Schedule new rules or new operators, announced at least {durationText(limits.roleDelay)} before they count.</li>
             <li>Return tokens other than {asset.symbol} that somebody sent by mistake.</li>
@@ -202,7 +203,7 @@ function Facts({ title, facts }: { title: string; facts: readonly Fact[] }) {
       {facts.map(({ label, text }) => (
         <div key={label}>
           <dt className={label === title ? "sr-only" : "text-15 text-muted"}>{label}</dt>
-          <dd className="wrap-anywhere">{text}</dd>
+          <dd className="wrap-anywhere"><TextWithAddresses text={text} /></dd>
         </div>
       ))}
     </dl>

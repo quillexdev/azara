@@ -46,7 +46,7 @@ export function Button({
   return (
     <div className="flex max-w-full flex-col items-start gap-2">
       {button}
-      <p className="text-15 text-muted" id={reasonId}>
+      <p className="max-w-measure text-15 text-muted" id={reasonId}>
         {disabledReason}
       </p>
     </div>

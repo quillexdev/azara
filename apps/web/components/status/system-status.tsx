@@ -4,6 +4,7 @@ import type { StatsResponse, StatusResponse } from "@azara/protocol/api";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ENGINE_TEXT } from "@/components/content/values.ts";
+import { TextWithAddresses } from "@/components/domain/addresses.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
@@ -11,6 +12,7 @@ import { Moment } from "@/components/ui/moment.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { StatusTag } from "@/components/ui/status-tag.tsx";
 import { shortAddress } from "@/lib/address.ts";
+import { cx } from "@/lib/classes.ts";
 import { settings } from "@/lib/config.ts";
 import { explainError } from "@/lib/errors.ts";
 import type { First } from "@/lib/first-answer.ts";
@@ -116,7 +118,7 @@ function Commit({ hash }: { hash: string }) {
   if (!/^[0-9a-f]{40}$/.test(hash)) return "Unknown";
   const short = hash.slice(0, 7);
   return (
-    <ExternalLink className="font-mono whitespace-nowrap" href={`${settings.repoUrl}/commit/${short}`}>
+    <ExternalLink className="-my-1 inline-flex min-h-11 items-center font-mono whitespace-nowrap" href={`${settings.repoUrl}/commit/${short}`}>
       {short}
     </ExternalLink>
   );
@@ -126,14 +128,19 @@ function Chain({ status }: Status) {
   return (
     <Section title="Chain">
       <Facts>
-        <Fact label="Latest block">{valueOf(status, ({ latestBlock }) => blockText(latestBlock))}</Fact>
+        <Fact label="Latest block">{valueOf(status, ({ latestBlock }) => <Block number={latestBlock} />)}</Fact>
         <Fact label="Age of this block">
           {valueOf(status, ({ latestBlock, indexerLagSeconds }) => (latestBlock === "0" ? "None yet" : durationText(indexerLagSeconds)))}
         </Fact>
-        <Fact label="Epochs use blocks up to">{valueOf(status, ({ safeBlock }) => blockText(safeBlock))}</Fact>
+        <Fact label="Epochs use blocks up to">{valueOf(status, ({ safeBlock }) => <Block number={safeBlock} />)}</Fact>
       </Facts>
     </Section>
   );
+}
+
+/** Before the first one there are only words, and those have the typeface of words. */
+function Block({ number }: { number: string }) {
+  return <span className={cx(number !== "0" && "font-mono")}>{blockText(number)}</span>;
 }
 
 /** The place of the text is as large as the text: two lines on a phone, and one everywhere else. */
@@ -143,8 +150,10 @@ function LatestEpoch({ data, contact }: Live<StatsResponse>) {
   const { distributor, epochId, claimableAt } = latest;
   return (
     <>
-      <Link className="text-link" href={epochPage(distributor, epochId)}>{`Epoch ${epochId} of ${shortAddress(distributor)}`}</Link>, open since{" "}
-      <Moment at={claimableAt} />
+      <Link className="text-link" href={epochPage(distributor, epochId)}>
+        <TextWithAddresses text={`Epoch ${epochId} of ${shortAddress(distributor)}`} />
+      </Link>
+      , open since <Moment at={claimableAt} />
     </>
   );
 }

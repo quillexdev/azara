@@ -1,9 +1,9 @@
 import type { DistributorResponse } from "@azara/protocol/api";
 import type { ReactNode } from "react";
+import { TitleAddress } from "@/components/domain/addresses.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { ButtonLink } from "@/components/ui/button-link.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
-import { shortAddress } from "@/lib/address.ts";
 import { PAGES } from "@/lib/pages.ts";
 import { CopyFundingAddress } from "./copy-funding-address.tsx";
 import { FundingNotes } from "./funding-notes.tsx";
@@ -18,7 +18,7 @@ export function DistributorHead({ distributor }: { distributor: DistributorRespo
     <header className="grid grid-cols-1 items-start gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="grid grid-cols-1 gap-6">
         <div className="grid grid-cols-1 gap-2">
-          <h1 className="text-38 wrap-anywhere">{profile?.name ?? `Distributor ${shortAddress(address)}`}</h1>
+          <h1 className="text-38 wrap-anywhere">{profile?.name ?? <>Distributor <TitleAddress address={address} /></>}</h1>
           {profile !== null && <p className="text-15 text-muted">Name set by the issuer</p>}
         </div>
         {profile !== null && profile.description !== "" && (
@@ -36,7 +36,7 @@ export function DistributorHead({ distributor }: { distributor: DistributorRespo
           </Fact>
           {website !== null && (
             <Fact label="Website">
-              <ExternalLink className="inline-block py-2 wrap-anywhere" href={website}>
+              <ExternalLink className="inline-block min-h-11 py-2 wrap-anywhere" href={website}>
                 {website.replace(/^https?:\/\//i, "").replace(/\/$/, "")}
               </ExternalLink>
             </Fact>
@@ -44,7 +44,8 @@ export function DistributorHead({ distributor }: { distributor: DistributorRespo
         </dl>
       </div>
       <div className="grid justify-items-start gap-4 lg:justify-items-stretch">
-        <div className="flex flex-wrap gap-3 lg:grid">
+        {/* A button that can't be used has its reason below it. The button beside it keeps its height. */}
+        <div className="flex flex-wrap items-start gap-3 lg:grid lg:[&_button]:w-full">
           <ButtonLink href={PAGES.claim}>Claim</ButtonLink>
           <CopyFundingAddress address={address} />
         </div>

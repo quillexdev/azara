@@ -12,18 +12,19 @@ type Props = {
   assets: readonly Asset[];
 };
 
+/** On a phone each field has a line of its own. Side by side, "Most claimed" needs a window of 400 px. */
 export function DirectoryFilters({ query, assets }: Props) {
   const { q, asset, sort } = query;
   const isUnknown = asset !== undefined && assets.every(({ address }) => address !== asset);
   return (
     <SearchForm
       action={PAGES.explore}
-      className="grid items-end gap-4 min-[22rem]:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_11rem_11rem_auto]"
+      className="grid items-end gap-4 min-[25rem]:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_11rem_11rem_auto]"
       label="Distributors"
       shown={directorySearch(query)}
       submit="Search"
     >
-      <Field className="min-[22rem]:col-span-2 lg:col-span-1" label="Name, token symbol or address">
+      <Field className="min-[25rem]:col-span-2 lg:col-span-1" label="Name, token symbol or address">
         {(control) => <Input {...control} defaultValue={q} maxLength={MOST_LETTERS} name="q" spellCheck={false} type="search" />}
       </Field>
       <Field label="Asset">

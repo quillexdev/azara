@@ -18,12 +18,12 @@ export function ThemeChoice({ initial }: { initial: Theme | null }) {
       <div className="flex gap-6">
         {CHOICES.map(({ theme, label }) => (
           <label
-            className="flex min-h-11 cursor-pointer items-center border-b-2 border-transparent text-15 has-checked:border-leaf has-checked:font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-leaf"
+            className="-mx-2 cursor-pointer px-2 text-15 has-focus-visible:outline-2 has-focus-visible:outline-leaf"
             key={label}
           >
             <input
               checked={chosen === theme}
-              className="sr-only"
+              className="peer sr-only"
               name="theme"
               onChange={() => {
                 setChosen(theme);
@@ -31,7 +31,9 @@ export function ThemeChoice({ initial }: { initial: Theme | null }) {
               }}
               type="radio"
             />
-            {label}
+            <span className="flex min-h-11 items-center border-b-2 border-transparent peer-checked:border-leaf peer-checked:font-medium">
+              {label}
+            </span>
           </label>
         ))}
       </div>

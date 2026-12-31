@@ -62,7 +62,7 @@ function TransactionLink({ hash }: { hash: Hex | null }) {
   const url = hash === null ? null : explorer.transaction(hash);
   if (url === null) return null;
   return (
-    <ExternalLink className="text-15" href={url}>
+    <ExternalLink className="-my-3 inline-block py-3 text-15" href={url}>
       Transaction
     </ExternalLink>
   );

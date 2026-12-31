@@ -18,7 +18,7 @@ import { ImageResponse } from "next/og";
 import type { Branch } from "@/components/branch/branch.ts";
 import { LEAF_PATH, VEINS_PATH, VIEW } from "@/components/branch/geometry.ts";
 import { MARK, NAME } from "@/components/ui/logo-paths.ts";
-import { titleStyle } from "./og/title.ts";
+import { addressAtEnd, titleStyle } from "./og/title.ts";
 
 export const OG_SIZE = { width: 1_200, height: 630 };
 /** In px. The length of a title decides which of its three sizes it gets. */
@@ -30,15 +30,20 @@ const CACHING = "public, max-age=0, s-maxage=300";
 /** The light theme of app/globals.css. */
 const COLOUR = { bg: "#f2f6f3", surface: "#ffffff", ink: "#10231b", muted: "#4c6157", line: "#d5e0d9", leaf: "#17603d" };
 
+/** For addresses, as on the pages. */
+const MONO = "Spline Sans Mono";
+
 // The library reads neither the woff2 files of next/font nor variable fonts.
-const [regular, bold] = await Promise.all([
+const [regular, bold, monoRegular, monoMedium] = await Promise.all([
   readFile(join(process.cwd(), "assets/fonts/SchibstedGrotesk-Regular.ttf")),
   readFile(join(process.cwd(), "assets/fonts/SchibstedGrotesk-Bold.ttf")),
+  readFile(join(process.cwd(), "assets/fonts/SplineSansMono-Regular.ttf")),
+  readFile(join(process.cwd(), "assets/fonts/SplineSansMono-Medium.ttf")),
 ]);
 
 type Props = {
   title: string;
-  /** One line below the title. */
+  /** The address below the title. Without one, it can be the end of the title. */
   note?: string | null;
   /** Up to three figures. */
   facts?: readonly { label: string; value: string }[];
@@ -48,19 +53,21 @@ type Props = {
 export function drawOgImage({ title, note = null, facts = [], branch = null }: Props): ImageResponse {
   const drawn = branch === null || branch.leaves.length === 0 ? null : branch;
   const sizes = drawn === null ? WHOLE_WIDTH : BESIDE_SHEET;
+  const address = note === null ? addressAtEnd(title) : null;
   return new ImageResponse(
     (
       <div style={{ display: "flex", width: "100%", height: "100%", padding: 60, gap: 56, background: COLOUR.bg, color: COLOUR.ink }}>
         <div style={{ display: "flex", flexDirection: "column", width: sizes.width }}>
           <Drawing height={64} viewBox="0 0 98 32" width={196}>{LOGO}</Drawing>
-          <div
-            style={{
-              display: "block", marginTop: "auto", fontWeight: 700, lineHeight: 1.1, letterSpacing: "-0.015em", ...titleStyle(title, sizes),
-            }}
-          >
-            {title}
-          </div>
-          {note !== null && <div style={{ marginTop: 12, fontSize: sizes.value, color: COLOUR.muted }}>{note}</div>}
+          {address === null ? (
+            <div style={{ ...TITLE, display: "block", ...titleStyle(title, sizes) }}>{title}</div>
+          ) : (
+            <div style={{ ...TITLE, display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: "0.25em", fontSize: titleStyle(title, sizes).fontSize }}>
+              <div>{title.slice(0, -address.length).trimEnd()}</div>
+              <div style={{ fontFamily: MONO, fontWeight: 500, fontSize: "0.88em" }}>{address}</div>
+            </div>
+          )}
+          {note !== null && <div style={{ marginTop: 12, fontFamily: MONO, fontSize: sizes.value, color: COLOUR.muted }}>{note}</div>}
           {facts.length > 0 && (
             <div style={{ display: "flex", flexWrap: "wrap", columnGap: 40, rowGap: 12, marginTop: 32 }}>
               {facts.map(({ label, value }) => (
@@ -90,10 +97,14 @@ export function drawOgImage({ title, note = null, facts = [], branch = null }: P
       fonts: [
         { name: "Schibsted Grotesk", data: regular, weight: 400 },
         { name: "Schibsted Grotesk", data: bold, weight: 700 },
+        { name: MONO, data: monoRegular, weight: 400 },
+        { name: MONO, data: monoMedium, weight: 500 },
       ],
     },
   );
 }
+
+const TITLE = { marginTop: "auto", fontWeight: 700, lineHeight: 1.1, letterSpacing: "-0.015em" } as const;
 
 const LOGO = `<path d="${MARK}" fill="${COLOUR.leaf}"/><path d="${NAME}" fill="${COLOUR.ink}" fill-rule="evenodd" transform="translate(38 8) scale(.8)"/>`;
 

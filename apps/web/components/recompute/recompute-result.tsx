@@ -55,10 +55,10 @@ export function RecomputeError(props: ComponentProps<typeof ErrorState>) {
 export function TooLarge({ bytes, epoch, isFile = false }: { bytes: number; epoch: EpochRef; isFile?: boolean }) {
   return (
     <div className="grid grid-cols-1 gap-4">
-      <p>{tooLargeText(bytes)}</p>
+      <p className="max-w-measure">{tooLargeText(bytes)}</p>
       <CodeBlock code={verifyCommand(epoch, isFile)} label="Command" />
       <p>
-        <Link className="text-link" href={COMMAND_LINE}>
+        <Link className="text-link -my-3 inline-block py-3" href={COMMAND_LINE}>
           How to install the command line tool
         </Link>
       </p>
@@ -102,7 +102,7 @@ function Computed({ outcome, isFile }: { outcome: Computation; isFile: boolean }
       )}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 empty:hidden">
         {!isFile && <DownloadLedger outcome={outcome} />}
-        {isReportable && <ExternalLink href={reportUrl(outcome)}>Report it on GitHub</ExternalLink>}
+        {isReportable && <ExternalLink className="inline-flex min-h-11 items-center" href={reportUrl(outcome)}>Report it on GitHub</ExternalLink>}
       </div>
       {isMatch === true && <YourShare outcome={outcome} />}
       {comparisons !== null && (

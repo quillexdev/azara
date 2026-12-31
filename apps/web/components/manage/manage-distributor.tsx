@@ -4,13 +4,13 @@ import type { DistributorResponse } from "@azara/protocol/api";
 import Link from "next/link";
 import { CopyFundingAddress } from "@/components/distributor/copy-funding-address.tsx";
 import { FundingNotes } from "@/components/distributor/funding-notes.tsx";
+import { TitleAddress } from "@/components/domain/addresses.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { ButtonLink } from "@/components/ui/button-link.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { EmptyState } from "@/components/ui/empty-state.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { SkeletonLines } from "@/components/ui/skeleton.tsx";
-import { shortAddress } from "@/lib/address.ts";
 import { distributorPage, to } from "@/lib/pages.ts";
 import { useKeptFocus } from "@/lib/use-kept-focus.ts";
 import { useSite } from "@/lib/use-site.ts";
@@ -40,7 +40,7 @@ export function ManageDistributor({ initial }: { initial: DistributorResponse })
   return (
     <>
       <header className="grid justify-items-start gap-2">
-        <h1 className="text-38 wrap-anywhere focus-visible:outline-none" ref={heading} tabIndex={-1}>Manage {profile?.name ?? shortAddress(address)}</h1>
+        <h1 className="text-38 wrap-anywhere focus-visible:outline-none" ref={heading} tabIndex={-1}>Manage {profile?.name ?? <TitleAddress address={address} />}</h1>
         <div className="flex flex-wrap items-center gap-x-6">
           <AddressChip address={address} label="Distributor" />
           <ButtonLink className="-ml-4" href={distributorPage(address)} variant="quiet">Open the public page</ButtonLink>

@@ -17,7 +17,7 @@ function Line({ children }: { children: ReactNode }) {
 /** While the API doesn't answer. See `factoryOf`. */
 function Unconfirmed() {
   return (
-    <p className="my-4 text-15 text-muted">
+    <p className="my-4 max-w-measure text-15 text-muted">
       Azara&apos;s server isn&apos;t answering, so this address comes from the settings of this website.
     </p>
   );
@@ -73,7 +73,7 @@ export async function Contracts() {
           {
             header: "Source code",
             cell: ({ file, where }) => (
-              <span className="flex flex-wrap gap-x-6 gap-y-2 max-sm:justify-end max-sm:py-1">
+              <span className="flex flex-wrap gap-x-6 *:flex *:min-h-11 *:items-center max-sm:justify-end">
                 <RepoLink path={`/blob/main/contracts/src/${file}`}>{file}</RepoLink>
                 {where === null && url !== null && <ExternalLink href={`${url}?tab=contract`}>Explorer</ExternalLink>}
               </span>

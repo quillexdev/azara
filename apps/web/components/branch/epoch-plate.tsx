@@ -18,7 +18,7 @@ export function EpochPlate({ epoch, branch }: { epoch: EpochResponse; branch: Br
     <Plate
       label={
         <>
-          <Link className="text-link font-medium wrap-anywhere" href={epochPage(distributor, id)}>
+          <Link className="text-link -my-3 inline-block py-3 font-medium wrap-anywhere" href={epochPage(distributor, id)}>
             {`Epoch ${id} of ${distributorName ?? "distributor"} `}
             <span className="font-mono text-15 font-normal whitespace-nowrap">{shortAddress(distributor)}</span>
           </Link>

@@ -27,6 +27,9 @@ type Props = {
   splitters: readonly Splitter[];
 };
 
+/** Two of these tables can stand one below the other. Their columns only line up when the contents don't decide the widths. */
+const WIDTHS = "[&_th:nth-child(1)]:w-1/4 [&_th:nth-child(2)]:w-[9%] [&_th:nth-child(3)]:w-[23%] [&_th:nth-child(4)]:w-1/4";
+
 /** Splitters that lead to a distributor. Anybody can release what has arrived in them, and send the rest to the beneficiary. */
 export function Splitters({ caption, asset, splitters }: Props) {
   const { transactionsOff } = useSite();
@@ -68,7 +71,7 @@ export function Splitters({ caption, asset, splitters }: Props) {
   };
 
   return (
-    <div className="grid grid-cols-1 gap-4" ref={place}>
+    <div className={cx("grid grid-cols-1 gap-4", WIDTHS)} ref={place}>
       <DataTable
         caption={caption}
         columns={[

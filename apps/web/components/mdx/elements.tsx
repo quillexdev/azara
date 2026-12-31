@@ -28,12 +28,15 @@ function Fence({ children }: { children?: ReactNode }) {
   );
 }
 
-/** A heading leads to itself, so that somebody can send its address. The sign in front of it says so. */
+/**
+ * A heading leads to itself, so that somebody can send its address. The sign in front of it says so. The
+ * room above and below makes it easy to hit, and moves nothing.
+ */
 function SelfLink({ id, children }: { id?: string | undefined; children?: ReactNode }) {
   if (id === undefined) return children;
   return (
     <a
-      className="before:absolute before:-ml-6 before:font-normal before:text-line-strong lg:hover:before:content-['#'_/_''] lg:focus-visible:before:content-['#'_/_'']"
+      className="py-3 before:absolute before:-ml-6 before:font-normal before:text-line-strong lg:hover:before:content-['#'_/_''] lg:focus-visible:before:content-['#'_/_'']"
       href={`#${id}`}
     >
       {children}
@@ -78,14 +81,18 @@ const CELL = "pr-4 last:pr-0 sm:pr-6";
 
 export const elements = {
   h2: ({ id, children }: ComponentPropsWithoutRef<"h2">) => (
-    <h2 className="mt-18 mb-4 scroll-mt-6 text-28 first:mt-12" id={id}>
-      <SelfLink id={id}>{children}</SelfLink>
-    </h2>
+    <div className="mt-18 mb-4 max-w-measure first:mt-12">
+      <h2 className="scroll-mt-6 text-28" id={id}>
+        <SelfLink id={id}>{children}</SelfLink>
+      </h2>
+    </div>
   ),
   h3: ({ id, children }: ComponentPropsWithoutRef<"h3">) => (
-    <h3 className="mt-12 mb-3 scroll-mt-6 text-21" id={id}>
-      <SelfLink id={id}>{children}</SelfLink>
-    </h3>
+    <div className="mt-12 mb-3 max-w-measure">
+      <h3 className="scroll-mt-6 text-21" id={id}>
+        <SelfLink id={id}>{children}</SelfLink>
+      </h3>
+    </div>
   ),
   p: (props: ComponentPropsWithoutRef<"p">) => <p {...props} className="my-4 max-w-measure" />,
   ul: (props: ComponentPropsWithoutRef<"ul">) => <ul {...props} className={cx(LIST, "list-disc marker:text-line-strong")} />,

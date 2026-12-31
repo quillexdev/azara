@@ -59,7 +59,9 @@
   --container-*: initial;
   --container-content: 70rem;
   --container-reading: 45rem;
-  --container-measure: 66ch;
+  /* About 66 letters. `ch` is the width of a zero, and most letters are narrower: in the texts of this site,
+     66 of them need about 48. test/flows/looks.mjs counts the letters of every line in a browser. */
+  --container-measure: 48ch;
   --container-dialog: 31rem;
 
   --default-transition-duration: 180ms;

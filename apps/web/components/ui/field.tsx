@@ -44,7 +44,7 @@ export function Field({ label, help, error = null, className, children }: FieldP
       <FieldError id={errorId}>{error}</FieldError>
       {helpId !== null && (
         // It can name a token, and a stranger's symbol can be longer than a line on a phone.
-        <p className="text-15 wrap-anywhere text-muted" id={helpId}>
+        <p className="max-w-measure text-15 wrap-anywhere text-muted" id={helpId}>
           {help}
         </p>
       )}
@@ -55,7 +55,7 @@ export function Field({ label, help, error = null, className, children }: FieldP
 function FieldError({ id, children }: { id: string | null; children: string | null }) {
   if (id === null) return null;
   return (
-    <p className="flex gap-2 text-15 font-medium text-danger" id={id}>
+    <p className="flex max-w-measure gap-2 text-15 font-medium text-danger" id={id}>
       <AlertIcon className="mt-0.5 size-4" />
       <span className="min-w-0 wrap-anywhere">{children}</span>
     </p>
@@ -147,7 +147,7 @@ export function Checkbox({ children, error = null, className, ...rest }: Checkbo
           />
           <CheckIcon className="pointer-events-none absolute inset-0 hidden text-on-leaf peer-checked:block" />
         </span>
-        <span>{children}</span>
+        <span className="max-w-measure">{children}</span>
       </label>
       <FieldError id={error === null ? null : errorId}>{error}</FieldError>
     </div>
@@ -177,7 +177,7 @@ export function RadioGroup<Value extends string>({
     <fieldset aria-describedby={cx(errorId, helpId) || undefined} className="grid gap-2">
       <legend className="mb-2 font-medium">{legend}</legend>
       {helpId !== null && (
-        <p className="text-15 text-muted" id={helpId}>
+        <p className="max-w-measure text-15 text-muted" id={helpId}>
           {help}
         </p>
       )}
@@ -197,7 +197,7 @@ export function RadioGroup<Value extends string>({
             />
             <span className="grid gap-1">
               <span className="font-medium">{choice.label}</span>
-              {choice.description !== undefined && <span className="text-15 text-muted">{choice.description}</span>}
+              {choice.description !== undefined && <span className="max-w-measure text-15 text-muted">{choice.description}</span>}
             </span>
           </label>
         ))}
