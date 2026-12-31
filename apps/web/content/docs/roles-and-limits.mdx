@@ -12,7 +12,7 @@ The issuer is the address that owns the distributor. It can:
 
 It can't withdraw the payout asset, pause claims, or give up the ownership without a successor. A distributor without an owner could never replace its operators.
 
-Whoever holds the issuer's key can do all of this, so a wallet that needs several signatures is a good choice for it.
+Whoever holds the issuer's key can do all of this, so a wallet that needs several signatures is a good choice for it. This website only connects to wallets in your browser. So check first that yours can [manage the distributor without it](/docs/roles-and-limits#manage-without-this-website).
 
 ## Publisher and attester
 
@@ -58,6 +58,66 @@ An issuer that controls both new operators decides alone who gets the funds that
 ## What never changes
 
 These are fixed when the distributor is created: the payout asset, the review period, the claim window, and the delay for changes. The code of the contract can't be replaced either. If one of them has to change, the project needs a new distributor.
+
+## Manage without this website
+
+This website only connects to wallets in your browser. An issuer with another wallet, for example one that needs several signatures, calls the contract directly. **Find out how your wallet does that before the first epoch**, because an epoch can only be stopped until claims open.
+
+All calls go to the distributor's address, without any ETH. The examples use `cast`, which is part of [Foundry](https://getfoundry.sh), a toolkit for contracts. With `--interactive`, cast asks for the private key of the issuer, so that the key doesn't end up in your command history. Cast can also use a hardware wallet. In any other wallet, fill in the same function and the same values.
+
+### Stop an epoch
+
+This shows the number of the latest epoch, and then its status:
+
+<CodeBlock language="sh" title="Find the latest epoch">{`cast call 0xDISTRIBUTOR "epochCount()(uint256)" \\
+    --rpc-url {{RPC_URL}}
+cast call 0xDISTRIBUTOR "statusOf(uint256)(uint8)" 1 \\
+    --rpc-url {{RPC_URL}}`}</CodeBlock>
+
+Put the number in the place of the `1`. The status 1 means proposed, 2 is an expired proposal, and 3 means in review. You can stop the epoch while it has one of these three:
+
+<CodeBlock language="sh" title="Stop epoch 1">{`cast send 0xDISTRIBUTOR "cancel(uint256)" 1 \\
+    --rpc-url {{RPC_URL}} --interactive`}</CodeBlock>
+
+The funds return to the pool. Azara doesn't propose this period again until the issuer asks for it with a signature, as **Propose again** on the [Manage](/manage) page does. Without the page, send the signed message to `POST /v1/distributors/{address}/retry`. The OpenAPI document of the [API](/docs/api#endpoints) describes it, also for contract wallets.
+
+### Schedule new rules
+
+The contract only stores the hash of the rules, so publish their text first. This downloads the rules of today:
+
+<CodeBlock language="sh" title="Download the rules">{`cast call 0xDISTRIBUTOR "policyHash()(bytes32)" \\
+    --rpc-url {{RPC_URL}}
+curl --fail --output rules.json \\
+    {{API_URL}}/v1/policies/0xPOLICY_HASH`}</CodeBlock>
+
+Change what you need in `rules.json`. The same OpenAPI document describes every field. Numbers stand in quotation marks, amounts in the smallest unit of the payout asset, and times in seconds. Addresses are in lowercase letters and in ascending order. Then send the file to Azara:
+
+<CodeBlock language="sh" title="Publish the new rules">{`curl --data @rules.json \\
+    --header "Content-Type: application/json" \\
+    {{API_URL}}/v1/policies`}</CodeBlock>
+
+The answer is the hash of the new rules, or the reason why Azara doesn't accept them. With this hash you schedule them:
+
+<CodeBlock language="sh" title="Schedule the new rules">{`cast send 0xDISTRIBUTOR "schedulePolicy(bytes32)" \\
+    0xNEW_POLICY_HASH \\
+    --rpc-url {{RPC_URL}} --interactive`}</CodeBlock>
+
+After 7 days, Azara deletes rules that no distributor uses. If your signatures take longer than that, publish the file again. To take the new rules back before they count, call `cancelScheduledPolicy()`.
+
+### Schedule new operators
+
+The first address is the publisher, and the second one is the attester:
+
+<CodeBlock language="sh" title="Schedule new operators">{`cast send 0xDISTRIBUTOR \\
+    "scheduleRoles(address,address)" \\
+    0xNEW_PUBLISHER 0xNEW_ATTESTER \\
+    --rpc-url {{RPC_URL}} --interactive`}</CodeBlock>
+
+When the delay has passed, any wallet can put them into effect with `applyRoles()`. Until somebody does, the issuer can take them back with `cancelScheduledRoles()`. The addresses of Azara's own operators are in the answer of `GET /v1/config`.
+
+### Other calls
+
+`transferOwnership(address)` offers the distributor to a new owner, who accepts it with `acceptOwnership()`. `rescue(address,address,uint256)` returns a token other than the payout asset. Its values are the token, the recipient, and the amount in the smallest unit of the token.
 
 ## Limits
 

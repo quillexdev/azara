@@ -40,10 +40,11 @@ export function readAddresses(text: string): { addresses: Address[]; problems: L
   const addresses = new Set<Address>();
   const problems: LineProblem[] = [];
   for (const { line, cells } of linesOf(text)) {
-    for (const { address, problem } of cells.map(readAddress)) {
-      if (address === null) problems.push({ line, reason: asReason(problem) });
-      else addresses.add(address);
-    }
+    const words = cells.map(readAddress);
+    for (const { address } of words) if (address !== null) addresses.add(address);
+    // A line needs attention once, however many of its words are wrong.
+    const wrong = words.find(({ address }) => address === null);
+    if (wrong?.address === null) problems.push({ line, reason: asReason(wrong.problem) });
   }
   return { addresses: [...addresses], problems };
 }

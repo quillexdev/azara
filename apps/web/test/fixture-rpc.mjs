@@ -6,7 +6,9 @@
 import { ZERO_ADDRESS } from "@azara/protocol";
 import { distributorAbi, factoryAbi, splitterAbi } from "@azara/protocol/abi";
 import { decodeFunctionData, encodeFunctionResult, erc20Abi, multicall3Abi, numberToHex } from "viem";
-import { balanceOf, changeDistributor, createDistributor, logOf, move, nextStartOf, release, Revert, statusOf } from "./fixture-changes.mjs";
+import {
+  balanceOf, changeDistributor, createDistributor, logOf, move, nextStartOf, release, Revert, statusOf, viewsOf, withdraw,
+} from "./fixture-changes.mjs";
 import { blockAt, CHAIN_ID, ETH, FACTORY, hash, MULTISIG, OPERATORS, REJECTING, TOKENS } from "./fixture-world.mjs";
 
 const MULTICALL = "0xca11bde05977b3631167028862be2a173976ca11";
@@ -92,9 +94,11 @@ function contractAt(world, at) {
   for (const { of } of world.entries) {
     const splitter = of.splitters.find(({ address }) => address === at);
     if (splitter === undefined) continue;
-    const { beneficiary, shareBps } = splitter;
-    const views = { distributor: of.address, beneficiary, shareBps };
-    return { abi: splitterAbi, run: (name) => (name === "release" ? { apply: release(world, splitter) } : { result: views[name] }) };
+    const changes = { release: () => release(world, splitter), withdraw: () => withdraw(world, of, splitter) };
+    return {
+      abi: splitterAbi,
+      run: (name) => (isView(splitterAbi, name) ? { result: viewsOf(world, of, splitter)[name] } : { apply: changes[name]?.() }),
+    };
   }
   return null;
 }

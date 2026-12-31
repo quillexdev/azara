@@ -1,6 +1,9 @@
 "use client";
 
 import type { DistributorResponse } from "@azara/protocol/api";
+import Link from "next/link";
+import { CopyFundingAddress } from "@/components/distributor/copy-funding-address.tsx";
+import { FundingNotes } from "@/components/distributor/funding-notes.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { ButtonLink } from "@/components/ui/button-link.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -8,7 +11,7 @@ import { EmptyState } from "@/components/ui/empty-state.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { SkeletonLines } from "@/components/ui/skeleton.tsx";
 import { shortAddress } from "@/lib/address.ts";
-import { distributorPage } from "@/lib/pages.ts";
+import { distributorPage, to } from "@/lib/pages.ts";
 import { useKeptFocus } from "@/lib/use-kept-focus.ts";
 import { useSite } from "@/lib/use-site.ts";
 import { openWalletDialog, useWallet } from "@/lib/wallet.ts";
@@ -17,6 +20,7 @@ import { DueOperators, OperatorsSection } from "./operators-section.tsx";
 import { AcceptSection, OwnershipSection } from "./ownership-section.tsx";
 import { ProfileSection } from "./profile-section.tsx";
 import { RulesSection } from "./rules-section.tsx";
+import { Section } from "./section.tsx";
 import { TokensSection } from "./tokens-section.tsx";
 import { useManaged } from "./use-managed.ts";
 
@@ -53,6 +57,10 @@ export function ManageDistributor({ initial }: { initial: DistributorResponse })
           <div key={wallet}>
             {isRetired && operatorsSection}
             <EpochSection config={config} distributor={distributor} onChain={onChain} onChanged={refresh} />
+            <Section title="Funding address">
+              <CopyFundingAddress address={address} />
+              <FundingNotes distributor={distributor} />
+            </Section>
             <RulesSection config={config} distributor={distributor} onChain={onChain} onChanged={refresh} />
             <ProfileSection distributor={distributor} onChanged={refresh} />
             <TokensSection address={address} asset={asset} onChanged={refresh} owner={wallet} />
@@ -66,7 +74,15 @@ export function ManageDistributor({ initial }: { initial: DistributorResponse })
             ) : (
               <EmptyState
                 action={wallet === null ? <Button onClick={openWalletDialog}>Connect wallet</Button> : undefined}
-                text={<>Only its issuer can change it: <AddressChip address={onChain.owner} label="Issuer" /></>}
+                text={
+                  <>
+                    Only its issuer can change it: <AddressChip address={onChain.owner} label="Issuer" />
+                    <span className="block">
+                      If that wallet can&apos;t connect here, read how to{" "}
+                      <Link className="text-link" href={to("/docs/roles-and-limits#manage-without-this-website")}>manage a distributor without this website</Link>.
+                    </span>
+                  </>
+                }
                 title={wallet === null ? "Connect the wallet that owns this distributor." : "This wallet doesn't own this distributor."}
               />
             )}

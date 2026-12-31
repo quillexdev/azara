@@ -1,6 +1,6 @@
 import type { Fact } from "@/lib/policy-form/describe.ts";
 
-/** What has been chosen so far, in sight during every step. */
+/** What has been chosen so far. It stands beside every step, or below it in a narrow window. */
 export function Summary({ facts }: { facts: readonly Fact[] }) {
   return (
     <div className="grid gap-4">

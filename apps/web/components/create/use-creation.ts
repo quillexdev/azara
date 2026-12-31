@@ -1,12 +1,13 @@
 "use client";
 
 import { bytesToHex } from "@azara/protocol";
-import type { Address } from "@azara/protocol";
+import type { Address, Hex } from "@azara/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { settings } from "@/lib/config.ts";
 import { explainError, WALLET_TEXT, WalletError } from "@/lib/errors.ts";
 import type { Explanation } from "@/lib/errors.ts";
+import { PAGES } from "@/lib/pages.ts";
 import type { Creation } from "@/lib/policy-form/create.ts";
 import { changeDraft, NO_DRAFT, readDraft, useDraft } from "@/lib/policy-form/draft.ts";
 import type { Sent } from "@/lib/policy-form/draft.ts";
@@ -27,9 +28,9 @@ async function loadCreation() {
 }
 
 /** The entries have done their work. What stays is the way to the new distributor. */
-function finish(sent: Sent, splitter: Address | null): void {
+function finish(sent: Sent, splitter: Address | null, hash: Hex | null): void {
   changeDraft(() => ({
-    ...NO_DRAFT, sent: { ...sent, isCreated: true, splitter: sent.splitter === null ? null : { ...sent.splitter, address: splitter } },
+    ...NO_DRAFT, sent: { ...sent, isCreated: true, hash, splitter: sent.splitter === null ? null : { ...sent.splitter, address: splitter } },
   }));
 }
 
@@ -37,7 +38,7 @@ function finish(sent: Sent, splitter: Address | null): void {
 async function finishEarlier(sent: Sent): Promise<boolean> {
   const { client, isCreated } = await loadCreation();
   if (!(await isCreated(client, settings.factory, sent.distributor))) return false;
-  finish(sent, null);
+  finish(sent, null, null);
   return true;
 }
 
@@ -78,12 +79,15 @@ export function useCreation() {
       // Without an address the call would fail, and `send` finds out why.
       const next: Sent | null = distributor === null
         ? null
-        : { distributor, asset, owner, splitter: splitter === null ? null : { ...splitter, address: null }, isCreated: false };
+        : { distributor, asset, owner, splitter: splitter === null ? null : { ...splitter, address: null }, isCreated: false, hash: null };
       changeDraft((draft) => ({ ...draft, salt: nextSalt, sent: next ?? draft.sent }));
 
-      const receipt = await send(call, { done: "Distributor created" });
+      // Here the next heading says it, and a message would cover the address on a phone. Whoever has left still gets one.
+      const receipt = await send(call, { done: () => (window.location.pathname === PAGES.create ? null : "Distributor created") });
       const created = receipt === null ? null : createdIn(receipt, settings.factory);
-      if (next !== null && created !== null) finish({ ...next, distributor: created.distributor }, created.splitter);
+      if (receipt !== null && next !== null && created !== null) {
+        finish({ ...next, distributor: created.distributor }, created.splitter, receipt.transactionHash);
+      }
     } catch (error) {
       setProblem(explainError(error));
     } finally {

@@ -86,7 +86,7 @@ describe("problems", () => {
   });
 
   test("a token has to be checked, and to pass", () => {
-    expect(problemsOf(holders, { check: null }).token).toBe("Wait until this token has been checked.");
+    expect(problemsOf(holders, { check: null }).token).toBe("This token has to be checked before you can go on.");
     for (const reason of ["NOT_ERC20", "BALANCES_DONT_RECONCILE"] as const) {
       expect(problemsOf(holders, { check: { ...ROSE_CHECK, eligible: false, reasons: [reason] } }).token).toBe(PREFLIGHT_TEXT[reason]);
     }

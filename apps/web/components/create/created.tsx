@@ -4,22 +4,26 @@ import type { Address } from "@azara/protocol";
 import type { Asset, ConfigResponse } from "@azara/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode, RefObject } from "react";
+import { TransactionLink } from "@/components/domain/transaction-status.tsx";
+import { PeriodEndLine } from "@/components/manage/period-end-line.tsx";
 import { ProfileForm } from "@/components/manage/profile-form.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { ButtonLink } from "@/components/ui/button-link.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { QrCode } from "@/components/ui/qr-code.tsx";
 import { Skeleton, SkeletonLines } from "@/components/ui/skeleton.tsx";
-import { shortAddress, withChecksum } from "@/lib/address.ts";
+import { shortAddress } from "@/lib/address.ts";
 import { api } from "@/lib/api.ts";
 import { settings } from "@/lib/config.ts";
 import { bpsText } from "@/lib/format.ts";
+import { NETWORK } from "@/lib/network.ts";
 import { distributorPage, managePage } from "@/lib/pages.ts";
 import { changeDraft, NO_DRAFT } from "@/lib/policy-form/draft.ts";
 import type { Sent } from "@/lib/policy-form/draft.ts";
 import { useSite } from "@/lib/use-site.ts";
 import { useWallet } from "@/lib/wallet.ts";
 import { FirstFunds } from "./first-funds.tsx";
+import { fundingCode } from "./funding-code.ts";
 
 /** The API reads a new contract some seconds after its block. */
 const LOOK_EVERY_MS = 2_000;
@@ -43,16 +47,23 @@ export function Created({ config, sent, heading }: Props) {
     <>
       <div className="grid gap-3">
         <h1 className="text-38 focus-visible:outline-none" ref={heading} tabIndex={-1}>Your distributor is ready</h1>
-        <p className="max-w-measure text-muted">It belongs to {owner === wallet ? "your wallet" : shortAddress(owner)}. The rules you chose are public.</p>
+        <p className="max-w-measure text-muted">
+          It belongs to {owner === wallet ? "your wallet" : shortAddress(owner)}. The rules you chose are public. <TransactionLink hash={sent.hash} />
+        </p>
       </div>
       <Section title={sent.splitter === null ? "Send funds to this address" : "Send revenue to the splitter"}>
-        {sent.splitter !== null && (
-          <p className="max-w-measure">
-            The splitter passes {bpsText(sent.splitter.shareBps)} of everything it receives on to the distributor. The rest
-            belongs to {shortAddress(sent.splitter.beneficiary)}.
-          </p>
+        {asset === undefined ? <SkeletonLines count={5} /> : (
+          <>
+            {sent.splitter !== null && (
+              <p className="max-w-measure">
+                The splitter passes {bpsText(sent.splitter.shareBps)} of the {asset.symbol} it receives on to the distributor. The rest, and all
+                other tokens, belong to {shortAddress(sent.splitter.beneficiary)}. The rest waits in the splitter until someone sends it there. Anyone
+                can do that on the public page.
+              </p>
+            )}
+            <Funding asset={asset} isShared={sent.splitter !== null} target={target} />
+          </>
         )}
-        {asset === undefined ? <SkeletonLines count={5} /> : <Funding asset={asset} isShared={sent.splitter !== null} target={target} />}
       </Section>
       <Section title="Give it a name">
         {distributor === undefined ? (
@@ -68,6 +79,11 @@ export function Created({ config, sent, heading }: Props) {
       </Section>
       <Section title="What comes next">
         <p className="max-w-measure">Share the public page. It shows every epoch, and anyone can recompute it.</p>
+        <p className="max-w-measure">
+          After each period, look at its epoch during the review period. {owner === wallet ? "You are" : "The issuer is"} the last one who can stop
+          it, and Azara sends no messages.
+        </p>
+        {distributor !== undefined && <PeriodEndLine distributor={distributor} />}
         <div className="flex flex-wrap items-start gap-3">
           {/* Both pages need what the API knows. */}
           {distributor !== undefined && (
@@ -118,14 +134,13 @@ function Funding({ asset, target, isShared }: { asset: Asset; target: Address | 
       {target === null ? (
         <Skeleton className="size-48" />
       ) : (
-        // With the network in it, a wallet can't send to the same address on another chain.
-        <QrCode className="size-48" label="Funding address as a QR code" text={`ethereum:${withChecksum(target)}@${settings.chainId}`} />
+        <QrCode className="size-48" label="Funding address as a QR code" text={fundingCode(asset.address, target, settings.chainId)} />
       )}
       <div className="grid gap-6">
         <div className="grid gap-2">
           {target === null ? <Skeleton className="h-6 w-full" /> : <AddressChip address={target} isFull label="Funding address" />}
           <p className="max-w-measure">
-            Send only {asset.symbol} on Robinhood Chain.{" "}
+            Send only {asset.symbol} on {NETWORK}.{" "}
             {isShared
               ? "What reaches the distributor can't be taken back. It leaves only through claims."
               : "Funds can't be taken back. They leave the distributor only through claims."}

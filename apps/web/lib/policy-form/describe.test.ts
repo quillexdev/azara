@@ -1,5 +1,5 @@
 import { withSolidDates } from "@/test/dates.ts";
-import { ETH, PRODUCTION, ROSE, ROSE_CHECK } from "@/test/samples.ts";
+import { ETH, PRODUCTION, ROSE, ROSE_CHECK, USDG } from "@/test/samples.ts";
 import { describe, expect, test } from "vitest";
 import { NO_ENTRIES } from "./create.ts";
 import type { CreateContext, CreateEntries } from "./create.ts";
@@ -34,6 +34,14 @@ describe("the summary", () => {
       Splitter: "12.5% for recipients, the rest for 0x2222…2222", Owner: "Not set yet",
     });
     expect(facts({ hasSplitter: true }).Splitter).toBe("Not set yet");
+  });
+
+  test.each([
+    ["", "Not set yet"], ["  ", "Not set yet"], ["abc", "Not set yet"], ["-1", "Not set yet"], ["1.1234567", "Not set yet"],
+    ["123456789012345678901234567890.123456789", "Not set yet"], [" 12.50 ", "12.5 USDG"], ["5000", "5,000 USDG"], ["0", "0 USDG"],
+  ])("shows a minimum of %j in USDG as %s", (typed, text) => {
+    const policy = { ...NO_POLICY, minPool: typed, minAmount: typed };
+    expect(facts({ asset: USDG.address, policy })).toMatchObject({ "Minimum pool": text, "Minimum payout": text });
   });
 
   test("doesn't wait for the check of a token", () => {

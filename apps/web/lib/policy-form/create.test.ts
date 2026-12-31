@@ -3,7 +3,7 @@ import { ETH, PRODUCTION, ROSE, ROSE_CHECK, USDG } from "@/test/samples.ts";
 import type { ConfigResponse } from "@azara/protocol/api";
 import { describe, expect, test } from "vitest";
 import {
-  firstEpoch, firstEpochText, NO_ENTRIES, readCreation, readPercent, STEPS, suggestSchedule, unitsFor,
+  firstEpoch, firstEpochText, NO_ENTRIES, readCreation, readPercent, startLimits, STEPS, suggestSchedule, unitsFor,
 } from "./create.ts";
 import type { CreateContext, CreateEntries } from "./create.ts";
 import { NO_POLICY } from "./policy.ts";
@@ -74,8 +74,10 @@ describe("times", () => {
   test("the start is taken as UTC and can be 31 days away, in both directions", () => {
     expect(read({ start: "2026-12-23T14:30" }).value?.startAt).toBe(NOW + 1_800);
     expect(read({ start: "2027-01-23T14:00" }).value?.startAt).toBe(NOW + 31 * DAY);
-    expect(read({ start: "2026-11-22T14:00" }).value?.startAt).toBe(NOW - 31 * DAY);
-    for (const start of ["2027-01-23T14:01", "2026-11-22T13:59"]) {
+    // The contract measures it when the transaction arrives, so ten minutes are left for that.
+    expect(read({ start: "2026-11-22T14:10" }).value?.startAt).toBe(NOW - 31 * DAY + 600);
+    expect(startLimits(NOW, PRODUCTION)).toEqual({ min: "2026-11-22T14:10", max: "2027-01-23T14:00" });
+    for (const start of ["2027-01-23T14:01", "2026-11-22T14:09"]) {
       expect(problemsOf({ start })).toEqual({ start: "The start can be at most 31 days away from now, before or after." });
     }
     for (const start of ["", "tomorrow", "2026-12"]) expect(problemsOf({ start })).toEqual({ start: "Enter a date and a time." });

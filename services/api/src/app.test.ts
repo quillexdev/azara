@@ -1,10 +1,10 @@
 import { openDatabase } from "@azara/db";
-import { ZERO_ADDRESS } from "@azara/protocol";
+import { MAX_SHARES, MAX_UINT256, ZERO_ADDRESS } from "@azara/protocol";
 import type { Logger } from "@azara/shared";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "./app.ts";
 import type { ApiContext } from "./context.ts";
-import { COMMIT, fixed, post, readError, rpc, send, WEB_ORIGIN } from "./testing/world.ts";
+import { COMMIT, fixed, post, readError, rpc, send, shares, WEB_ORIGIN } from "./testing/world.ts";
 
 /** Nothing listens there, so every route that needs the database fails. */
 const { db } = openDatabase({ url: "postgres://nobody:secret@127.0.0.1:1/azara" });
@@ -104,18 +104,30 @@ describe("a body", () => {
     }
   });
 
-  it("may have 64 KB and not one byte more", async () => {
+  it("may have 96 KB and not one byte more", async () => {
     const { app } = start();
     const padded = (size: number) => JSON.stringify({ padding: "" }).replace('""', `"${"x".repeat(size - 14)}"`);
-    expect(padded(65_536)).toHaveLength(65_536);
+    expect(padded(98_304)).toHaveLength(98_304);
     const answer = (body: string | ReadableStream, more: object = {}) =>
       readError(send(app, "/v1/policies", { method: "POST", headers: { "Content-Type": "application/json" }, body, ...more }));
-    expect(await answer(padded(65_536))).toMatchObject({ status: 422, code: "POLICY_INVALID" });
-    const tooLarge = { status: 413, code: "BAD_REQUEST", message: "The body is larger than 64 KB." };
-    expect(await answer(padded(65_537))).toMatchObject(tooLarge);
+    expect(await answer(padded(98_304))).toMatchObject({ status: 422, code: "POLICY_INVALID" });
+    const tooLarge = { status: 413, code: "BAD_REQUEST", message: "The body is larger than 96 KB." };
+    expect(await answer(padded(98_305))).toMatchObject(tooLarge);
     // A client that doesn't say how much it sends can't get around that.
-    const stream = new Blob([padded(65_537)]).stream();
+    const stream = new Blob([padded(98_305)]).stream();
     expect(await answer(stream, { duplex: "half" })).toMatchObject(tooLarge);
+  });
+
+  it("has room for the longest list that the rules allow, also with a line for every value", async () => {
+    const { app } = start();
+    // Longer numbers would add up to more than 256 bits can hold.
+    const share = String(MAX_UINT256 / BigInt(MAX_SHARES));
+    const list = shares(Array<number>(MAX_SHARES).fill(1)).map(({ account }) => ({ account, share }));
+    const body = JSON.stringify(fixed({ shares: list }), null, 2);
+    expect(body.length).toBeGreaterThan(65_536);
+    const answer = send(app, "/v1/policies", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    // It has passed every check, and only the database is away.
+    expect(await readError(answer)).toMatchObject({ status: 503, code: "UPSTREAM_UNAVAILABLE" });
   });
 
   it("is a policy that follows every rule", async () => {

@@ -8,7 +8,8 @@ import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { ZodError } from "zod";
 
-export const MAX_BODY_KB = 64;
+/** The longest list of recipients that the rules allow has about 72,000 bytes, and 85,000 with a line for every value. */
+export const MAX_BODY_KB = 96;
 
 /** What each code means. A route can put a more exact message in place of the one here. */
 export const ERRORS: Record<ApiCode, { status: ContentfulStatusCode; message: string }> = {

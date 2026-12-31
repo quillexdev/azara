@@ -9,6 +9,7 @@ import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
 import { RecipientsFields } from "@/components/policy/recipients-fields.tsx";
 import { MinimumFields, PeriodField } from "@/components/policy/schedule-fields.tsx";
 import { useTokenCheck } from "@/components/policy/use-token-check.ts";
+import { ButtonRow } from "@/components/ui/button-row.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { focusFirstError } from "@/components/ui/field.tsx";
 import { Spinner } from "@/components/ui/icons.tsx";
@@ -115,12 +116,12 @@ export function RulesForm({ distributor, rules, asset, config, first, blocked, h
           at most {amountText(asset.maxPool, asset.decimals).exact} {asset.symbol}, and the new rules share everything above that. If nothing has
           been paid out for a while, send a small amount first, and the rest once its epoch is open.
         </p>
-        <div className="flex flex-wrap items-start gap-3 has-[p]:flex-col">
+        <ButtonRow>
           <SendButton disabledReason={blocked ?? (isSame ? "These rules apply already." : null)} isLoading={isPublishing || isBusy} type="submit">
             Schedule new rules
           </SendButton>
           <Button onClick={onClose} variant="quiet">Close</Button>
-        </div>
+        </ButtonRow>
         <p aria-live="polite" className="flex max-w-measure gap-2 empty:absolute">
           {isPublishing && (
             <>

@@ -18,6 +18,7 @@ import { useNow } from "@/lib/use-now.ts";
 import { Action, loadCalls } from "./action.tsx";
 import { stoppable } from "./catch-up.ts";
 import type { LatestEpoch, OnChain } from "./on-chain.ts";
+import { PeriodEndLine } from "./period-end-line.tsx";
 import { Section } from "./section.tsx";
 import { newDeadline, retryMessage } from "./signed.ts";
 import { useSigned } from "./use-signed.ts";
@@ -41,6 +42,7 @@ export function EpochSection({ distributor, onChain, config, onChanged }: Props)
             There is nothing to stop right now. You can stop an epoch from its proposal until claims open.
           </p>
           <LastPeriod config={config} distributor={distributor} onChain={onChain} />
+          <PeriodEndLine distributor={distributor} />
         </>
       )}
     </Section>

@@ -6,7 +6,7 @@ import { formatAmount, hashPolicy, lowestMinAmount, ZERO_ADDRESS } from "@azara/
 import type { Address } from "@azara/protocol";
 import { distributorAbi, factoryAbi, splitterAbi } from "@azara/protocol/abi";
 import { configResponse } from "@azara/protocol/api";
-import { encodeFunctionData, getAddress, parseEventLogs } from "viem";
+import { encodeFunctionData, erc20Abi, getAddress, parseEventLogs } from "viem";
 import { lowercase } from "../../context.ts";
 import { mustEqual, present } from "../check.ts";
 import { fixedRules, gained, holderRules, HOUR, mintAbi, MIN_POOL, NOBODY, POOL, readPayouts, splitPool, untilOpen } from "../distributors.ts";
@@ -226,12 +226,42 @@ export async function createForHolders(web: Web, notes: Notes): Promise<void> {
     await sendFirstFunds(page, lab, wallet, target, revenue, dollar);
     await page.getByRole("link", { name: "Open the public page" }).click();
     await expect(page).toHaveURL(`/d/${address}`);
-    const released = await sendBy(page, rowsOf(page, "Splitters").getByRole("button", { name: /^Release/ }), wallet, "Released the funds");
     const shared = (revenue * shareBps) / 10_000n;
-    mustEqual("what the splitter has passed on", await gained(lab, address, released, dollar.address), shared);
-    await untilShown(page, "the sums of the splitter", () => readAmounts(rowsOf(page, "Splitters")), [exactText(revenue, dollar), exactText(shared, dollar)]);
+    const rest = revenue - shared;
+    const row = rowsOf(page, "Splitters");
+    await release(page, row.getByRole("button", { name: /^Release/ }));
+    await untilShown(page, "what the splitter has passed on", () => readSums(lab, target, address, dollar.address), { received: revenue, shared, owed: rest, arrived: shared });
+    const mustShow = (waiting: bigint) =>
+      untilShown(page, "the sums of the splitter", () => readAmounts(row), [revenue, shared, waiting].map((amount) => exactText(amount, dollar)));
+    await mustShow(rest);
     await untilShown(page, "what the distributor has received", async () => (await readAmounts(sectionOf(page, "Funds")))[0], exactText(shared, dollar));
+
+    // Azara leaves this to others, so nobody can be faster.
+    const sent = await sendBy(page, row.getByRole("button", { name: /^Send the rest/ }), wallet, "Sent the rest");
+    mustEqual("what the beneficiary got", await gained(lab, beneficiary, sent, dollar.address), rest);
+    await mustShow(0n);
   }, { wallet, expected: NOT_READ_YET });
+}
+
+/** Azara's publisher releases what is worth the gas, too, and may do it in the same second. Then the page says that nothing is left. */
+export async function release(page: Page, button: Locator): Promise<void> {
+  await button.click();
+  const answer = page.getByText("Released the funds").or(page.getByText("There is nothing to release right now."));
+  // When the publisher comes between the check and the transaction, this stands below the table and in a message.
+  await expect(answer.first()).toBeVisible({ timeout: CONFIRMED_WITHIN_MS });
+}
+
+/** What a splitter has done with its asset by its own account, and how much of it the distributor holds. */
+export function readSums({ client, link }: Pick<Lab, "client" | "link">, splitter: Address, distributor: Address, asset: Address) {
+  return readNow(link, async (blockNumber) => {
+    const read = { abi: splitterAbi, address: splitter, blockNumber } as const;
+    const [received, shared, owed, arrived] = await Promise.all([
+      client.readContract({ ...read, functionName: "totalReceived" }), client.readContract({ ...read, functionName: "totalShared" }),
+      client.readContract({ ...read, functionName: "owed" }),
+      client.readContract({ abi: erc20Abi, address: asset, functionName: "balanceOf", args: [distributor], blockNumber }),
+    ]);
+    return { received, shared, owed, arrived };
+  });
 }
 
 function readSplitter({ client, link }: Lab, address: Address) {

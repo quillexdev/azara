@@ -117,6 +117,12 @@
     outline-offset: 2px;
   }
 
+  /* The calendar button of a date field. Browsers give it no :focus-visible, only its field knows. */
+  input:focus-within:not(:focus)::-webkit-calendar-picker-indicator {
+    outline: 2px solid var(--color-leaf);
+    outline-offset: 2px;
+  }
+
   button:not(:disabled),
   summary,
   label[for],

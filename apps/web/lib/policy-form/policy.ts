@@ -115,7 +115,7 @@ function readToken(text: string, check: PreflightResponse | null): { address: Ad
   if (token === ZERO_ADDRESS) return { address: token, problem: PREFLIGHT_TEXT.NOT_ERC20 };
   const [reason] = check?.reasons ?? [];
   if (reason !== undefined) return { address: token, problem: PREFLIGHT_TEXT[reason] };
-  return { address: token, problem: check === null ? "Wait until this token has been checked." : null };
+  return { address: token, problem: check === null ? "This token has to be checked before you can go on." : null };
 }
 
 /** The recipients of a fixed list in the order of a policy. `problem` stands for the whole field. */

@@ -64,4 +64,10 @@ describe("a list of addresses", () => {
     expect(addresses).toEqual([A, B]);
     expect(problems.map(({ line }) => line)).toEqual([2]);
   });
+
+  test("names a line once, however many of its words are wrong", () => {
+    const { addresses, problems } = readAddresses(`${A} pool ${B} 0x12\nburn`);
+    expect(addresses).toEqual([A, B]);
+    expect(problems.map(lineText)).toEqual([1, 2].map((line) => `Line ${line}: an address is 0x and 40 characters, digits or letters from a to f.`));
+  });
 });

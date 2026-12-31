@@ -109,7 +109,7 @@ const live = {
     await connect(page);
     await expect(page.getByRole("button", { name: "Wrong network" })).toBeVisible();
     await claim(page).click();
-    await expect(page.getByText("Switch to Robinhood Chain to continue.")).toHaveCount(2);
+    await expect(page.getByText("Switch to Robinhood Chain Testnet to continue.")).toHaveCount(2);
     await page.getByRole("button", { name: "Switch network" }).last().click();
     await expect(page.getByRole("banner").getByRole("button", { name: /0x52Fa…91C4/ })).toBeVisible();
     await claim(page).click();

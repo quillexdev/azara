@@ -9,7 +9,8 @@ import { readFile } from "node:fs/promises";
 import { computeEpoch, keccak256Hex, readLedgerHeader, writeLedger } from "@azara/protocol";
 import { chromium, expect as base } from "@playwright/test";
 import { getAddress } from "viem";
-import { address, VISITOR } from "../../apps/web/test/fixture-world.mjs";
+import { amountText } from "../../apps/web/lib/format.ts";
+import { address, VISITOR, WETH } from "../../apps/web/test/fixture-world.mjs";
 
 const { SITE_URL, WALLET_SCRIPT } = process.env;
 const wallet = await readFile(WALLET_SCRIPT, "utf8");
@@ -60,6 +61,34 @@ const rows = (page, caption) => page.getByRole("table", { name: caption, exact: 
 /** Every address that can be copied there, from top to bottom. */
 const addressesIn = (place) =>
   place.getByRole("button", { name: /^Copy/ }).evaluateAll((buttons) => buttons.map(({ title }) => title.toLowerCase()));
+
+const weth = (value) => `${amountText(value, WETH.decimals).short} WETH`;
+/** A shortened amount carries all of its digits too, out of sight. */
+const SHOWN = { useInnerText: true };
+const selectorOf = (signature) => keccak256Hex(Buffer.from(signature)).slice(0, 10);
+
+/** Asks the chain or sends something, past the page. */
+async function rpc(method, call) {
+  const response = await fetch(`${API}/rpc`, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: [call] }) });
+  return (await response.json()).result;
+}
+
+const balanceOf = async (account) => BigInt(await rpc("eth_call", { to: WETH.address, data: `${selectorOf("balanceOf(address)")}${account.slice(2).padStart(64, "0")}` }));
+
+/** In the window that a button has just opened. */
+async function connect(page) {
+  const dialog = page.getByRole("dialog", { name: "Connect a wallet" });
+  await dialog.getByRole("button", { name: "Fixture Wallet" }).click();
+  await expect(dialog).toBeHidden();
+}
+
+/** Whatever the contract refuses, it refuses because a transfer didn't go through. */
+async function refuseTransfers(route) {
+  const response = await route.fetch();
+  const answers = await response.json();
+  const refuse = (answer) => (answer.error === undefined ? answer : { ...answer, error: { ...answer.error, data: selectorOf("TransferFailed()") } });
+  await route.fulfill({ response, json: Array.isArray(answers) ? answers.map(refuse) : refuse(answers) });
+}
 
 async function saved(page, press) {
   const [download] = await Promise.all([page.waitForEvent("download"), press()]);
@@ -528,31 +557,95 @@ const flows = {
     }
     return await open("/explore");
   },
+  async "offers the issuer's splitter beside the funding address, and nobody else's"() {
+    const { splitters: [own, later] } = await get(`/distributors/${FERN}`);
+    const page = await open(`/d/${FERN}`);
+    const head = page.getByRole("main").locator("header");
+    const others = "Other tokens are never paid out, and";
+    await says(head, "All WETH sent here goes to the recipients. To share only 12.5%, send it to the splitter instead:");
+    await says(head, `Send only WETH on Robinhood Chain Testnet to these two addresses. ${others} WETH can't be taken back.`);
+    const chips = head.getByRole("button", { name: /^Copy splitter/ });
+    await expect(chips).toHaveCount(1);
+    await expect(chips).toHaveAttribute("title", getAddress(own.address));
+    await expect(head.locator(`[title="${getAddress(later.address)}"]`)).toHaveCount(0);
+    await page.goto(`/d/${ROSE}`);
+    await says(head, `Fund this address only with ETH on Robinhood Chain Testnet. ${others} ETH can't be taken back.`);
+    await expect(head.getByText(/splitter/)).toHaveCount(0);
+    return page;
+  },
   async "releases a splitter, once"() {
     const page = await open(`/d/${FERN}`, { hasWallet: true });
+    const [{ totalReceived }] = (await get(`/distributors/${FERN}`)).splitters;
     const table = rows(page, "Splitters");
-    const before = await table.nth(1).innerText();
     await table.nth(1).getByRole("button", { name: /^Release/ }).click();
-    const dialog = page.getByRole("dialog", { name: "Connect a wallet" });
-    await dialog.getByRole("button", { name: "Fixture Wallet" }).click();
-    await expect(dialog).toBeHidden();
+    await connect(page);
     await table.nth(1).getByRole("button", { name: /^Release/ }).click();
     await expect(page.getByRole("status").last()).toContainText("Released the funds");
     // Not the one that came with the distributor. Anybody can have made it.
     await expect(rows(page, "Splitters created later")).toHaveCount(2);
-    await expect.poll(() => table.nth(1).innerText()).not.toBe(before);
+    await expect(table.nth(1)).toContainText(weth((BigInt(totalReceived) * 11n) / 10n), SHOWN);
     await table.nth(1).getByRole("button", { name: /^Release/ }).click();
     await says(page, "There is nothing to release right now.");
     // The asset can freeze the address of a distributor.
-    const data = keccak256Hex(Buffer.from("TransferFailed()")).slice(0, 10);
-    const refuse = (answer) => (answer.error === undefined ? answer : { ...answer, error: { ...answer.error, data } });
-    await page.route(`${API}/rpc`, async (route) => {
-      const response = await route.fetch();
-      const answers = await response.json();
-      await route.fulfill({ response, json: Array.isArray(answers) ? answers.map(refuse) : refuse(answers) });
-    });
+    await page.route(`${API}/rpc`, refuseTransfers);
     await table.nth(1).getByRole("button", { name: /^Release/ }).click();
     await says(page, "This distributor can't receive WETH right now. Its share waits in the splitter.");
+    return page;
+  },
+  async "sends the rest to the beneficiary, once"() {
+    const { splitters: [{ beneficiary, totalReceived, totalShared }] } = await get(`/distributors/${FERN}`);
+    const rest = BigInt(totalReceived) - BigInt(totalShared);
+    let asked = 0;
+    const mayAnswer = Promise.withResolvers();
+    const page = await open(`/d/${FERN}`, {
+      hasWallet: true,
+      prepare: (opened) => opened.route(`${API}/rpc`, async (route) => {
+        asked += 1;
+        await mayAnswer.promise;
+        await route.continue();
+      }),
+    });
+    await page.waitForLoadState("networkidle");
+    // The chain is there for whoever comes to the table, and not for every visitor.
+    expect(asked).toBe(0);
+    const row = rows(page, "Splitters").nth(1);
+    const waiting = row.getByText(/ to send$/);
+    await row.scrollIntoViewIfNeeded();
+    await expect.poll(() => asked).toBeGreaterThan(0);
+    await expect(waiting).toBeHidden();
+    const { height } = await row.boundingBox();
+    mayAnswer.resolve();
+    await expect(waiting).toHaveText(`${weth(rest)} to send`, SHOWN);
+    await expect(waiting).toBeVisible();
+    expect((await row.boundingBox()).height).toBe(height);
+    const send = row.getByRole("button", { name: /^Send the rest of splitter 0x\w{4}…\w{4} to its beneficiary$/ });
+    await send.click();
+    await connect(page);
+    const before = await balanceOf(beneficiary);
+    await send.click();
+    await expect(page.getByRole("status").last()).toContainText("Sent the rest");
+    await expect(waiting).toHaveText("0 WETH to send", SHOWN);
+    expect((await balanceOf(beneficiary)) - before).toBe(rest);
+    await send.click();
+    await says(page, "Nothing waits for the beneficiary right now. New funds have to be released first.");
+    await page.route(`${API}/rpc`, refuseTransfers);
+    await send.click();
+    await says(page, "The beneficiary can't receive WETH right now. The rest waits in the splitter.");
+    return page;
+  },
+  async "shows what somebody else has released a moment ago"() {
+    // The page asks for this file before it refreshes itself. Without an answer it stays as it is.
+    const page = await open(`/d/${FERN}`, { hasWallet: true, prepare: (opened) => opened.route("**/mark.svg", (route) => route.abort()) });
+    const { address: splitter, totalReceived } = (await get(`/distributors/${FERN}`)).splitters.at(-1);
+    const row = rows(page, "Splitters created later").nth(1);
+    const release = row.getByRole("button", { name: /^Release/ });
+    await release.click();
+    await connect(page);
+    await expect(row.getByText(/ to send$/)).toBeVisible();
+    await rpc("eth_sendTransaction", { from: address("somebody else"), to: splitter, data: selectorOf("release()") });
+    await release.click();
+    await says(page, "There is nothing to release right now.");
+    await expect(row).toContainText(weth((BigInt(totalReceived) * 11n) / 10n), SHOWN);
     return page;
   },
 };
@@ -571,7 +664,10 @@ for (const [name, flow] of Object.entries(flows)) {
     console.log(`FAIL  ${name}: ${String(error).slice(0, 1_500)}`);
   }
   // An open page keeps asking for news, also after its flow has failed.
-  await Promise.all(browser.contexts().map((context) => context.close()));
+  for (const context of browser.contexts()) {
+    for (const page of context.pages()) await page.unrouteAll({ behavior: "ignoreErrors" });
+    await context.close();
+  }
 }
 await browser.close();
 process.exit(failed === 0 ? 0 : 1);

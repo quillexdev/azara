@@ -3,18 +3,21 @@
 import type { Address } from "@azara/protocol";
 import type { ConfigResponse } from "@azara/protocol/api";
 import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 import { useMemo } from "react";
 import type { ReactNode } from "react";
 import { PolicySentence } from "@/components/domain/policy-sentence.tsx";
 import { SendButton } from "@/components/domain/send-button.tsx";
 import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
+import { ButtonRow } from "@/components/ui/button-row.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Checkbox, Field, Input } from "@/components/ui/field.tsx";
 import { AlertIcon, Spinner } from "@/components/ui/icons.tsx";
 import { readAddress, readRecipient, withChecksum } from "@/lib/address.ts";
 import { CONTRACTS_NOT_LIVE } from "@/lib/errors.ts";
 import { durationText } from "@/lib/format.ts";
+import { to } from "@/lib/pages.ts";
 import { STEPS } from "@/lib/policy-form/create.ts";
 import type { CreateContext, CreateField } from "@/lib/policy-form/create.ts";
 import type { Fact } from "@/lib/policy-form/describe.ts";
@@ -52,6 +55,8 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
     enabled: owner !== null,
     staleTime: Infinity,
   });
+  /** An owner like that has taken the advice already, but may find out too late that it can't connect here. */
+  const isContractElsewhere = isSingleKey === false && owner !== wallet;
 
   const details: Partial<Record<number, ReactNode>> = {
     [RECIPIENTS]: (
@@ -109,14 +114,23 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
               />
             )}
           </Field>
-          <p aria-live="polite" className="flex max-w-measure gap-2 empty:absolute">
-            {isSingleKey === true && (
+          <div aria-live="polite" className="flex max-w-measure gap-2 empty:absolute">
+            {(isSingleKey === true || isContractElsewhere) && (
               <>
                 <AlertIcon className="mt-0.5 text-warn" />
-                <span>Consider a multisig. Whoever holds this key can stop epochs and schedule changes.</span>
+                <div className="grid gap-1">
+                  {isSingleKey && <p>Consider a multisig. Whoever holds this key can stop epochs and schedule changes.</p>}
+                  <p>
+                    This website only connects to wallets in your browser. Check first that {isSingleKey ? "your multisig" : "this owner"} can{" "}
+                    <Link className="text-link" href={to("/docs/roles-and-limits#manage-without-this-website")}>
+                      call <code className="font-mono text-15">cancel(id)</code> on the distributor without it
+                    </Link>
+                    .
+                  </p>
+                </div>
               </>
             )}
-          </p>
+          </div>
         </section>
         <section className="grid gap-3 border-t border-line py-5">
           <h3 className="text-17">Operators</h3>
@@ -143,9 +157,13 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
             <li>Hand the distributor over to a new owner, who has to accept it.</li>
           </ul>
           <p className="max-w-measure">The issuer can&apos;t withdraw {asset.symbol}, pause claims or change the amounts of an epoch.</p>
+          <p className="max-w-measure">
+            Nobody can ever change the payout asset, the review period
+            {entries.hasSplitter ? ", the claim window or the percentage of the splitter" : " or the claim window"}.
+          </p>
         </section>
       </div>
-      <div className="grid gap-2">
+      <div className="grid gap-6">
         <Checkbox checked={entries.knowsNoWayBack} error={problems.knowsNoWayBack} onChange={(event) => { onChange({ knowsNoWayBack: event.target.checked }); }}>
           I understand that the payout asset can&apos;t be withdrawn once it&apos;s in the distributor.
         </Checkbox>
@@ -154,13 +172,12 @@ export function ReviewStep({ entries, onChange, problems, openProblems, asset, c
         </Checkbox>
       </div>
       <div className="grid justify-items-start gap-4">
-        {/* A reason below the first button would push the second one away from it. */}
-        <div className="flex flex-wrap items-start gap-3 has-[p]:flex-col">
+        <ButtonRow>
           <SendButton disabledReason={config.contractsReady ? null : CONTRACTS_NOT_LIVE} isLoading={creation.isCreating} type="submit">
             Create distributor
           </SendButton>
           <Button onClick={() => { onGoTo(FIXED_SHARE); }} variant="quiet">Back</Button>
-        </div>
+        </ButtonRow>
         <div aria-live="polite" className="grid gap-3 empty:absolute">
           {creation.isLookingForEarlier && (
             <p className="max-w-measure">Your wallet was already asked to create this distributor. If you confirmed it, the distributor opens here as soon as it exists.</p>

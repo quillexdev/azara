@@ -13,7 +13,7 @@ export function SplitterStep({ entries, onChange, problems, asset }: StepProps &
           { value: "no", label: "No", description: "You decide what you send to the distributor. All of it goes to the recipients." },
           {
             value: "yes", label: "Yes, share a fixed percentage",
-            description: "You give out the splitter's address instead of the distributor's. It passes a fixed percentage of everything it receives on to the recipients, and the rest to one beneficiary.",
+            description: `You give out the splitter's address instead of the distributor's. It passes a fixed percentage of the ${asset.symbol} it receives on to the recipients. The rest stays in it for one beneficiary, until anyone sends it there.`,
           },
         ]}
         legend="Route revenue through a splitter?"
@@ -29,7 +29,7 @@ export function SplitterStep({ entries, onChange, problems, asset }: StepProps &
                 <Input {...control} inputMode="decimal" onChange={(event) => { onChange({ sharePercent: event.target.value }); }} suffix="%" value={entries.sharePercent} />
               )}
             </Field>
-            <Field error={problems.beneficiary} help="Withdraws everything that the recipients don't get." label="Beneficiary of the rest">
+            <Field error={problems.beneficiary} help="Everything that the recipients don't get belongs to this address." label="Beneficiary of the rest">
               {(control) => (
                 <Input
                   {...control}
