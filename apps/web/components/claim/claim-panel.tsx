@@ -1,6 +1,6 @@
 "use client";
 
-import type { Address } from "@azara/protocol";
+import type { Address, Hex } from "@azara/protocol";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { SendButton } from "@/components/domain/send-button.tsx";
@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { shortAddress, withChecksum } from "@/lib/address.ts";
 import { byExpiry, CLAIMS_PER_TRANSACTION, countDistributors, payoutKey, totalsOf } from "@/lib/claims/payouts.ts";
 import type { Payout } from "@/lib/claims/payouts.ts";
-import { explainError } from "@/lib/errors.ts";
+import { aboutGas, explainError } from "@/lib/errors.ts";
 import { amountText, countOf, countText, dateText } from "@/lib/format.ts";
 import { useKeptFocus } from "@/lib/use-kept-focus.ts";
 import { useSite } from "@/lib/use-site.ts";
@@ -113,7 +113,7 @@ export function ClaimPanel({ account, asOf, payouts, claimed, opensNext, onClaim
                 {missed.map(({ payout, explanation }) => (
                   <li className="wrap-anywhere" key={payoutKey(payout)}>
                     {payout.distributorName ?? shortAddress(payout.distributor)}, epoch {payout.epochId}: {explanation.text}{" "}
-                    <TransactionLink hash={paidBy.get(payoutKey(payout)) ?? null} />
+                    <PaidBy hash={paidBy.get(payoutKey(payout))} />
                     {payout.distributorName !== null && <span className="block font-mono text-13 text-muted">{shortAddress(payout.distributor)}</span>}
                   </li>
                 ))}
@@ -124,6 +124,7 @@ export function ClaimPanel({ account, asOf, payouts, claimed, opensNext, onClaim
       </div>
       {rows.length > 0 && (
         <PayoutTable
+          Elsewhere={checked?.ClaimElsewhere}
           account={account}
           asOf={asOf}
           caption="Ready to claim"
@@ -139,8 +140,23 @@ export function ClaimPanel({ account, asOf, payouts, claimed, opensNext, onClaim
   );
 }
 
+/**
+ * The transaction of somebody else, which the API names some seconds later. Its room is there from the start, so that
+ * nothing moves then, and the words around it aren't read out once more. Undefined when nobody has claimed the payout.
+ */
+function PaidBy({ hash }: { hash: Hex | null | undefined }) {
+  if (hash === undefined) return null;
+  return (
+    <span aria-live="off" className={hash === null ? "invisible" : undefined}>
+      <TransactionLink hash={hash ?? "0x"} />
+    </span>
+  );
+}
+
 function gasFact(cost: bigint | null): string {
-  return cost === null ? "Your wallet shows it" : `About ${amountText(cost, ETH_DECIMALS).short} ETH`;
+  if (cost === null) return "Your wallet shows it";
+  const text = aboutGas(amountText(cost, ETH_DECIMALS).short);
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {

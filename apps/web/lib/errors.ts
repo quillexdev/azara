@@ -105,7 +105,7 @@ export function explainError(error: unknown): Explanation {
     case "SIGNATURE_INVALID":
       return { text: "The signature doesn't belong to the issuer of this distributor." };
     case "SIGNATURE_EXPIRED":
-      return { text: "The signature has expired. Sign again.", action: "retry" };
+      return { text: "The signature has expired. Sign again. If that doesn't help, check the clock of this device.", action: "retry" };
     case "NOT_OWNER":
       return { text: "Only the issuer of this distributor can do this." };
     case "RETRY_NOT_ALLOWED":
@@ -146,8 +146,13 @@ export const WALLET_TEXT = {
   notClaimed: "This claim didn't go through. Try again.",
 } as const;
 
+/** What gas costs is an estimate. The smallest amounts only have a limit instead of a number, such as `<0.000001`. */
+export function aboutGas(gas: string): string {
+  return gas.startsWith("<") ? `less than ${gas.slice(1)} ETH` : `about ${gas} ETH`;
+}
+
 export function gasText(gas: string): string {
-  return `You need about ${gas} ETH for gas.`;
+  return `You need ${aboutGas(gas)} for gas.`;
 }
 
 export function notEnoughText(value: string, symbol = "ETH"): string {

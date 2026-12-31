@@ -9,7 +9,7 @@ import { OperatorsDiff } from "@/components/domain/operators-diff.tsx";
 import { SendButton } from "@/components/domain/send-button.tsx";
 import { Disclosure } from "@/components/ui/disclosure.tsx";
 import { Field, focusFirstError, Input } from "@/components/ui/field.tsx";
-import { readRecipient, shortAddress } from "@/lib/address.ts";
+import { readRole, shortAddress } from "@/lib/address.ts";
 import { dateText } from "@/lib/format.ts";
 import { REVERT_TEXT } from "@/lib/revert-text.ts";
 import { useNow } from "@/lib/use-now.ts";
@@ -26,7 +26,10 @@ type Props = { address: Address; onChain: OnChain; roleDelay: number; onChanged:
  */
 export function OperatorsSection({ address, onChain, roleDelay, isRetired, onChanged }: Props & { isRetired: boolean }) {
   const isDue = useIsDue(onChain);
-  const form = <OperatorsForm address={address} onChain={onChain} onChanged={onChanged} roleDelay={roleDelay} />;
+  const [scheduled, setScheduled] = useState(0);
+  // After a change was scheduled, the form starts anew and is closed. The box above it says what is on its way.
+  const onScheduled = () => { setScheduled(scheduled + 1); onChanged(); };
+  const form = <OperatorsForm address={address} key={scheduled} onChain={onChain} onScheduled={onScheduled} roleDelay={roleDelay} />;
   return (
     <Section title={isRetired ? "Operators" : "Advanced"}>
       {isRetired && (
@@ -46,7 +49,7 @@ export function OperatorsSection({ address, onChain, roleDelay, isRetired, onCha
       {isRetired && onChain.pendingOperators === null ? form : (
         // Its first line is as high as a button. This puts its words next to the title.
         <div className="-mt-2 w-full">
-          <Disclosure summary="Schedule new operators">{form}</Disclosure>
+          <Disclosure key={scheduled} summary="Schedule new operators">{form}</Disclosure>
         </div>
       )}
     </Section>
@@ -58,11 +61,14 @@ export function DueOperators({ address, onChain, onChanged }: Pick<Props, "addre
   const isDue = useIsDue(onChain);
   if (!isDue) return null;
   return (
-    <Section title="New operators">
-      <ScheduledOperators onChain={onChain}>
-        <ApplyOperators address={address} onChanged={onChanged} />
-      </ScheduledOperators>
-    </Section>
+    // The part above can end with a line of its own. Both lie on each other then.
+    <div className="-mt-px">
+      <Section title="New operators">
+        <ScheduledOperators onChain={onChain}>
+          <ApplyOperators address={address} onChanged={onChanged} />
+        </ScheduledOperators>
+      </Section>
+    </div>
   );
 }
 
@@ -106,10 +112,10 @@ function ScheduledOperators({ onChain, children }: { onChain: OnChain; children:
 
 const NOBODY = { publisher: "", attester: "" };
 
-function OperatorsForm({ address, onChain, roleDelay, onChanged }: Props) {
+function OperatorsForm({ address, onChain, roleDelay, onScheduled }: Omit<Props, "onChanged"> & { onScheduled: () => void }) {
   const { publisher, attester, pendingOperators, azara } = onChain;
   const now = useNow();
-  const { state, isBusy, send, reset } = useTransaction();
+  const { state, isBusy, send } = useTransaction();
   const served = runByAzara(onChain, { operators: azara });
   // Whoever has other operators finds Azara's own here, to come back to them.
   const start = azara === null || (served?.publisher && served.attester) ? NOBODY : azara;
@@ -117,7 +123,7 @@ function OperatorsForm({ address, onChain, roleDelay, onChanged }: Props) {
   const [isChecked, setIsChecked] = useState(false);
   const change = (changes: Partial<typeof entries>) => { setEntries({ ...entries, ...changes }); setIsChecked(false); };
 
-  const next = { publisher: readRecipient(entries.publisher), attester: readRecipient(entries.attester) };
+  const next = { publisher: readRole(entries.publisher), attester: readRole(entries.attester) };
   const areSame = next.publisher.address !== null && next.publisher.address === next.attester.address;
   const changeNothing = next.publisher.address === publisher && next.attester.address === attester;
   const problems = {
@@ -134,11 +140,7 @@ function OperatorsForm({ address, onChain, roleDelay, onChanged }: Props) {
       return;
     }
     const { scheduleOperators } = await loadCalls();
-    if ((await send(scheduleOperators(address, next.publisher.address, next.attester.address), { done: "New operators scheduled" })) === null) return;
-    change(start);
-    // The box above says so from now on. Here it would still say "Confirmed" after it was taken back.
-    reset();
-    onChanged();
+    if ((await send(scheduleOperators(address, next.publisher.address, next.attester.address), { done: "New operators scheduled" })) !== null) onScheduled();
   };
 
   return (

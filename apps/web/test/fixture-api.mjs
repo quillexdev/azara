@@ -208,13 +208,19 @@ function openapi() {
   return { openapi: "3.1.0", info: { title: "Azara API", version: "1.0.0" }, paths };
 }
 
+/** The time in a signature, checked as services/api/src/signatures.ts does it. */
+function checkDeadline({ deadline }) {
+  const ahead = deadline - Date.now() / 1_000;
+  if (ahead < 0 || ahead > 660) throw new Refusal(403, "SIGNATURE_EXPIRED");
+}
+
 const ADDRESS = "(0x[0-9a-f]{40})";
 const HASH = "(0x[0-9a-f]{64})";
 
-function createRoutes(scenario, world) {
+function createRoutes(scenario, world, chainAhead = 0) {
   const { entries } = world;
   const now = () => Math.floor(Date.now() / 1_000);
-  const asOf = () => ({ asOfBlock: String(blockAt(now() - 900)), asOfTime: now() - 900 });
+  const asOf = () => ({ asOfBlock: String(blockAt(now() - 900)), asOfTime: now() - 900 + chainAhead });
   const entryOf = (at) => entries.find(({ of }) => of.address === at) ?? raise(missing("DISTRIBUTOR_NOT_FOUND"));
   const epochOf = (at, id) => entryOf(at).epochs.find(({ summary }) => summary.id === Number(id)) ?? raise(missing("EPOCH_NOT_FOUND"));
   const ledgerOf = (dataHash) =>
@@ -253,10 +259,13 @@ function createRoutes(scenario, world) {
     ["GET", `/policies/${HASH}`, (_query, policyHash) => Buffer.from(canonicalizePolicy(policyAt(policyHash)))],
     ["GET", `/tokens/${ADDRESS}/preflight`, (_query, token) => ({ ...preflight(token, world), ...asOf() })],
     ["POST", "/policies", (_query, body) => publishPolicy(world, body)],
-    ["POST", `/distributors/${ADDRESS}/profile`, (_query, at, body) =>
-      (saveProfile(entryOf(at).of, body) ? { ok: true } : raise(new Refusal(403, "SIGNATURE_EXPIRED")))],
-    ["POST", `/distributors/${ADDRESS}/retry`, (_query, at) => {
+    ["POST", `/distributors/${ADDRESS}/profile`, (_query, at, body) => {
+      checkDeadline(body);
+      return saveProfile(entryOf(at).of, body) ? { ok: true } : raise(new Refusal(403, "SIGNATURE_EXPIRED"));
+    }],
+    ["POST", `/distributors/${ADDRESS}/retry`, (_query, at, body) => {
       const { of } = entryOf(at);
+      checkDeadline(body);
       if (of.hold?.code !== "CANCELLED_BY_ISSUER") throw new Refusal(409, "RETRY_NOT_ALLOWED");
       of.hold = null;
       return { ok: true };
@@ -318,7 +327,8 @@ export async function startFixture({ port = 0, scenario = "live" } = {}) {
       if (url.pathname === "/rpc") return send(200, answerRpc(body, world));
       if (url.pathname === "/reset") {
         world = copyOf(original, scenario);
-        routes = createRoutes(scenario, world);
+        // The chain of a rehearsal runs ahead of the day: /reset?ahead=3600
+        routes = createRoutes(scenario, world, Number(url.searchParams.get("ahead") ?? 0));
         return send(200, {});
       }
       if (scenario === "down") return request.socket.destroy();

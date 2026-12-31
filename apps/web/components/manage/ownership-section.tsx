@@ -6,7 +6,7 @@ import type { SyntheticEvent } from "react";
 import { SendButton } from "@/components/domain/send-button.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { Field, focusFirstError, Input } from "@/components/ui/field.tsx";
-import { readRecipient, shortAddress } from "@/lib/address.ts";
+import { readRole, shortAddress } from "@/lib/address.ts";
 import { useTransaction } from "@/lib/use-transaction.ts";
 import { Action, loadCalls } from "./action.tsx";
 import type { OnChain } from "./on-chain.ts";
@@ -84,7 +84,7 @@ function Offer({ address, owner, hasOffer, onChanged }: { address: Address; owne
 }
 
 function readNewOwner(text: string, distributor: Address, owner: Address) {
-  const reading = readRecipient(text);
+  const reading = readRole(text);
   const refuse = (problem: string) => ({ address: null, problem });
   if (reading.address === owner) return refuse("This address already owns the distributor.");
   if (reading.address === distributor) return refuse("A distributor can't own itself. Enter another address.");

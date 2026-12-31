@@ -256,6 +256,8 @@ async function changeOperators(page: Page, { wallet, transaction, mustHave }: Pl
   await expect(section.getByRole("heading", { name: "New operators are scheduled" })).toBeVisible();
   transaction((await sendBy(page, section.getByRole("button", { name: "Take the new operators back" }), wallet, "New operators taken back")).transactionHash);
   await mustHave("taking them back", {});
+  // The form has closed after the first change.
+  await section.locator("summary").click();
   await schedule(publisher, attester);
   transaction((await sendBy(page, submit, wallet, "New operators scheduled")).transactionHash);
   await mustHave("scheduling them again", change);

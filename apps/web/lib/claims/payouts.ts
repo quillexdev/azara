@@ -77,3 +77,13 @@ export function withClaimed(groups: PayoutGroups, claimed: ReadonlyMap<string, P
 export function isBehind(claimable: readonly Payout[], claimed: ReadonlyMap<string, Payout>): boolean {
   return claimable.some((payout) => claimed.has(payoutKey(payout)));
 }
+
+/**
+ * What somebody else has claimed in a transaction that the page doesn't know yet. The API only sends the newest claimed
+ * payouts by itself, so it has to be asked about the others. While it is behind, it doesn't know them either.
+ */
+export function withoutTransaction(groups: PayoutGroups, claimed: ReadonlyMap<string, Payout>): Payout[] {
+  if (isBehind(groups.claimable, claimed)) return [];
+  const known = new Set(groups.claimed.map(payoutKey));
+  return [...claimed].filter(([key, { claim }]) => claim === null && !known.has(key)).map(([, payout]) => payout);
+}

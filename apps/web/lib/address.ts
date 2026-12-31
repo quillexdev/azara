@@ -18,10 +18,19 @@ export function readAddress(text: string): AddressReading {
   return { address, problem: null };
 }
 
-/** For whoever receives money or rights. Nobody holds the key of the zero address. */
+/** For whoever receives money. */
 export function readRecipient(text: string): AddressReading {
-  const reading = readAddress(text);
-  return reading.address === ZERO_ADDRESS ? refuse("This is the zero address. Nobody can use what is sent there.") : reading;
+  return refuseZero(readAddress(text), "Nobody can use what is sent there.");
+}
+
+/** For whoever gets a role, such as the owner or an operator. */
+export function readRole(text: string): AddressReading {
+  return refuseZero(readAddress(text), "Nobody can use it.");
+}
+
+/** Nobody holds the key of the zero address. */
+function refuseZero(reading: AddressReading, effect: string): AddressReading {
+  return reading.address === ZERO_ADDRESS ? refuse(`This is the zero address. ${effect}`) : reading;
 }
 
 /** Letters that are all small or all large say nothing about typos. */

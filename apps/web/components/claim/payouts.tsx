@@ -6,14 +6,15 @@ import { useState } from "react";
 import { EmptyState } from "@/components/ui/empty-state.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { SkeletonLines } from "@/components/ui/skeleton.tsx";
-import { addClaimed, withClaimed } from "@/lib/claims/payouts.ts";
+import { readChainTime } from "@/lib/chain-time.ts";
+import { addClaimed, withClaimed, withoutTransaction } from "@/lib/claims/payouts.ts";
 import type { FirstPages, Payout } from "@/lib/claims/payouts.ts";
 import { explainError } from "@/lib/errors.ts";
 import type { First } from "@/lib/first-answer.ts";
 import { ClaimPanel } from "./claim-panel.tsx";
 import { PayoutTable } from "./payout-table.tsx";
 import type { Settle } from "./use-claims.ts";
-import { usePayouts } from "./use-payouts.ts";
+import { useOthersClaims, usePayouts } from "./use-payouts.ts";
 
 const OTHER_GROUPS = [
   { status: "upcoming", title: "Coming up" }, { status: "claimed", title: "Claimed" }, { status: "expired", title: "Expired" },
@@ -33,9 +34,12 @@ export function Payouts({ account, first }: Props) {
 
   const settle: Settle = (payouts, txHash, sentTo = account) => {
     if (payouts.length === 0) return;
-    const claim = txHash === null ? null : { txHash, sentTo, at: Math.floor(Date.now() / 1_000) };
+    const claim = txHash === null ? null : { txHash, sentTo, at: readChainTime() };
     setClaimed((known) => addClaimed(known, payouts, claim));
   };
+  useOthersClaims(account, withoutTransaction(groups, claimed), (payout, claim) => {
+    setClaimed((known) => addClaimed(known, [payout], claim));
+  });
 
   if (error !== null) return <ErrorState explanation={explainError(error)} onRetry={retry} />;
   if (isLoading) return <SkeletonLines count={8} label="Loading payouts" />;

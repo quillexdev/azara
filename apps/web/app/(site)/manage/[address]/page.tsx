@@ -5,12 +5,14 @@ import { cache } from "react";
 import { ManageDistributor } from "@/components/manage/manage-distributor.tsx";
 import { ChainClock } from "@/components/ui/chain-clock.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
+import { ServerClock } from "@/components/ui/server-clock.tsx";
 import { readAddress, shortAddress } from "@/lib/address.ts";
 import { api } from "@/lib/api.ts";
 import { chainTime } from "@/lib/chain-time.ts";
 import { ApiError } from "@/lib/errors.ts";
 import { loadPart } from "@/lib/page-data.ts";
 import { managePage } from "@/lib/pages.ts";
+import { serverTime } from "@/lib/server-time.ts";
 
 type Props = { params: Promise<{ address: string }> };
 
@@ -51,6 +53,7 @@ export default async function ManageOne({ params }: Props) {
       ) : (
         <>
           <ChainClock at={chainTime(data.asOfTime)} />
+          <ServerClock at={serverTime()} />
           <ManageDistributor initial={data} />
         </>
       )}

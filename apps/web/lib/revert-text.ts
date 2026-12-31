@@ -43,6 +43,19 @@ export const REVERT_TEXT: Record<RevertName, string> = {
   NothingToRelease: "There is nothing to release right now.",
 };
 
+/** Nobody has sent anything when somebody reads this. */
+export const ASSET_REFUSES = "The payout asset refuses this transfer right now. You can try again until claims end.";
+
+/**
+ * Why a claim would fail that the page has only tried. The distributor names its own reasons. Any other one comes from
+ * the payout asset, for example because its issuer has frozen an address or paused all transfers. ETH refuses nobody,
+ * so there it is the receiving address.
+ */
+export function explainTriedClaim(name: string | null, isEther: boolean): Explanation {
+  if (name !== null && isRevertName(name)) return explainRevert(name);
+  return isEther ? explainRevert("TransferFailed") : { text: ASSET_REFUSES };
+}
+
 export function explainRevert(name: string | null, texts: Partial<Record<RevertName, string>> = {}): Explanation {
   if (name === null || !isRevertName(name)) return { text: WALLET_TEXT.refused };
   const text = texts[name] ?? REVERT_TEXT[name];

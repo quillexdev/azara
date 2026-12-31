@@ -255,6 +255,7 @@ async function mustStay(page: Page, step: number, field: Locator, problem: strin
 const NOT_AN_ADDRESS = "An address is 0x and 40 characters, digits or letters from a to f.";
 const TYPO = "This address has a typo. Copy it again.";
 const ZERO = "This is the zero address. Nobody can use what is sent there.";
+const ZERO_OWNER = "This is the zero address. Nobody can use it.";
 const LINE_TYPO = "this address has a typo. Copy it again";
 
 /** An address with one letter in the wrong case, which is how a typo shows. */
@@ -381,7 +382,7 @@ export async function refuseMistakes(web: Web, { evidence }: Notes): Promise<voi
 
     await connect(page);
     const owner = fieldOf(page, "Owner");
-    await refuseAll(4, owner, [["", "Enter an address."], [ZERO_ADDRESS, ZERO], ["0x12", NOT_AN_ADDRESS]]);
+    await refuseAll(4, owner, [["", "Enter an address."], [ZERO_ADDRESS, ZERO_OWNER], ["0x12", NOT_AN_ADDRESS]]);
     // Nobody is told to consider a multisig who has one.
     await owner.fill(token);
     await expect(page.getByText(MULTISIG)).toHaveCount(0);

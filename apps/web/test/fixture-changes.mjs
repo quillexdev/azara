@@ -6,7 +6,7 @@
 import { hashPolicy, parsePolicy, ZERO_ADDRESS } from "@azara/protocol";
 import { distributorAbi, EPOCH_STATUSES, factoryAbi, splitterAbi } from "@azara/protocol/abi";
 import { encodeAbiParameters, encodeErrorResult, encodeEventTopics, getAbiItem } from "viem";
-import { address, ETH, FACTORY, makeDistributor, OPERATORS, PENNILESS, REJECTING, settle, TOKENS } from "./fixture-world.mjs";
+import { address, ETH, FACTORY, FROZEN, makeDistributor, OPERATORS, PENNILESS, REJECTING, settle, TOKENS, USDG } from "./fixture-world.mjs";
 
 export class Revert extends Error {
   /** Without a name the contract gives no reason. */
@@ -52,6 +52,7 @@ function claim({ of, epochs }, id, account, to) {
   if (payout === undefined) throw new Revert("InvalidProof");
   if (payout.claim !== null) throw new Revert("AlreadyClaimed");
   if (to === REJECTING && of.asset.address === ZERO_ADDRESS) throw new Revert("TransferFailed");
+  if (to === FROZEN && of.asset.address === USDG.address) throw new Revert();
   return (txHash) => {
     const amount = BigInt(payout.amount);
     payout.claim = { txHash, sentTo: to, at: now() };

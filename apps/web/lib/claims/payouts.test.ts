@@ -1,6 +1,8 @@
 import type { Address } from "@azara/protocol";
 import { describe, expect, test } from "vitest";
-import { addClaimed, byExpiry, countDistributors, isBehind, isEnding, payoutKey, totalsOf, withClaimed } from "./payouts.ts";
+import {
+  addClaimed, byExpiry, countDistributors, isBehind, isEnding, payoutKey, totalsOf, withClaimed, withoutTransaction,
+} from "./payouts.ts";
 import type { Payout, PayoutGroups } from "./payouts.ts";
 
 const [ROSE, FERN]: [Address, Address] = [`0x${"0a".repeat(20)}`, `0x${"0b".repeat(20)}`];
@@ -81,5 +83,20 @@ describe("what this visit has claimed", () => {
   test("tells whether the API has caught up", () => {
     expect(isBehind([second, first], done)).toBe(true);
     expect(isBehind([second], done)).toBe(false);
+  });
+});
+
+describe("a payout that somebody else has claimed", () => {
+  const [first, second, third] = [payout(), payout({ epochId: 2 }), payout({ epochId: 3 })];
+  const seen = addClaimed(new Map(), [first, second], null);
+
+  test("is asked about when the newest claimed ones don't include it", () => {
+    const fromApi = { ...first, status: "claimed" as const, claim: { txHash: `0x${"11".repeat(32)}`, sentTo: FERN, at: NOW } as const };
+    expect(withoutTransaction(groups({ claimable: [third], claimed: [fromApi] }), seen).map(({ epochId }) => epochId)).toEqual([2]);
+    expect(withoutTransaction(groups(), addClaimed(seen, [first, second], fromApi.claim))).toEqual([]);
+  });
+
+  test("can wait while the API still offers one of them", () => {
+    expect(withoutTransaction(groups({ claimable: [second] }), seen)).toEqual([]);
   });
 });

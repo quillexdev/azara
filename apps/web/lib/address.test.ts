@@ -1,6 +1,6 @@
 import { ZERO_ADDRESS } from "@azara/protocol";
 import { describe, expect, test } from "vitest";
-import { readAddress, readRecipient, shortAddress, withChecksum, withChecksums } from "./address.ts";
+import { readAddress, readRecipient, readRole, shortAddress, withChecksum, withChecksums } from "./address.ts";
 
 /** From EIP-55. */
 const CHECKSUMMED = [
@@ -50,8 +50,12 @@ describe("what people see of an address", () => {
   });
 });
 
-test("nobody can receive anything at the zero address", () => {
+test("nobody can receive anything at the zero address, or do anything with it", () => {
   expect(readAddress(ZERO_ADDRESS).address).toBe(ZERO_ADDRESS);
-  expect(readRecipient(ZERO_ADDRESS).problem).toMatch(/zero address/);
-  expect(readRecipient(CHECKSUMMED[0]).problem).toBeNull();
+  expect(readRecipient(ZERO_ADDRESS).problem).toBe("This is the zero address. Nobody can use what is sent there.");
+  expect(readRole(ZERO_ADDRESS).problem).toBe("This is the zero address. Nobody can use it.");
+  for (const read of [readRecipient, readRole]) {
+    expect(read(CHECKSUMMED[0]).problem).toBeNull();
+    expect(read("").problem).toBe("Enter an address.");
+  }
 });

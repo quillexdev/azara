@@ -6,8 +6,9 @@ import {
   ApiError, CANNOT_LOAD, CONTRACTS_NOT_LIVE, explainError, explainWallet, gasText, notEnoughText, PREFLIGHT_TEXT,
   SETTINGS_MISMATCH, WALLET_TEXT, WalletError, whyNothingIsSent,
 } from "./errors.ts";
+import { amountText } from "./format.ts";
 import { HOLD_TEXT } from "./hold-text.ts";
-import { explainRevert, REVERT_TEXT } from "./revert-text.ts";
+import { ASSET_REFUSES, explainRevert, REVERT_TEXT } from "./revert-text.ts";
 
 const FORBIDDEN = /audit|guarantee|trustless|risk-free|100%|\bbeta\b|dividend|yield|\bapy\b|investment|profit share/i;
 
@@ -52,6 +53,10 @@ describe("answers of the API", () => {
     expect(fail("INTERNAL", { requestId: "req_1" }).text).toBe("Something went wrong. Reference: req_1");
     expect(explainError(new TypeError("boom")).text).toBe("Something went wrong.");
     expect(explainError(null).text).toBe("Something went wrong.");
+  });
+
+  test("a signature that has expired or was used already can be given again, and the clock may be the reason", () => {
+    expect(fail("SIGNATURE_EXPIRED").text).toBe("The signature has expired. Sign again. If that doesn't help, check the clock of this device.");
   });
 
   test("a rate limit says how long to wait", () => {
@@ -117,10 +122,15 @@ describe("wallet errors", () => {
   });
 });
 
+test("gas that costs next to nothing has a limit, and no number", () => {
+  expect(gasText("0.000156")).toBe("You need about 0.000156 ETH for gas.");
+  expect(gasText(amountText(1n, 18).short)).toBe("You need less than 0.000001 ETH for gas.");
+});
+
 test("no text promises too much", () => {
   const texts = [
     ...Object.values(HOLD_TEXT), ...Object.values(PREFLIGHT_TEXT), ...Object.values(REVERT_TEXT),
-    ...Object.values(WALLET_TEXT), gasText("0.01"), notEnoughText("1"), CANNOT_LOAD,
+    ...Object.values(WALLET_TEXT), ASSET_REFUSES, gasText("0.01"), notEnoughText("1"), CANNOT_LOAD,
   ];
   for (const text of texts) expect(text).not.toMatch(FORBIDDEN);
 });

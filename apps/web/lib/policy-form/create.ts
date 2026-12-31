@@ -4,7 +4,7 @@ import { nextPeriod, parseAmount } from "@azara/protocol";
 import type { Address, Policy } from "@azara/protocol";
 import type { ConfigResponse } from "@azara/protocol/api";
 import { z } from "zod";
-import { readRecipient } from "@/lib/address.ts";
+import { readRecipient, readRole } from "@/lib/address.ts";
 import { dateText, durationText } from "@/lib/format.ts";
 import { NO_POLICY, policyEntries, readPolicy, suggestPolicy } from "./policy.ts";
 import type { PolicyContext, PolicyField, Problems, Reading } from "./policy.ts";
@@ -160,7 +160,7 @@ export function readCreation(entries: CreateEntries, context: CreateContext): Re
     if (beneficiary.problem !== null) problems.beneficiary = beneficiary.problem;
   }
 
-  const owner = readRecipient(entries.owner ?? wallet ?? "");
+  const owner = readRole(entries.owner ?? wallet ?? "");
   if (owner.problem !== null) problems.owner = owner.problem;
   if (!entries.knowsNoWayBack) problems.knowsNoWayBack = CONFIRM;
   if (!entries.knowsTheLaw) problems.knowsTheLaw = CONFIRM;

@@ -35,6 +35,8 @@ const GIANT = asset("GIANTSEQUOIAREDWOODCYPRESSHEMLOCKJUNIPER", "A token without
 
 /** A recipient that is a contract and rejects ETH. Only `claimTo` pays it. */
 export const REJECTING = address("ROSE holder 9");
+/** A recipient whose address the issuer of USDG has frozen. The token refuses every transfer to it. */
+export const FROZEN = address("sage b");
 /** A recipient that has never had any ETH, so it can't pay for gas. */
 export const PENNILESS = address("ROSE holder 4");
 
@@ -263,7 +265,7 @@ export function createWorld(now) {
   // minutes ago, and more has come in than the next one can pay out.
   const sage = makeDistributor(now, {
     name: "Sage Collective", asset: USDG, periodSeconds: DAY, periods: 40, changes: { reviewPeriod: 2 * DAY },
-    ...fixed([[VISITOR, "5000"], [address("sage a"), "3500"], [address("sage b"), "1500"]]),
+    ...fixed([[VISITOR, "5000"], [address("sage a"), "3500"], [FROZEN, "1500"]]),
   });
   add(sage, Array.from({ length: 40 }, (_, index) => {
     const pool = units(String(180 + Math.floor(chance(`sage ${index}`) * 900)), USDG);

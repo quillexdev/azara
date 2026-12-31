@@ -2,9 +2,9 @@
 
 import type { Address } from "@azara/protocol";
 import type { DistributorsResponse } from "@azara/protocol/api";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { skipToken, useInfiniteQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import type { SyntheticEvent } from "react";
 import { DistributorLink } from "@/components/domain/distributor-link.tsx";
 import { recipientsText } from "@/components/domain/policy-text.ts";
@@ -19,6 +19,7 @@ import { Moment } from "@/components/ui/moment.tsx";
 import { SkeletonLines } from "@/components/ui/skeleton.tsx";
 import { readAddress } from "@/lib/address.ts";
 import { api } from "@/lib/api.ts";
+import { cx } from "@/lib/classes.ts";
 import { explainError } from "@/lib/errors.ts";
 import { managePage, PAGES } from "@/lib/pages.ts";
 import { openWalletDialog, useWallet } from "@/lib/wallet.ts";
@@ -26,37 +27,52 @@ import { openWalletDialog, useWallet } from "@/lib/wallet.ts";
 const POLL_MS = 15_000;
 const PAGE_SIZE = 20;
 
+const subscribeToNothing = () => () => undefined;
+
 /** The distributors of the connected wallet, and a way to any other. */
 export function ManageList() {
   const { address: wallet, isRestoring } = useWallet();
+  // The server can't know whether a wallet was connected here before, and an invitation would be wrong then.
+  const isInBrowser = useSyncExternalStore(subscribeToNothing, () => true, () => false);
+  const query = useOwned(wallet);
+  // After a failure the page goes on trying, and what stands there stays until it has an answer.
+  const isLooking = wallet === null ? isRestoring || !isInBrowser : query.isPending && query.errorUpdateCount === 0;
   return (
     <>
-      {wallet !== null ? (
-        <Owned key={wallet} owner={wallet} />
-      ) : isRestoring ? (
-        <SkeletonLines count={6} label="Looking for your wallet" />
-      ) : (
-        <EmptyState
-          action={<Button onClick={openWalletDialog}>Connect wallet</Button>}
-          text="Stop an epoch, schedule new rules, name a distributor or hand it over."
-          title="Connect a wallet to see its distributors."
-        />
-      )}
-      <OpenByAddress />
+      {isLooking ? (
+        <div className="grid grid-cols-1 [&>*]:col-start-1 [&>*]:row-start-1">
+          <SkeletonLines count={5} label={wallet === null ? "Looking for your wallet" : "Loading your distributors"} />
+          {/* Keeps its room behind the lines. So nothing moves when no wallet was connected here. */}
+          <div className="invisible"><Invitation /></div>
+        </div>
+      ) : wallet === null ? <Invitation /> : <Owned query={query} />}
+      {/* The list can have any length. So this only shows after it, or it would jump. */}
+      <OpenByAddress isInvisible={isLooking} />
     </>
   );
 }
 
-function Owned({ owner }: { owner: Address }) {
-  const { data, error, isPending, hasNextPage, isFetchingNextPage, fetchNextPage, refetch } = useInfiniteQuery({
+function Invitation() {
+  return <EmptyState action={<Button onClick={openWalletDialog}>Connect wallet</Button>} title="Connect a wallet to see its distributors." />;
+}
+
+function useOwned(owner: Address | null) {
+  return useInfiniteQuery({
     queryKey: ["owned", owner],
-    queryFn: ({ pageParam, signal }) => api.distributors({ owner, limit: PAGE_SIZE, cursor: pageParam }, { signal, cache: "no-store" }),
+    queryFn: owner === null
+      ? skipToken
+      : ({ pageParam, signal }) => api.distributors({ owner, limit: PAGE_SIZE, cursor: pageParam }, { signal, cache: "no-store" }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: ({ nextCursor }) => nextCursor ?? undefined,
     refetchInterval: POLL_MS,
   });
-  if (isPending) return <SkeletonLines count={6} label="Loading your distributors" />;
-  if (data === undefined) return <ErrorState explanation={explainError(error)} onRetry={() => void refetch()} />;
+}
+
+function Owned({ query }: { query: ReturnType<typeof useOwned> }) {
+  const { data, error, isFetching, hasNextPage, isFetchingNextPage, fetchNextPage, refetch } = query;
+  if (data === undefined) {
+    return <ErrorState explanation={error === null ? undefined : explainError(error)} isRetrying={isFetching} onRetry={() => void refetch()} />;
+  }
   const owned = data.pages.flatMap(({ items }) => items);
   if (owned.length === 0) {
     return (
@@ -68,7 +84,7 @@ function Owned({ owner }: { owner: Address }) {
     );
   }
   return (
-    <div className="grid grid-cols-1 justify-items-start gap-4">
+    <div className="grid grid-cols-1 justify-items-start gap-4 [&_th]:whitespace-nowrap">
       <OwnedTable owned={owned} />
       {hasNextPage && <Button isLoading={isFetchingNextPage} onClick={() => void fetchNextPage()} variant="secondary">Show more</Button>}
     </div>
@@ -105,7 +121,7 @@ function OwnedTable({ owned }: { owned: DistributorsResponse["items"] }) {
 }
 
 /** The list only has what the wallet owns already, so a distributor on offer needs another way in. */
-function OpenByAddress() {
+function OpenByAddress({ isInvisible }: { isInvisible: boolean }) {
   const router = useRouter();
   const [isMoving, move] = useTransition();
   const [text, setText] = useState("");
@@ -119,7 +135,7 @@ function OpenByAddress() {
     else requestAnimationFrame(() => { focusFirstError(form); });
   };
   return (
-    <section className="grid grid-cols-1 gap-x-12 gap-y-4 lg:grid-cols-[1fr_2fr]">
+    <section className={cx("grid grid-cols-1 gap-x-12 gap-y-4 lg:grid-cols-[1fr_2fr]", isInvisible && "invisible")}>
       <h2 className="text-21">Open by address</h2>
       <form className="grid max-w-reading grid-cols-1 justify-items-start gap-4" noValidate onSubmit={open}>
         <Field
