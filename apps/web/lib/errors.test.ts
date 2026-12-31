@@ -3,7 +3,7 @@ import { preflightReasonSchema } from "@azara/protocol/api";
 import { API_CODES, HOLD_CODES } from "@azara/protocol/errors";
 import { describe, expect, test } from "vitest";
 import {
-  ApiError, CANNOT_LOAD, CONTRACTS_NOT_LIVE, explainError, explainWallet, gasText, notEnoughText, PREFLIGHT_TEXT,
+  ApiError, CANNOT_LOAD, CONTRACTS_NOT_LIVE, COPY_REFUSED, explainError, explainWallet, gasText, notEnoughText, PREFLIGHT_TEXT,
   SETTINGS_MISMATCH, WALLET_TEXT, WalletError, whyNothingIsSent,
 } from "./errors.ts";
 import { amountText } from "./format.ts";
@@ -130,7 +130,7 @@ test("gas that costs next to nothing has a limit, and no number", () => {
 test("no text promises too much", () => {
   const texts = [
     ...Object.values(HOLD_TEXT), ...Object.values(PREFLIGHT_TEXT), ...Object.values(REVERT_TEXT),
-    ...Object.values(WALLET_TEXT), ASSET_REFUSES, gasText("0.01"), notEnoughText("1"), CANNOT_LOAD,
+    ...Object.values(WALLET_TEXT), ASSET_REFUSES, gasText("0.01"), notEnoughText("1"), CANNOT_LOAD, COPY_REFUSED,
   ];
   for (const text of texts) expect(text).not.toMatch(FORBIDDEN);
 });

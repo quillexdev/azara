@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Verifier } from "@/components/recompute/verifier.tsx";
-import { firstOf } from "@/lib/page-data.ts";
-import type { SearchParams } from "@/lib/page-data.ts";
+import { Link } from "@/components/ui/link.tsx";
 import { PAGES, to } from "@/lib/pages.ts";
 
 export const metadata: Metadata = {
@@ -11,8 +9,7 @@ export const metadata: Metadata = {
   alternates: { canonical: PAGES.verify },
 };
 
-export default async function VerifyPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const { epoch } = await searchParams;
+export default function VerifyPage() {
   return (
     <div className="page-width grid grid-cols-1 gap-12 pt-12 pb-18">
       <div className="grid gap-3">
@@ -22,7 +19,7 @@ export default async function VerifyPage({ searchParams }: { searchParams: Promi
           can compute every payout again and compare the result with the chain.
         </p>
       </div>
-      <Verifier asked={firstOf(epoch) ?? ""} />
+      <Verifier />
       <section className="grid grid-cols-1 gap-x-12 gap-y-8 border-t border-line pt-12 md:grid-cols-2">
         <div className="grid content-start gap-3">
           <h2 className="text-21">What a match shows</h2>

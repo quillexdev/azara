@@ -4,7 +4,10 @@ import { closeToast, useToasts } from "@/lib/toasts.ts";
 import { ExternalLink } from "./external-link.tsx";
 import { AlertIcon, CheckIcon, CrossIcon } from "./icons.tsx";
 
-/** Shows what `showToast` announces. The shell holds the only one. */
+/**
+ * Shows what `showToast` announces. The shell holds one for every page, and the wallet dialog another:
+ * nobody can hear or press what stands behind an open dialog.
+ */
 export function Toaster() {
   const toasts = useToasts();
   return (
@@ -13,7 +16,7 @@ export function Toaster() {
       className="pointer-events-none fixed inset-x-4 bottom-4 z-50 grid justify-items-end gap-2"
       role="status"
     >
-      {toasts.map(({ id, tone, text, link }) => (
+      {toasts.map(({ id, tone, text, link, toCopy }) => (
         <div
           className="pointer-events-auto flex w-full max-w-dialog items-start gap-3 rounded-panel border border-line-strong bg-surface py-3 pr-1 pl-4 shadow-float"
           key={id}
@@ -27,6 +30,8 @@ export function Toaster() {
                 <ExternalLink className="whitespace-nowrap" href={link.href}>{link.text}</ExternalLink>
               </>
             )}
+            {/* One click selects all of it. The text of a button can't be selected. */}
+            {toCopy !== undefined && <span className="block font-mono text-15 wrap-anywhere select-all">{toCopy}</span>}
           </p>
           <button
             aria-label="Close this message"

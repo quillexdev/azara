@@ -1,7 +1,10 @@
 "use client";
 
 // What stands in the wallet dialog. Few visitors ever open it, so the page is there without this file.
+import type { Route } from "next";
+import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
+import type { TransitionStartFunction } from "react";
 import type { Connector } from "wagmi";
 import { SwitchNetworkButton } from "@/components/domain/transaction-status.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
@@ -92,8 +95,21 @@ function NoWallet() {
   );
 }
 
-export function ConnectedWallet({ address, name, isWrongNetwork }: Wallet & { address: NonNullable<Wallet["address"]> }) {
+type ConnectedProps = Wallet & {
+  address: NonNullable<Wallet["address"]>;
+  /** What is around the dialog says that the next page is on its way. */
+  startLeaving: TransitionStartFunction;
+};
+
+export function ConnectedWallet({ address, name, isWrongNetwork, startLeaving }: ConnectedProps) {
+  const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
+
+  const goTo = (page: Route) => (event: { preventDefault: () => void }) => {
+    event.preventDefault();
+    closeWalletDialog();
+    startLeaving(() => { router.push(page); });
+  };
 
   const leave = async () => {
     try {
@@ -117,10 +133,10 @@ export function ConnectedWallet({ address, name, isWrongNetwork }: Wallet & { ad
         </div>
       )}
       <div className="grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
-        <ButtonLink href={PAGES.claim} onClick={closeWalletDialog} variant="secondary">
+        <ButtonLink href={PAGES.claim} onNavigate={goTo(PAGES.claim)} variant="secondary">
           Your payouts
         </ButtonLink>
-        <ButtonLink href={PAGES.manage} onClick={closeWalletDialog} variant="secondary">
+        <ButtonLink href={PAGES.manage} onNavigate={goTo(PAGES.manage)} variant="secondary">
           Your distributors
         </ButtonLink>
       </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import type { Ref } from "react";
 import { LeafGlyph } from "@/components/ui/leaf-glyph.tsx";
 import type { GlyphKind } from "@/components/ui/leaf-glyph.tsx";
 import { Progress } from "@/components/ui/progress.tsx";
@@ -18,10 +19,11 @@ type Props = {
   state: RecomputeState;
   /** What the API says about the epoch, until the chain has said it. */
   expected: Pick<Report, "bytes" | "payouts">;
+  ref: Ref<HTMLOListElement>;
 };
 
 /** All steps from the start, so that everybody sees what is going to happen, and nothing jumps. */
-export function RecomputeSteps({ state, expected }: Props) {
+export function RecomputeSteps({ state, expected, ref }: Props) {
   const isFile = state.phase !== "idle" && state.isFile;
   const report = state.phase === "idle" ? null : state.report;
   const known = { bytes: report?.bytes ?? expected.bytes, payouts: report?.payouts ?? expected.payouts };
@@ -30,7 +32,7 @@ export function RecomputeSteps({ state, expected }: Props) {
   const active = steps.find(({ mark }) => mark === "active");
   return (
     <>
-      <ol className="grid grid-cols-1">
+      <ol className="grid scroll-my-4 grid-cols-1" ref={ref}>
         {steps.map(({ step, text, mark }) => (
           <li className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 border-b border-line py-2 first:border-t" key={step}>
             <LeafGlyph className={cx("translate-y-0.5", COLOURS[mark])} kind={GLYPHS[mark]} />

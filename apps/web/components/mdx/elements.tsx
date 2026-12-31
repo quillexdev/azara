@@ -1,9 +1,9 @@
 // How the plain Markdown of content/ looks: headings, lists, tables, links and code.
-import Link from "next/link";
 import { Fragment, isValidElement } from "react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { CodeBlock } from "@/components/ui/code-block.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { cx } from "@/lib/classes.ts";
 import { opensWhileClosed } from "@/lib/gate.ts";
 import { to } from "@/lib/pages.ts";

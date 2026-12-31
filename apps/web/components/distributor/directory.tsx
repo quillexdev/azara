@@ -1,7 +1,5 @@
 import { isAddress } from "@azara/protocol";
-import type { Asset, DistributorSummary } from "@azara/protocol/api";
-import Link from "next/link";
-import type { ReactNode } from "react";
+import type { Asset, DistributorResponse, DistributorsResponse, DistributorSummary } from "@azara/protocol/api";
 import { DistributorLink } from "@/components/domain/distributor-link.tsx";
 import { recipientsText } from "@/components/domain/policy-text.ts";
 import { EpochStatus } from "@/components/domain/statuses.tsx";
@@ -10,29 +8,46 @@ import { ButtonLink } from "@/components/ui/button-link.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import { EmptyState } from "@/components/ui/empty-state.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
 import { Pager } from "@/components/ui/pager.tsx";
 import { api } from "@/lib/api.ts";
 import { loadFrom, loadPart } from "@/lib/page-data.ts";
+import type { Part } from "@/lib/page-data.ts";
 import { distributorPage, epochPage, PAGES } from "@/lib/pages.ts";
+import { symbolOf } from "./directory-answer.ts";
 import { directoryPage } from "./directory-query.ts";
 import type { DirectoryQuery } from "./directory-query.ts";
 
 const CACHED = { revalidate: 10 };
 
+type Found = Part<DistributorsResponse> & {
+  /** The directory leaves out some distributors. Whoever knows the address of one still finds it. */
+  unlisted: DistributorResponse | null;
+};
+
+export async function searchDirectory({ q, asset, sort, cursor }: DirectoryQuery): Promise<Found> {
+  const page = await loadPart("the directory", () =>
+    loadFrom(cursor, (from) => api.distributors({ q, asset, sort, cursor: from }, CACHED)),
+  );
+  const address = q.toLowerCase();
+  if (page.data?.items.length !== 0 || !isAddress(address)) return { ...page, unlisted: null };
+  const { data } = await loadPart(`distributor ${address}`, () => api.distributor(address, CACHED));
+  // One that pays out another asset than the chosen one can be in the list all the same.
+  return { ...page, unlisted: asset === undefined || data?.asset.address === asset ? data : null };
+}
+
 type Props = {
   query: DirectoryQuery;
+  found: Found;
   assets: readonly Asset[];
 };
 
 /** One page of the directory, or why there is nothing in it. */
-export async function Directory({ query, assets }: Props) {
-  const { q, asset, sort, cursor } = query;
-  const { data, explanation } = await loadPart("the directory", () =>
-    loadFrom(cursor, (from) => api.distributors({ q, asset, sort, cursor: from }, CACHED)),
-  );
+export function Directory({ query, found: { data, explanation, unlisted }, assets }: Props) {
   if (data === null) return <ErrorState explanation={explanation} />;
   const { items, nextCursor } = data;
+  if (unlisted !== null) return <Unlisted assets={assets} distributor={unlisted} />;
   if (items.length === 0) return <NothingFound assets={assets} query={query} />;
   return (
     <div className="grid grid-cols-1 gap-6">
@@ -56,7 +71,7 @@ export async function Directory({ query, assets }: Props) {
         rows={items}
       />
       <Pager
-        first={cursor === undefined ? null : directoryPage(query)}
+        first={query.cursor === undefined ? null : directoryPage(query)}
         label="Pages of distributors"
         next={nextCursor === null ? null : directoryPage(query, nextCursor)}
       />
@@ -94,22 +109,14 @@ function PeriodEnd({ at }: { at: number | null }) {
 
 // ------------------------------------------------------ nothing to show
 
-async function NothingFound({ query, assets }: Props) {
-  const { q, asset, sort } = query;
+function NothingFound({ query: { q, asset, sort }, assets }: Omit<Props, "found">) {
   const all = (
     <ButtonLink href={directoryPage({ q: "", asset: undefined, sort })} variant="secondary">
       Show all distributors
     </ButtonLink>
   );
-  if (q !== "") {
-    const unlisted = await findUnlisted(q, assets);
-    if (unlisted !== null) return unlisted;
-    return <EmptyState action={all} text="Search by name, token symbol or address." title={`Nothing matches "${q}".`} />;
-  }
-  if (asset !== undefined) {
-    const symbol = assets.find(({ address }) => address === asset)?.symbol ?? "this asset";
-    return <EmptyState action={all} title={`No distributor pays out ${symbol} yet.`} />;
-  }
+  if (q !== "") return <EmptyState action={all} text="Search by name, token symbol or address." title={`Nothing matches "${q}".`} />;
+  if (asset !== undefined) return <EmptyState action={all} title={`No distributor pays out ${symbolOf(asset, assets)} yet.`} />;
   return (
     <EmptyState
       action={<ButtonLink href={PAGES.create}>Create a distributor</ButtonLink>}
@@ -119,13 +126,8 @@ async function NothingFound({ query, assets }: Props) {
   );
 }
 
-/** The directory leaves out some distributors. Whoever knows the address of one still finds it. */
-async function findUnlisted(q: string, assets: readonly Asset[]): Promise<ReactNode> {
-  const address = q.toLowerCase();
-  if (!isAddress(address)) return null;
-  const { data } = await loadPart(`distributor ${address}`, () => api.distributor(address, CACHED));
-  if (data === null) return null;
-  const isChecked = assets.some((asset) => asset.address === data.asset.address);
+function Unlisted({ distributor: { address, asset }, assets }: { distributor: DistributorResponse; assets: readonly Asset[] }) {
+  const isChecked = assets.some((checked) => checked.address === asset.address);
   return (
     <EmptyState
       action={

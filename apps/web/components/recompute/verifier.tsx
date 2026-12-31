@@ -1,20 +1,22 @@
 "use client";
 
-import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 import type { SyntheticEvent } from "react";
 import { EpochStatus } from "@/components/domain/statuses.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Field, FileInput, focusFirstError, Input } from "@/components/ui/field.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { shortAddress } from "@/lib/address.ts";
 import { bytesText } from "@/lib/format.ts";
-import { epochPage } from "@/lib/pages.ts";
+import { epochPage, verifyPage } from "@/lib/pages.ts";
 import type { Job, Outcome } from "@/lib/recompute/run.ts";
 import { readTarget } from "@/lib/recompute/target.ts";
 import { Explanation, NoScript } from "./epoch-recompute.tsx";
 import { RecomputeError, RecomputeResult } from "./recompute-result.tsx";
 import { RecomputeSteps } from "./recompute-steps.tsx";
 import { StopButton } from "./stop-button.tsx";
+import { useInSight } from "./use-in-sight.ts";
 import { useRecompute } from "./use-recompute.ts";
 
 const describeEpoch: Job["describe"] = async (epoch, signal) => {
@@ -22,10 +24,12 @@ const describeEpoch: Job["describe"] = async (epoch, signal) => {
   return askApi(epoch, signal);
 };
 
-/** Recomputes any epoch, or a ledger that somebody has as a file. `asked` is what the link names. */
-export function Verifier({ asked }: { asked: string }) {
+/** Recomputes any epoch, or a ledger that somebody has as a file. The link can name an epoch. */
+export function Verifier() {
   const { state, start, stop } = useRecompute();
-  const [text, setText] = useState(asked);
+  const { steps, result, follow } = useInSight(state);
+  const asked = useSearchParams().get("epoch");
+  const [text, setText] = useState(asked ?? "");
   const [file, setFile] = useState<File | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -44,6 +48,9 @@ export function Verifier({ asked }: { asked: string }) {
       return;
     }
     setProblem(null);
+    // From now on a reload or a shared link brings this epoch back. It asks the server for nothing.
+    if (epoch !== null) window.history.replaceState(null, "", verifyPage(epoch.distributor, epoch.id));
+    follow();
     void start({ epoch, file, describe: describeEpoch });
   };
 
@@ -108,14 +115,14 @@ export function Verifier({ asked }: { asked: string }) {
       </form>
       <div className="grid grid-cols-1 gap-6">
         <Explanation source="The ledger comes from your file, or from Azara if you have none" />
-        <RecomputeSteps expected={{ bytes: null, payouts: null }} state={state} />
+        <RecomputeSteps expected={{ bytes: null, payouts: null }} ref={steps} state={state} />
         {state.phase === "done" && (
           <>
             <Subject outcome={state.outcome} />
-            <RecomputeResult isFile={isFile} outcome={state.outcome} />
+            <RecomputeResult isFile={isFile} outcome={state.outcome} ref={result} />
           </>
         )}
-        {state.phase === "failed" && <RecomputeError explanation={{ text: state.explanation.text }} />}
+        {state.phase === "failed" && <RecomputeError explanation={{ text: state.explanation.text }} ref={result} />}
       </div>
     </div>
   );

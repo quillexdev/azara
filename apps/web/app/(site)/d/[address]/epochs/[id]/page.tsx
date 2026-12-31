@@ -1,7 +1,6 @@
 import type { Address } from "@azara/protocol";
 import type { EpochResponse } from "@azara/protocol/api";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { branchOf, DRAWN_PAYOUTS } from "@/components/branch/branch.ts";
@@ -9,6 +8,7 @@ import { servedBy } from "@/components/distributor/next-epoch.ts";
 import { EpochDetails } from "@/components/epoch/details.tsx";
 import { EpochHead } from "@/components/epoch/head.tsx";
 import { NoLedger } from "@/components/epoch/no-ledger.tsx";
+import { payoutAnswer } from "@/components/epoch/payout-answer.ts";
 import { PayoutTable } from "@/components/epoch/payouts.tsx";
 import { timelineOf } from "@/components/epoch/timeline.ts";
 import { EpochRecompute } from "@/components/recompute/epoch-recompute.tsx";
@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { ChainClock } from "@/components/ui/chain-clock.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { Field, Input } from "@/components/ui/field.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { Pager } from "@/components/ui/pager.tsx";
 import { SearchForm } from "@/components/ui/search-form.tsx";
 import { Timeline } from "@/components/ui/timeline.tsx";
@@ -149,6 +150,7 @@ export default async function EpochPage({ params, searchParams }: Props) {
           {(epoch.recipients > ROWS || typed !== "") && (
             <SearchForm
               action={to(`${page}#payouts`)}
+              answer={payouts.data === null || wanted?.address === null ? null : payoutAnswer(epoch, account, payouts.data.items)}
               className="grid max-w-reading grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 [&>button]:col-start-2 [&>button]:row-start-2"
               label="Payouts"
               shown={typed === "" ? "" : new URLSearchParams({ account: typed }).toString()}

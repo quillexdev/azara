@@ -1,5 +1,4 @@
 import type { EpochResponse } from "@azara/protocol/api";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { TextWithAddresses } from "@/components/domain/addresses.tsx";
 import { PolicySentence } from "@/components/domain/policy-sentence.tsx";
@@ -7,6 +6,7 @@ import { Amount } from "@/components/ui/amount.tsx";
 import { Disclosure } from "@/components/ui/disclosure.tsx";
 import { HashChip } from "@/components/ui/hash-chip.tsx";
 import { CheckIcon, CrossIcon } from "@/components/ui/icons.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
 import { bytesText, countText } from "@/lib/format.ts";
 import { epochPage } from "@/lib/pages.ts";

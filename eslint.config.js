@@ -69,6 +69,10 @@ export default defineConfig(
       // The site has no photos, only its own SVG files and the icons that wallets hand over.
       "@next/next/no-img-element": "off",
       "react-hooks/exhaustive-deps": "error",
+      "no-restricted-imports": [
+        "error",
+        { name: "next/link", message: "Use the Link of components/ui/link.tsx. It shows that the next page is on its way." },
+      ],
       "no-restricted-syntax": [
         "error",
         {
@@ -81,6 +85,11 @@ export default defineConfig(
         },
       ],
     },
+  },
+  {
+    // The Link of this site, and the one that shows the same with a sign of its own.
+    files: ["apps/web/components/ui/link.tsx", "apps/web/components/ui/pager.tsx"],
+    rules: { "no-restricted-imports": "off" },
   },
   {
     // Drawn into a picture on the server, where no CSP applies and no style sheet exists.

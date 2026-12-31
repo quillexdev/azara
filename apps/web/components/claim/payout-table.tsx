@@ -2,7 +2,6 @@
 
 import type { Address } from "@azara/protocol";
 import type { Asset } from "@azara/protocol/api";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { DistributorLink } from "@/components/domain/distributor-link.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
@@ -12,6 +11,7 @@ import { Countdown } from "@/components/ui/countdown.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
 import { AlertIcon } from "@/components/ui/icons.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { isEnding, payoutKey } from "@/lib/claims/payouts.ts";
 import type { Payout } from "@/lib/claims/payouts.ts";
 import { cx } from "@/lib/classes.ts";

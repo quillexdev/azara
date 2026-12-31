@@ -1,6 +1,6 @@
 import type { Address } from "@azara/protocol";
 import type { Route } from "next";
-import Link from "next/link";
+import { Link } from "@/components/ui/link.tsx";
 import { shortAddress } from "@/lib/address.ts";
 import { cx } from "@/lib/classes.ts";
 

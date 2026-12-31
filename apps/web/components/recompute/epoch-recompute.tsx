@@ -1,12 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import type { Branch } from "@/components/branch/branch.ts";
 import { BranchView } from "@/components/branch/branch-view.tsx";
 import { Plate } from "@/components/branch/plate.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { cx } from "@/lib/classes.ts";
 import { settings } from "@/lib/config.ts";
 import { countOf } from "@/lib/format.ts";
@@ -19,6 +19,7 @@ import { drawnOf } from "./marks.ts";
 import { RecomputeError, RecomputeResult, TooLarge } from "./recompute-result.tsx";
 import { RecomputeSteps } from "./recompute-steps.tsx";
 import { StopButton } from "./stop-button.tsx";
+import { useInSight } from "./use-in-sight.ts";
 import { useRecompute } from "./use-recompute.ts";
 
 type Props = {
@@ -38,9 +39,14 @@ type Props = {
 export function EpochRecompute({ epoch, facts, recipients, branch, startsNow, children }: Props) {
   const { address: visitor } = useWallet();
   const { state, start, stop } = useRecompute();
+  const { steps, result, follow } = useInSight(state);
   const begin = useCallback(() => {
     void start({ epoch, file: null, describe: () => Promise.resolve(facts) });
   }, [start, epoch, facts]);
+  const press = () => {
+    follow();
+    begin();
+  };
 
   const hasBegun = useRef(false);
   useEffect(() => {
@@ -79,7 +85,7 @@ export function EpochRecompute({ epoch, facts, recipients, branch, startsNow, ch
               method="get"
               onSubmit={(event) => {
                 event.preventDefault();
-                begin();
+                press();
               }}
             >
               <input name="recompute" type="hidden" value="1" />
@@ -89,9 +95,9 @@ export function EpochRecompute({ epoch, facts, recipients, branch, startsNow, ch
               {isRunning && <StopButton onStop={stop} />}
             </form>
             <NoScript />
-            <RecomputeSteps expected={{ bytes: ledgerBytes, payouts: recipients }} state={state} />
-            {state.phase === "done" && <RecomputeResult isFile={false} outcome={state.outcome} />}
-            {state.phase === "failed" && <RecomputeError explanation={{ ...state.explanation, action: "retry" }} onRetry={begin} />}
+            <RecomputeSteps expected={{ bytes: ledgerBytes, payouts: recipients }} ref={steps} state={state} />
+            {state.phase === "done" && <RecomputeResult isFile={false} outcome={state.outcome} ref={result} />}
+            {state.phase === "failed" && <RecomputeError explanation={{ ...state.explanation, action: "retry" }} onRetry={press} ref={result} />}
           </>
         )}
       </div>

@@ -1,6 +1,5 @@
 import type { Address } from "@azara/protocol";
 import type { DistributorResponse } from "@azara/protocol/api";
-import Link from "next/link";
 import { TextWithAddresses } from "@/components/domain/addresses.tsx";
 import { Notice } from "@/components/domain/notice.tsx";
 import { OperatorsDiff } from "@/components/domain/operators-diff.tsx";
@@ -8,6 +7,7 @@ import { PolicyDiff } from "@/components/domain/policy-diff.tsx";
 import { PolicySentence } from "@/components/domain/policy-sentence.tsx";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { Disclosure } from "@/components/ui/disclosure.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
 import { shortAddress } from "@/lib/address.ts";
 import { cx } from "@/lib/classes.ts";

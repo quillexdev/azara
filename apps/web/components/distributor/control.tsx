@@ -1,9 +1,9 @@
 import type { Address } from "@azara/protocol";
 import type { DistributorResponse } from "@azara/protocol/api";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { AddressChip } from "@/components/ui/address-chip.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { explorer, settings } from "@/lib/config.ts";
 import { dayText, durationText } from "@/lib/format.ts";
 import { to } from "@/lib/pages.ts";

@@ -1,7 +1,6 @@
 "use client";
 
 import type { ConfigResponse, DistributorResponse, EpochState } from "@azara/protocol/api";
-import Link from "next/link";
 import { useState } from "react";
 import { forecastOf, nextPeriod, NOBODY_TO_PAY, servedBy } from "@/components/distributor/next-epoch.ts";
 import { EpochStatus } from "@/components/domain/statuses.tsx";
@@ -10,6 +9,7 @@ import { TransactionStatus } from "@/components/domain/transaction-status.tsx";
 import { Amount } from "@/components/ui/amount.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Dialog } from "@/components/ui/dialog.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { api } from "@/lib/api.ts";
 import { amountText, dateText, periodText } from "@/lib/format.ts";
 import { HOLD_TEXT } from "@/lib/hold-text.ts";

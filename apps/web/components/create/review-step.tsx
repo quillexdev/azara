@@ -3,7 +3,6 @@
 import type { Address } from "@azara/protocol";
 import type { ConfigResponse } from "@azara/protocol/api";
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import { useMemo } from "react";
 import type { ReactNode } from "react";
 import { TextWithAddresses } from "@/components/domain/addresses.tsx";
@@ -15,6 +14,7 @@ import { ButtonRow } from "@/components/ui/button-row.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Checkbox, Field, Input } from "@/components/ui/field.tsx";
 import { AlertIcon, Spinner } from "@/components/ui/icons.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { readAddress, readRecipient, withChecksum } from "@/lib/address.ts";
 import { CONTRACTS_NOT_LIVE } from "@/lib/errors.ts";
 import { durationText } from "@/lib/format.ts";

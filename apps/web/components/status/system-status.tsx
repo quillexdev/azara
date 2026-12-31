@@ -1,13 +1,13 @@
 "use client";
 
 import type { StatsResponse, StatusResponse } from "@azara/protocol/api";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { ENGINE_TEXT } from "@/components/content/values.ts";
 import { TextWithAddresses } from "@/components/domain/addresses.tsx";
 import { DataTable } from "@/components/ui/data-table.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { StatusTag } from "@/components/ui/status-tag.tsx";

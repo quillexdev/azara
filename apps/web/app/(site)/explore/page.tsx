@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { Directory } from "@/components/distributor/directory.tsx";
+import { Directory, searchDirectory } from "@/components/distributor/directory.tsx";
+import { directoryAnswer } from "@/components/distributor/directory-answer.ts";
 import { DirectoryFilters } from "@/components/distributor/directory-filters.tsx";
 import { readDirectoryQuery } from "@/components/distributor/directory-query.ts";
 import type { SearchParams } from "@/lib/page-data.ts";
@@ -15,7 +16,8 @@ export const metadata: Metadata = {
 /** Nothing here waits in a Suspense: only a script could put it into its place, and the search has to work without one. */
 export default async function ExplorePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const query = readDirectoryQuery(await searchParams);
-  const assets = (await getSite()).config?.assets ?? [];
+  const [{ config }, found] = await Promise.all([getSite(), searchDirectory(query)]);
+  const assets = config?.assets ?? [];
   return (
     <div className="page-width grid grid-cols-1 gap-8 pt-12 pb-18">
       <div className="grid gap-3">
@@ -25,8 +27,8 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
           published.
         </p>
       </div>
-      <DirectoryFilters assets={assets} query={query} />
-      <Directory assets={assets} query={query} />
+      <DirectoryFilters answer={directoryAnswer(query, found, assets)} assets={assets} query={query} />
+      <Directory assets={assets} found={found} query={query} />
     </div>
   );
 }

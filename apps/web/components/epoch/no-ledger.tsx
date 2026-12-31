@@ -1,8 +1,8 @@
 import type { EpochResponse } from "@azara/protocol/api";
-import Link from "next/link";
 import { ExternalLink } from "@/components/ui/external-link.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { settings } from "@/lib/config.ts";
-import { PAGES, to } from "@/lib/pages.ts";
+import { verifyPage } from "@/lib/pages.ts";
 
 /** Why an epoch can't be recomputed with a ledger from Azara, and what somebody can do about it. `isServed` is null when nobody knows. */
 export function NoLedger({ epoch: { distributor, id, status, cancelledBy, dataUri }, isServed }: { epoch: EpochResponse; isServed: boolean | null }) {
@@ -25,7 +25,7 @@ export function NoLedger({ epoch: { distributor, id, status, cancelledBy, dataUr
       )}
       <p className="max-w-measure">
         If you have the file, you can{" "}
-        <Link className="text-link" href={to(`${PAGES.verify}?epoch=${distributor}/${id}`)}>
+        <Link className="text-link" href={verifyPage(distributor, id)}>
           check it against the chain
         </Link>
         .

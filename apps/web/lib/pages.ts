@@ -28,6 +28,11 @@ export function epochPage(address: Address, id: number): Route {
   return to(`/d/${address}/epochs/${id}`);
 }
 
+/** Opens the page that recomputes any epoch, with this one in its field. */
+export function verifyPage(address: Address, id: number): Route {
+  return to(`/verify?epoch=${address}/${id}`);
+}
+
 /** What its issuer can change about a distributor. */
 export function managePage(address: Address): Route {
   return to(`/manage/${address}`);

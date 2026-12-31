@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "@/components/ui/link.tsx";
 import { Logo } from "@/components/ui/logo.tsx";
 import { cx } from "@/lib/classes.ts";
 import { PAGES } from "@/lib/pages.ts";

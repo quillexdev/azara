@@ -1,9 +1,9 @@
 import type { EpochResponse } from "@azara/protocol/api";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { EpochStatus } from "@/components/domain/statuses.tsx";
 import { Amount } from "@/components/ui/amount.tsx";
 import { Countdown } from "@/components/ui/countdown.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { Moment } from "@/components/ui/moment.tsx";
 import { shortAddress } from "@/lib/address.ts";
 import { countOf, countText, durationText, percentText, periodText } from "@/lib/format.ts";

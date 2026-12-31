@@ -1,7 +1,6 @@
 "use client";
 
 import type { DistributorResponse } from "@azara/protocol/api";
-import Link from "next/link";
 import { CopyFundingAddress } from "@/components/distributor/copy-funding-address.tsx";
 import { FundingNotes } from "@/components/distributor/funding-notes.tsx";
 import { TitleAddress } from "@/components/domain/addresses.tsx";
@@ -10,6 +9,7 @@ import { ButtonLink } from "@/components/ui/button-link.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { EmptyState } from "@/components/ui/empty-state.tsx";
 import { ErrorState } from "@/components/ui/error-state.tsx";
+import { Link } from "@/components/ui/link.tsx";
 import { SkeletonLines } from "@/components/ui/skeleton.tsx";
 import { distributorPage, to } from "@/lib/pages.ts";
 import { useKeptFocus } from "@/lib/use-kept-focus.ts";
